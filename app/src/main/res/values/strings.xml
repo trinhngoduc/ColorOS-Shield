@@ -55,12 +55,14 @@
     <string name="free_apps_summary_default">Mọi ứng dụng không nằm trong nhóm nào đều mở bình thường.</string>
     <string name="free_apps_summary_counted">Có %1$d ứng dụng không nằm trong nhóm hạn chế nào — luôn mở tự do.</string>
 
-    <string name="dialog_group_editor_title">Cấu hình nhóm ứng dụng</string>
+    <string name="dialog_group_editor_title">Chỉnh nhóm</string>
     <string name="label_group_name">Tên nhóm</string>
-    <string name="label_group_color">Màu nhận diện</string>
-    <string name="btn_disable_group_friction">Tạm tắt nhóm này (Cần Khóa ma sát)</string>
+    <string name="label_group_color">Màu sticker</string>
+    <string name="btn_disable_group_friction">Tạm tắt nhóm này (Ma sát riêng)</string>
     <string name="btn_enable_group_now">Bật lại nhóm này</string>
     <string name="btn_save_group">Lưu nhóm</string>
+    <string name="btn_save_short">Lưu</string>
+    <string name="cd_back">Quay lại</string>
     <string name="btn_delete_group">Xóa nhóm này</string>
     <string name="label_pick_apps_for_group">Chọn ứng dụng cho nhóm này</string>
     <string name="hint_search_apps">Tìm theo tên hoặc package…</string>

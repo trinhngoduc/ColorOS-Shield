@@ -1,11 +1,15 @@
 package com.coloros.shield
 
+import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,8 +21,11 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
@@ -500,8 +507,18 @@ class MainActivity : AppCompatActivity() {
         val initialGroup = currentGroups.firstOrNull { it.id == groupId } ?: return
 
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_group_editor, null)
+        val topBar = dialogView.findViewById<View>(R.id.layoutGroupEditorTopBar)
+        val scrollEditor = dialogView.findViewById<View>(R.id.scrollGroupEditor)
+        val btnCloseEditor = dialogView.findViewById<ImageButton>(R.id.btnCloseGroupEditor)
+        val btnSaveTop = dialogView.findViewById<MaterialButton>(R.id.btnSaveGroupTop)
         val etName = dialogView.findViewById<EditText>(R.id.etGroupName)
-        val rgColor = dialogView.findViewById<RadioGroup>(R.id.rgGroupColor)
+        val colorDotViews = listOf(
+            "coral" to dialogView.findViewById<View>(R.id.dotColorCoral),
+            "violet" to dialogView.findViewById<View>(R.id.dotColorViolet),
+            "amber" to dialogView.findViewById<View>(R.id.dotColorAmber),
+            "blue" to dialogView.findViewById<View>(R.id.dotColorBlue),
+            "teal" to dialogView.findViewById<View>(R.id.dotColorTeal)
+        )
         val btnToggleEnabled = dialogView.findViewById<MaterialButton>(R.id.btnToggleGroupEnabled)
         val tvPauseStatus = dialogView.findViewById<TextView>(R.id.tvGroupPauseStatus)
         val layoutPauseInputs = dialogView.findViewById<View>(R.id.layoutPauseInputs)
@@ -557,6 +574,9 @@ class MainActivity : AppCompatActivity() {
         var editEndH = initialGroup.schedule.endHour
         var editEndM = initialGroup.schedule.endMinute
         val initialFric = initialGroup.friction
+        var selectedColorKey = initialGroup.colorKey.takeIf { key ->
+            colorDotViews.any { it.first == key }
+        } ?: "teal"
 
         etPauseDays.setText("0")
         etPauseHours.setText("1")
@@ -565,12 +585,45 @@ class MainActivity : AppCompatActivity() {
         etDetoxHours.setText("0")
 
         etName.setText(initialGroup.name)
-        when (initialGroup.colorKey) {
-            "coral" -> rgColor.check(R.id.rbColorCoral)
-            "violet" -> rgColor.check(R.id.rbColorViolet)
-            "amber" -> rgColor.check(R.id.rbColorAmber)
-            "blue" -> rgColor.check(R.id.rbColorBlue)
-            else -> rgColor.check(R.id.rbColorTeal)
+
+        // Hàng 5 chấm sticker màu giống hệt bản xem trước web
+        val dp = resources.displayMetrics.density
+        fun refreshColorDots() {
+            for ((key, dotView) in colorDotViews) {
+                val fill = resolveGroupColor(key)
+                if (key == selectedColorKey) {
+                    val outerRing = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.WHITE)
+                        setStroke((2.5f * dp).toInt(), getColor(R.color.divider_color))
+                    }
+                    val innerDot = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(fill)
+                    }
+                    val inset = (4f * dp).toInt()
+                    dotView.background = LayerDrawable(arrayOf(outerRing, innerDot)).apply {
+                        setLayerInset(1, inset, inset, inset, inset)
+                    }
+                } else {
+                    val unselected = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(fill)
+                        setStroke((1.5f * dp).toInt(), getColor(R.color.divider_color))
+                    }
+                    val inset = (2f * dp).toInt()
+                    dotView.background = LayerDrawable(arrayOf(unselected)).apply {
+                        setLayerInset(0, inset, inset, inset, inset)
+                    }
+                }
+            }
+        }
+        refreshColorDots()
+        for ((key, dotView) in colorDotViews) {
+            dotView.setOnClickListener {
+                selectedColorKey = key
+                refreshColorDots()
+            }
         }
 
         // Gắn preset & chi tiết ma sát riêng của nhóm này
@@ -624,8 +677,8 @@ class MainActivity : AppCompatActivity() {
                 btnStartDetox.text = getString(R.string.btn_extend_detox_group)
                 btnToggleEnabled.text = getString(R.string.btn_group_detox_locked, rem)
                 btnToggleEnabled.backgroundTintList = ColorStateList.valueOf(getColor(R.color.card_violet))
-                btnToggleEnabled.setTextColor(getColor(R.color.group_violet))
-                btnToggleEnabled.strokeColor = ColorStateList.valueOf(getColor(R.color.group_violet))
+                btnToggleEnabled.setTextColor(getColor(R.color.violet_dark))
+                btnToggleEnabled.strokeColor = ColorStateList.valueOf(getColor(R.color.violet_dark))
             } else {
                 tvDetoxStatus.visibility = View.GONE
                 btnStartDetox.text = getString(R.string.btn_start_detox_group)
@@ -633,13 +686,13 @@ class MainActivity : AppCompatActivity() {
                     if (editEnabled) R.string.btn_disable_group_friction else R.string.btn_enable_group_now
                 )
                 btnToggleEnabled.backgroundTintList = ColorStateList.valueOf(
-                    getColor(if (editEnabled) R.color.surface_bg else R.color.accent_primary)
+                    getColor(if (editEnabled) R.color.card_cream else R.color.accent_primary)
                 )
                 btnToggleEnabled.setTextColor(
-                    getColor(if (editEnabled) R.color.status_warning else R.color.card_bg)
+                    getColor(if (editEnabled) R.color.warning_dark else R.color.card_bg)
                 )
                 btnToggleEnabled.strokeColor = ColorStateList.valueOf(
-                    getColor(if (editEnabled) R.color.status_warning else R.color.accent_dark)
+                    getColor(R.color.divider_color)
                 )
             }
 
@@ -845,95 +898,105 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
-        val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.dialog_group_editor_title)
-            .setView(dialogView)
-            .setNegativeButton(R.string.btn_cancel, null)
-            .setPositiveButton(R.string.btn_save_group) { _, _ ->
-                val selectedColor = when (rgColor.checkedRadioButtonId) {
-                    R.id.rbColorCoral -> "coral"
-                    R.id.rbColorViolet -> "violet"
-                    R.id.rbColorAmber -> "amber"
-                    R.id.rbColorBlue -> "blue"
-                    else -> "teal"
-                }
-                val selectedFricLevel = when (rgGroupFriction.checkedRadioButtonId) {
-                    R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
-                    R.id.rbGroupFricHard -> FrictionLevel.HARD
-                    R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
-                    else -> FrictionLevel.MEDIUM
-                }
-                val selectedDays = dayChecks.filterValues { it.isChecked }.keys.toSet()
-                    .ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
-                val updatedFriction = GroupFrictionConfig(
-                    level = selectedFricLevel,
-                    waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
-                    requireMath = cbGroupMath.isChecked,
-                    requirePhrase = cbGroupPhrase.isChecked,
-                    requireReason = swGroupReason.isChecked,
-                    minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
-                    requireFinalConfirm = swGroupConfirm.isChecked,
-                    finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
-                    lockDuringStrictSchedule = swGroupLockStrict.isChecked
-                )
+        val dialog = Dialog(this, R.style.Theme_ColorOSShield_FullScreenDialog).apply {
+            setContentView(dialogView)
+            window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            window?.setBackgroundDrawable(ColorDrawable(getColor(R.color.surface_bg)))
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
 
-                val performSave = {
-                    val updatedGroup = AppGroup(
-                        id = groupId,
-                        name = etName.text.toString().trim().ifEmpty { initialGroup.name },
-                        colorKey = selectedColor,
-                        enabled = editEnabled,
-                        packages = editPackages.toSet(),
-                        rules = ScreenZenRules(
-                            mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
-                            basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
-                            extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
-                            maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
-                            maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
-                            maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480)
-                        ),
-                        schedule = ScheduleConfig(
-                            enabled = swSchedule.isChecked,
-                            strictDuringSchedule = swScheduleStrict.isChecked,
-                            startHour = editStartH,
-                            startMinute = editStartM,
-                            endHour = editEndH,
-                            endMinute = editEndM,
-                            activeDays = selectedDays
-                        ),
-                        friction = updatedFriction,
-                        pausedUntilMs = editPausedUntilMs,
-                        detoxUntilMs = editDetoxUntilMs
-                    )
-                    val nextGroups = prefs.getAppGroups().map { g ->
-                        if (g.id == groupId) updatedGroup
-                        else g.copy(packages = g.packages - updatedGroup.packages)
-                    }
-                    prefs.saveAppGroups(nextGroups)
-                    refreshGroupsLists()
-                    refreshOverviewStatus()
-                    Toast.makeText(this, R.string.toast_group_saved, Toast.LENGTH_SHORT).show()
-                }
+        // Tránh đè thanh trạng thái / thanh điều hướng trên Oppo ColorOS 16
+        val baseTopPad = (10f * dp).toInt()
+        val baseSidePad = (16f * dp).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(dialogView) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            topBar.setPadding(baseSidePad, bars.top + baseTopPad, baseSidePad, baseTopPad)
+            scrollEditor.setPadding(0, 0, 0, maxOf(bars.bottom, ime.bottom))
+            insets
+        }
 
-                // Nếu người dùng hạ thấp mức ma sát của nhóm => chặn nếu đang Detox, còn lại bắt buộc qua thử thách cũ!
-                val isLoweringFriction = FrictionLogic.computeScore(updatedFriction) < FrictionLogic.computeScore(initialFric)
-                if (editDetoxUntilMs > System.currentTimeMillis() && isLoweringFriction) {
-                    showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
-                } else if (initialGroup.enabled && isLoweringFriction) {
-                    requestSensitiveAction(
-                        title = getString(R.string.friction_title_lower_level),
-                        subtitle = getString(R.string.friction_subtitle_lower_level),
-                        frictionConfig = initialFric
-                    ) { reason ->
-                        performSave()
-                        prefs.recordLogEvent("FRICTION", groupId, "Hạ ma sát ${initialGroup.name}", 0, reason = reason)
-                        refreshHistoryList()
-                    }
-                } else {
-                    performSave()
-                }
+        btnCloseEditor.setOnClickListener { dialog.dismiss() }
+
+        btnSaveTop.setOnClickListener {
+            val selectedColor = selectedColorKey
+            val selectedFricLevel = when (rgGroupFriction.checkedRadioButtonId) {
+                R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
+                R.id.rbGroupFricHard -> FrictionLevel.HARD
+                R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
+                else -> FrictionLevel.MEDIUM
             }
-            .create()
+            val selectedDays = dayChecks.filterValues { it.isChecked }.keys.toSet()
+                .ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
+            val updatedFriction = GroupFrictionConfig(
+                level = selectedFricLevel,
+                waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
+                requireMath = cbGroupMath.isChecked,
+                requirePhrase = cbGroupPhrase.isChecked,
+                requireReason = swGroupReason.isChecked,
+                minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
+                requireFinalConfirm = swGroupConfirm.isChecked,
+                finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
+                lockDuringStrictSchedule = swGroupLockStrict.isChecked
+            )
+
+            val performSave = {
+                val updatedGroup = AppGroup(
+                    id = groupId,
+                    name = etName.text.toString().trim().ifEmpty { initialGroup.name },
+                    colorKey = selectedColor,
+                    enabled = editEnabled,
+                    packages = editPackages.toSet(),
+                    rules = ScreenZenRules(
+                        mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
+                        basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
+                        extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
+                        maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
+                        maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
+                        maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480)
+                    ),
+                    schedule = ScheduleConfig(
+                        enabled = swSchedule.isChecked,
+                        strictDuringSchedule = swScheduleStrict.isChecked,
+                        startHour = editStartH,
+                        startMinute = editStartM,
+                        endHour = editEndH,
+                        endMinute = editEndM,
+                        activeDays = selectedDays
+                    ),
+                    friction = updatedFriction,
+                    pausedUntilMs = editPausedUntilMs,
+                    detoxUntilMs = editDetoxUntilMs
+                )
+                val nextGroups = prefs.getAppGroups().map { g ->
+                    if (g.id == groupId) updatedGroup
+                    else g.copy(packages = g.packages - updatedGroup.packages)
+                }
+                prefs.saveAppGroups(nextGroups)
+                refreshGroupsLists()
+                refreshOverviewStatus()
+                Toast.makeText(this, R.string.toast_group_saved, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+
+            // Nếu người dùng hạ thấp mức ma sát của nhóm => chặn nếu đang Detox, còn lại bắt buộc qua thử thách cũ!
+            val isLoweringFriction = FrictionLogic.computeScore(updatedFriction) < FrictionLogic.computeScore(initialFric)
+            if (editDetoxUntilMs > System.currentTimeMillis() && isLoweringFriction) {
+                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+            } else if (initialGroup.enabled && isLoweringFriction) {
+                requestSensitiveAction(
+                    title = getString(R.string.friction_title_lower_level),
+                    subtitle = getString(R.string.friction_subtitle_lower_level),
+                    frictionConfig = initialFric
+                ) { reason ->
+                    performSave()
+                    prefs.recordLogEvent("FRICTION", groupId, "Hạ ma sát ${initialGroup.name}", 0, reason = reason)
+                    refreshHistoryList()
+                }
+            } else {
+                performSave()
+            }
+        }
 
         btnDeleteGroup.visibility = if (currentGroups.size > 1) View.VISIBLE else View.GONE
         btnDeleteGroup.setOnClickListener {
@@ -964,6 +1027,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
+        ViewCompat.requestApplyInsets(dialogView)
     }
 
     // --- Tab 3: Protection Overview, ColorOS Setup & Danger Zone ---

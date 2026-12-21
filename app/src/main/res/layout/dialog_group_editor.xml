@@ -1,17 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootGroupEditor"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:background="@color/surface_bg"
-    android:clipToPadding="false"
-    android:fillViewport="true">
+    android:orientation="vertical">
+
+    <!-- STICKY CARTOON TOP BAR -->
+    <LinearLayout
+        android:id="@+id/layoutGroupEditorTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/surface_bg"
+        android:gravity="center_vertical"
+        android:minHeight="60dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp">
+
+        <ImageButton
+            android:id="@+id/btnCloseGroupEditor"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_btn_circle_outline"
+            android:contentDescription="@string/cd_back"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_arrow_back" />
+
+        <TextView
+            android:id="@+id/tvGroupEditorTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/dialog_group_editor_title"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSaveGroupTop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="@color/accent_primary"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="72dp"
+            android:minHeight="40dp"
+            android:paddingHorizontal="18dp"
+            android:text="@string/btn_save_short"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/divider_color"
+            app:strokeWidth="2dp" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:background="@color/divider_color" />
+
+    <ScrollView
+        android:id="@+id/scrollGroupEditor"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/surface_bg"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:scrollbars="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="14dp"
+        android:paddingBottom="32dp">
 
         <!-- THẺ 1: NHẬN DIỆN NHÓM -->
         <LinearLayout
@@ -32,101 +103,94 @@
             <EditText
                 android:id="@+id/etGroupName"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="46dp"
                 android:layout_marginTop="6dp"
                 android:background="@drawable/bg_input_surface"
                 android:importantForAutofill="no"
                 android:inputType="text"
                 android:maxLines="1"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:textColor="@color/text_primary"
                 android:textColorHint="@color/text_secondary"
-                android:textSize="14sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="@string/label_group_color"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:textSize="14.5sp"
                 android:textStyle="bold" />
 
-            <RadioGroup
-                android:id="@+id/rgGroupColor"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="vertical">
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <RadioButton
-                    android:id="@+id/rbColorCoral"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:buttonTint="@color/group_coral"
-                    android:minHeight="40dp"
-                    android:singleLine="true"
-                    android:text="Hồng san hô"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    android:layout_weight="1"
+                    android:text="@string/label_group_color"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
-                <RadioButton
-                    android:id="@+id/rbColorViolet"
-                    android:layout_width="match_parent"
+                <LinearLayout
+                    android:id="@+id/layoutGroupColorDots"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:buttonTint="@color/group_violet"
-                    android:minHeight="40dp"
-                    android:singleLine="true"
-                    android:text="Tím nho"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <RadioButton
-                    android:id="@+id/rbColorAmber"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="@color/group_amber"
-                    android:minHeight="40dp"
-                    android:singleLine="true"
-                    android:text="Vàng cam"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    <View
+                        android:id="@+id/dotColorCoral"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:contentDescription="Hồng san hô" />
 
-                <RadioButton
-                    android:id="@+id/rbColorBlue"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="@color/group_blue"
-                    android:minHeight="40dp"
-                    android:singleLine="true"
-                    android:text="Xanh trời"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
+                    <View
+                        android:id="@+id/dotColorViolet"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="Tím nho" />
 
-                <RadioButton
-                    android:id="@+id/rbColorTeal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="@color/group_teal"
-                    android:minHeight="40dp"
-                    android:singleLine="true"
-                    android:text="Xanh ngọc"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp" />
-            </RadioGroup>
+                    <View
+                        android:id="@+id/dotColorAmber"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="Vàng cam" />
+
+                    <View
+                        android:id="@+id/dotColorBlue"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="Xanh trời" />
+
+                    <View
+                        android:id="@+id/dotColorTeal"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="Xanh ngọc" />
+                </LinearLayout>
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToggleGroupEnabled"
-                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="14dp"
+                android:backgroundTint="@color/card_cream"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
                 android:minHeight="44dp"
                 android:text="@string/btn_disable_group_friction"
                 android:textAllCaps="false"
-                android:textSize="12.5sp"
+                android:textColor="@color/warning_dark"
+                android:textSize="13sp"
+                android:textStyle="bold"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/status_warning"
+                app:strokeColor="@color/divider_color"
                 app:strokeWidth="1.5dp" />
         </LinearLayout>
 
@@ -273,17 +337,20 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPauseGroupCustom"
-                style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:minHeight="42dp"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="@color/card_cream"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="44dp"
                 android:text="@string/btn_pause_group_custom"
                 android:textAllCaps="false"
-                android:textColor="@color/status_warning"
-                android:textSize="12.5sp"
+                android:textColor="@color/warning_dark"
+                android:textSize="13sp"
+                android:textStyle="bold"
                 app:cornerRadius="12dp"
-                app:strokeColor="@color/status_warning"
+                app:strokeColor="@color/divider_color"
                 app:strokeWidth="1.5dp" />
 
             <com.google.android.material.button.MaterialButton
@@ -409,15 +476,19 @@
                 android:id="@+id/btnStartDetoxGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="@color/group_violet"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="@color/violet_btn"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:minHeight="44dp"
                 android:text="@string/btn_start_detox_group"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
-                android:textSize="12.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp" />
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/divider_color"
+                app:strokeWidth="2dp" />
         </LinearLayout>
 
         <!-- THẺ 2: LUẬT NHẮC NHỞ & GIỚI HẠN -->
@@ -1026,4 +1097,5 @@
                 app:strokeWidth="1.5dp" />
         </LinearLayout>
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</LinearLayout>

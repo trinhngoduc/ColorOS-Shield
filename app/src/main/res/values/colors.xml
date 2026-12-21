@@ -16,10 +16,13 @@
 
     <color name="status_ok">#129A8B</color>
     <color name="status_warning">#D07A06</color>
+    <color name="warning_dark">#9A5B04</color>
     <color name="status_missing">#D13F54</color>
 
     <color name="group_coral">#E85B70</color>
     <color name="group_violet">#8361CC</color>
+    <color name="violet_dark">#53398A</color>
+    <color name="violet_btn">#7A4FD1</color>
     <color name="group_amber">#DC8B12</color>
     <color name="group_blue">#3483CC</color>
     <color name="group_teal">#129A8B</color>
