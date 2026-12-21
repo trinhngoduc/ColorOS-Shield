@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.util.Calendar
 
 /**
  * Dịch vụ Trợ năng cho ColorOS 16 (Oppo) kết hợp:
@@ -59,14 +60,7 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
-    private val sessionExpiryRunnable = Runnable {
-        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
-            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
-        }
-        scheduleNextWakeupTimers()
-    }
-
-    private val resumeAfterPauseRunnable = Runnable {
+    private val nextWakeupRunnable = Runnable {
         if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
             scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
         }
@@ -258,9 +252,8 @@ class AppBlockerService : AccessibilityService() {
         val schedule = group?.schedule ?: prefs.getScheduleConfig()
         val opensToday = prefs.getDailyOpens(pkg, nowMs)
         val minutesUsedToday = prefs.getDailyMinutesUsed(pkg, nowMs)
-        val inStrictSchedule = schedule.enabled &&
-            schedule.strictDuringSchedule &&
-            ScheduleHelper.isWithinSchedule(schedule)
+        val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val inStrictSchedule = ScheduleHelper.isStrictNow(schedule, evalCalendar)
 
         val detoxRemainingMs = if (group != null && GroupTimerHelper.isDetoxActiveNow(group, nowMs)) {
             (group.detoxUntilMs - nowMs).coerceAtLeast(0L)
@@ -334,9 +327,34 @@ class AppBlockerService : AccessibilityService() {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
 
-        val rules = prefs.findActiveGroupForPackage(pkg)?.rules ?: prefs.getScreenZenRules()
-        val safeMinutes = ScreenZenLogic.clampSessionMinutes(minutes, rules.maxSessionMinutes) ?: 1
-        prefs.grantTimedSession(pkg, label, safeMinutes)
+        val nowMs = System.currentTimeMillis()
+        val activeGroup = prefs.findActiveGroupForPackage(pkg, nowMs)
+        val rules = activeGroup?.rules ?: prefs.getScreenZenRules()
+        val schedule = activeGroup?.schedule ?: prefs.getScheduleConfig()
+        val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val inStrictSchedule = ScheduleHelper.isStrictNow(schedule, evalCalendar)
+        val detoxRemainingMs = if (activeGroup != null && GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)) {
+            (activeGroup.detoxUntilMs - nowMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val eligibility = ScreenZenLogic.evaluateUnlockEligibility(
+            rules = rules,
+            inStrictScheduleWindow = inStrictSchedule,
+            dailyOpensUsed = prefs.getDailyOpens(pkg, nowMs),
+            dailyMinutesUsed = prefs.getDailyMinutesUsed(pkg, nowMs),
+            detoxRemainingMs = detoxRemainingMs
+        )
+        if (!eligibility.allowed) {
+            cancelPendingScan()
+            cancelPendingHide()
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
+            return
+        }
+
+        val safeMinutes = ScreenZenLogic.clampSessionMinutes(minutes, eligibility.maxGrantableMinutes) ?: 1
+        prefs.grantTimedSession(pkg, label, safeMinutes, nowMs)
 
         cancelPendingScan()
         cancelPendingHide()
@@ -364,20 +382,17 @@ class AppBlockerService : AccessibilityService() {
     }
 
     private fun scheduleNextWakeupTimers() {
-        mainHandler.removeCallbacks(resumeAfterPauseRunnable)
-        mainHandler.removeCallbacks(sessionExpiryRunnable)
+        mainHandler.removeCallbacks(nextWakeupRunnable)
 
         val nowMs = System.currentTimeMillis()
-        val pauseRemaining = prefs.getPausedUntilMs() - nowMs
-        if (pauseRemaining > 0L) {
-            mainHandler.postDelayed(resumeAfterPauseRunnable, pauseRemaining + 150L)
+        val nextWakeupMs = prefs.getNextWakeupMs(nowMs)
+        val rawDelay = if (nextWakeupMs != null) {
+            (nextWakeupMs - nowMs).coerceAtLeast(100L) + 150L
+        } else {
+            MAX_WAKEUP_DELAY_MS
         }
-
-        val nextExpiryMs = prefs.getNextSessionExpiryMs(nowMs)
-        if (nextExpiryMs != null) {
-            val delay = (nextExpiryMs - nowMs).coerceAtLeast(100L) + 120L
-            mainHandler.postDelayed(sessionExpiryRunnable, delay)
-        }
+        val safeDelay = rawDelay.coerceAtMost(MAX_WAKEUP_DELAY_MS)
+        mainHandler.postDelayed(nextWakeupRunnable, safeDelay)
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -438,6 +453,7 @@ class AppBlockerService : AccessibilityService() {
         private const val EVENT_DEBOUNCE_MS = 180L
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
+        private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
 
         @Volatile
         var isServiceConnected: Boolean = false

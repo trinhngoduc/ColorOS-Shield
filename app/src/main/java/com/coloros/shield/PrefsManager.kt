@@ -90,6 +90,9 @@ class PrefsManager private constructor(context: Context) {
     fun isBlockingActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!isBlockingEnabled()) return false
         if (isPaused(nowMs)) return false
+        // Khi đã có cấu hình theo nhóm (v5+), lịch giờ được kiểm soát độc lập bên trong từng nhóm,
+        // tránh bị lịch giờ cũ (legacy) âm thầm tắt toàn bộ bảo vệ.
+        if (getAppGroups().isNotEmpty()) return true
         val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
         return ScheduleHelper.isWithinSchedule(getScheduleConfig(), calendar)
     }
@@ -142,19 +145,66 @@ class PrefsManager private constructor(context: Context) {
                     }
                     val schedObj = obj.optJSONObject("schedule")
                     val schedule = if (schedObj != null) {
-                        val days = mutableSetOf<Int>()
+                        val legacyDays = mutableSetOf<Int>()
                         val dayArr = schedObj.optJSONArray("days")
                         if (dayArr != null) {
-                            for (k in 0 until dayArr.length()) days.add(dayArr.optInt(k))
+                            for (k in 0 until dayArr.length()) legacyDays.add(dayArr.optInt(k))
                         }
+                        val safeLegacyDays = legacyDays.ifEmpty { DEFAULT_ACTIVE_DAYS }
+                        val legacyStrict = schedObj.optBoolean("strict", false)
+                        val legacyStartH = schedObj.optInt("startHour", 8)
+                        val legacyStartM = schedObj.optInt("startMinute", 0)
+                        val legacyEndH = schedObj.optInt("endHour", 22)
+                        val legacyEndM = schedObj.optInt("endMinute", 0)
+
+                        val parsedWindows = mutableListOf<ScheduleWindow>()
+                        val windowsArr = schedObj.optJSONArray("windows")
+                        if (windowsArr != null) {
+                            for (w in 0 until windowsArr.length()) {
+                                val wObj = windowsArr.optJSONObject(w) ?: continue
+                                val wDays = mutableSetOf<Int>()
+                                val wDayArr = wObj.optJSONArray("days")
+                                if (wDayArr != null) {
+                                    for (d in 0 until wDayArr.length()) wDays.add(wDayArr.optInt(d))
+                                }
+                                parsedWindows.add(
+                                    ScheduleWindow(
+                                        id = wObj.optString("id", "win_${i}_$w"),
+                                        startHour = wObj.optInt("startHour", 8).coerceIn(0, 23),
+                                        startMinute = wObj.optInt("startMinute", 0).coerceIn(0, 59),
+                                        endHour = wObj.optInt("endHour", 22).coerceIn(0, 23),
+                                        endMinute = wObj.optInt("endMinute", 0).coerceIn(0, 59),
+                                        activeDays = wDays.ifEmpty { DEFAULT_ACTIVE_DAYS },
+                                        strictDuringWindow = wObj.optBoolean("strict", false)
+                                    )
+                                )
+                            }
+                        }
+                        val finalWindows = if (parsedWindows.isNotEmpty()) {
+                            parsedWindows
+                        } else {
+                            listOf(
+                                ScheduleWindow(
+                                    id = "win_${i}_0",
+                                    startHour = legacyStartH.coerceIn(0, 23),
+                                    startMinute = legacyStartM.coerceIn(0, 59),
+                                    endHour = legacyEndH.coerceIn(0, 23),
+                                    endMinute = legacyEndM.coerceIn(0, 59),
+                                    activeDays = safeLegacyDays,
+                                    strictDuringWindow = legacyStrict
+                                )
+                            )
+                        }
+                        val primary = finalWindows.first()
                         ScheduleConfig(
                             enabled = schedObj.optBoolean("enabled", false),
-                            strictDuringSchedule = schedObj.optBoolean("strict", false),
-                            startHour = schedObj.optInt("startHour", 8),
-                            startMinute = schedObj.optInt("startMinute", 0),
-                            endHour = schedObj.optInt("endHour", 22),
-                            endMinute = schedObj.optInt("endMinute", 0),
-                            activeDays = days.ifEmpty { DEFAULT_ACTIVE_DAYS }
+                            strictDuringSchedule = finalWindows.any { it.strictDuringWindow },
+                            startHour = primary.startHour,
+                            startMinute = primary.startMinute,
+                            endHour = primary.endHour,
+                            endMinute = primary.endMinute,
+                            activeDays = primary.activeDays,
+                            windows = finalWindows
                         )
                     } else {
                         getScheduleConfig()
@@ -209,15 +259,33 @@ class PrefsManager private constructor(context: Context) {
                 put("maxDailyOpens", g.rules.maxDailyOpensPerApp)
                 put("maxDailyMinutes", g.rules.maxDailyMinutesPerApp)
             }
-            val daysArr = JSONArray().apply { g.schedule.activeDays.forEach { put(it) } }
+            val windowsList = ScheduleHelper.effectiveWindows(g.schedule)
+            val primaryWin = windowsList.first()
+            val daysArr = JSONArray().apply { primaryWin.activeDays.forEach { put(it) } }
+            val windowsArr = JSONArray().apply {
+                for (win in windowsList) {
+                    put(
+                        JSONObject().apply {
+                            put("id", win.id)
+                            put("startHour", win.startHour)
+                            put("startMinute", win.startMinute)
+                            put("endHour", win.endHour)
+                            put("endMinute", win.endMinute)
+                            put("strict", win.strictDuringWindow)
+                            put("days", JSONArray().apply { win.activeDays.forEach { put(it) } })
+                        }
+                    )
+                }
+            }
             val schedObj = JSONObject().apply {
                 put("enabled", g.schedule.enabled)
-                put("strict", g.schedule.strictDuringSchedule)
-                put("startHour", g.schedule.startHour)
-                put("startMinute", g.schedule.startMinute)
-                put("endHour", g.schedule.endHour)
-                put("endMinute", g.schedule.endMinute)
+                put("strict", windowsList.any { it.strictDuringWindow })
+                put("startHour", primaryWin.startHour)
+                put("startMinute", primaryWin.startMinute)
+                put("endHour", primaryWin.endHour)
+                put("endMinute", primaryWin.endMinute)
                 put("days", daysArr)
+                put("windows", windowsArr)
             }
             val fricObj = JSONObject().apply {
                 put("level", g.friction.level.key)
@@ -372,6 +440,8 @@ class PrefsManager private constructor(context: Context) {
             JSONObject().apply {
                 put("label", label)
                 put("exp", expiresAt)
+                put("grantedAt", nowMs)
+                put("grantedMin", minutes)
             }
         )
 
@@ -390,10 +460,35 @@ class PrefsManager private constructor(context: Context) {
         recordLogEvent(type = "UNLOCK", packageName = packageName, label = label, minutes = minutes, nowMs = nowMs)
     }
 
-    fun revokeTimedSession(packageName: String) {
+    /**
+     * Khóa lại phiên mở tạm sớm và hoàn lại phần phút chưa dùng vào ngân sách hôm nay.
+     * Trả về số phút đã được hoàn lại (0 nếu không có hoặc đã hết giờ).
+     */
+    fun revokeTimedSession(packageName: String, nowMs: Long = System.currentTimeMillis()): Int {
         val sessions = readUnlockedSessionsJson()
+        val obj = sessions.optJSONObject(packageName)
+        var refundMinutes = 0
+        if (obj != null) {
+            val exp = obj.optLong("exp", 0L)
+            val grantedAt = obj.optLong("grantedAt", 0L)
+            val grantedMin = obj.optInt("grantedMin", 0)
+            if (exp > nowMs && grantedAt > 0L && grantedMin > 0 && isSameDayKey(nowMs) && isSameDayKey(grantedAt)) {
+                val elapsedMs = (nowMs - grantedAt).coerceAtLeast(0L)
+                val usedMin = ((elapsedMs + 59_999L) / 60_000L).toInt().coerceIn(1, grantedMin)
+                refundMinutes = (grantedMin - usedMin).coerceAtLeast(0)
+            }
+        }
         sessions.remove(packageName)
-        prefs.edit().putString(KEY_UNLOCKED_SESSIONS_JSON, sessions.toString()).apply()
+        val editor = prefs.edit().putString(KEY_UNLOCKED_SESSIONS_JSON, sessions.toString())
+        if (refundMinutes > 0 && isSameDayKey(nowMs)) {
+            val minsMap = readDailyMapJson(KEY_DAILY_MINUTES_JSON)
+            val currentUsed = minsMap.optInt(packageName, 0)
+            val updatedUsed = (currentUsed - refundMinutes).coerceAtLeast(0)
+            minsMap.put(packageName, updatedUsed)
+            editor.putString(KEY_DAILY_MINUTES_JSON, minsMap.toString())
+        }
+        editor.apply()
+        return refundMinutes
     }
 
     fun revokeTimedSessionsForPackages(packages: Set<String>) {
@@ -420,6 +515,94 @@ class PrefsManager private constructor(context: Context) {
 
     fun getNextSessionExpiryMs(nowMs: Long = System.currentTimeMillis()): Long? {
         return getActiveSessions(nowMs).firstOrNull()?.expiresAtMs
+    }
+
+    /**
+     * Tính mốc đánh thức tiếp theo gần nhất:
+     * - Hết tạm nghỉ toàn cục
+     * - Hết tạm dừng / Detox của từng nhóm
+     * - Hết phiên mở tạm của từng app
+     * - Vừa bước vào khung giờ chặn kế tiếp
+     */
+    fun getNextWakeupMs(nowMs: Long = System.currentTimeMillis()): Long? {
+        val candidates = mutableListOf<Long>()
+        val globalPause = getPausedUntilMs()
+        if (globalPause > nowMs) candidates.add(globalPause)
+
+        val groups = getAppGroups()
+        for (g in groups) {
+            if (g.pausedUntilMs > nowMs) candidates.add(g.pausedUntilMs)
+            if (g.detoxUntilMs > nowMs) candidates.add(g.detoxUntilMs)
+        }
+
+        getNextSessionExpiryMs(nowMs)?.let { if (it > nowMs) candidates.add(it) }
+        ScheduleHelper.findNextWindowStartMs(groups, nowMs)?.let { if (it > nowMs) candidates.add(it) }
+
+        return candidates.minOrNull()
+    }
+
+    // --- Sao lưu & Khôi phục JSON ---
+    fun exportBackupJson(nowMs: Long = System.currentTimeMillis()): String {
+        val groupsJson = prefs.getString(KEY_APP_GROUPS_JSON, "[]") ?: "[]"
+        val historyJson = prefs.getString(KEY_BLOCK_HISTORY_JSON, "[]") ?: "[]"
+        return JSONObject().apply {
+            put("app", "ColorOS Shield")
+            put("backupVersion", 1)
+            put("exportedAtMs", nowMs)
+            put("blockingEnabled", isBlockingEnabled())
+            put("appGroupsJson", groupsJson)
+            put("statsDate", prefs.getString(KEY_STATS_DATE, ""))
+            put("dailyOpensJson", prefs.getString(KEY_DAILY_OPENS_JSON, "{}"))
+            put("dailyMinutesJson", prefs.getString(KEY_DAILY_MINUTES_JSON, "{}"))
+            put("todayTurnbacks", prefs.getInt(KEY_TODAY_TURNBACKS, 0))
+            put("streakDays", prefs.getInt(KEY_STREAK_DAYS, 0))
+            put("lastStreakDate", prefs.getString(KEY_LAST_STREAK_DATE, ""))
+            put("blockHistoryJson", historyJson)
+        }.toString(2)
+    }
+
+    fun importBackupJson(rawJson: String, nowMs: Long = System.currentTimeMillis()): Result<Int> {
+        return try {
+            val root = JSONObject(rawJson)
+            val groupsRaw = root.optString("appGroupsJson", "")
+            if (groupsRaw.isBlank()) {
+                return Result.failure(IllegalArgumentException("File sao lưu không có dữ liệu nhóm ứng dụng."))
+            }
+            val parsedArray = JSONArray(groupsRaw)
+            if (parsedArray.length() == 0) {
+                return Result.failure(IllegalArgumentException("File sao lưu không chứa nhóm nào."))
+            }
+
+            // Chống lách Detox bằng cách khôi phục file sao lưu cũ.
+            val activeDetoxGroup = getAppGroups().firstOrNull { GroupTimerHelper.isDetoxActiveNow(it, nowMs) }
+            if (activeDetoxGroup != null) {
+                val rem = GroupTimerHelper.formatRemainingDuration(activeDetoxGroup.detoxUntilMs - nowMs)
+                return Result.failure(
+                    IllegalStateException("Nhóm “${activeDetoxGroup.name}” đang Detox khóa cứng (còn $rem), không thể ghi đè bằng bản sao lưu lúc này.")
+                )
+            }
+
+            val editor = prefs.edit()
+                .putString(KEY_APP_GROUPS_JSON, parsedArray.toString())
+                .putBoolean(KEY_BLOCKING_ENABLED, root.optBoolean("blockingEnabled", true))
+                .putLong(KEY_PAUSED_UNTIL_MS, 0L)
+                .putString(KEY_BLOCK_HISTORY_JSON, root.optString("blockHistoryJson", "[]"))
+                .putInt(KEY_STREAK_DAYS, root.optInt("streakDays", 0).coerceAtLeast(0))
+                .putString(KEY_LAST_STREAK_DATE, root.optString("lastStreakDate", ""))
+
+            val backupDate = root.optString("statsDate", "")
+            if (backupDate.isNotBlank() && backupDate == formatDateKey(nowMs)) {
+                editor.putString(KEY_STATS_DATE, backupDate)
+                    .putString(KEY_DAILY_OPENS_JSON, root.optString("dailyOpensJson", "{}"))
+                    .putString(KEY_DAILY_MINUTES_JSON, root.optString("dailyMinutesJson", "{}"))
+                    .putInt(KEY_TODAY_TURNBACKS, root.optInt("todayTurnbacks", 0).coerceAtLeast(0))
+            }
+            editor.apply()
+
+            Result.success(parsedArray.length())
+        } catch (e: Exception) {
+            Result.failure(IllegalArgumentException("File sao lưu không hợp lệ: ${e.message}"))
+        }
     }
 
     // --- Thống kê ngày & chuỗi kỷ luật ---
@@ -623,7 +806,7 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_LAST_STREAK_DATE = "last_streak_date"
         const val KEY_BLOCK_HISTORY_JSON = "block_history_json"
 
-        private const val MAX_HISTORY_ITEMS = 60
+        private const val MAX_HISTORY_ITEMS = 200
 
         val DEFAULT_ACTIVE_DAYS: Set<Int> = setOf(
             Calendar.MONDAY,

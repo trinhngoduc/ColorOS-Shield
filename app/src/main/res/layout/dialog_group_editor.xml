@@ -739,79 +739,43 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/layoutScheduleWindowsSection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
                 <TextView
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/schedule_strict_label"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/schedule_multi_hint"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchGroupScheduleStrict"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:baselineAligned="false"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnGroupStartTime"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="1"
-                    android:text="08:00"
-                    android:textColor="@color/text_primary"
-                    app:cornerRadius="12dp"
-                    app:strokeColor="@color/divider_color"
-                    app:strokeWidth="1.5dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnGroupEndTime"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="22:00"
-                    android:textColor="@color/text_primary"
-                    app:cornerRadius="12dp"
-                    app:strokeColor="@color/divider_color"
-                    app:strokeWidth="1.5dp" />
-            </LinearLayout>
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:scrollbars="none">
+                    android:textSize="11.5sp" />
 
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:id="@+id/layoutScheduleWindowsContainer"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
 
-                    <CheckBox android:id="@+id/cbGroupMon" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="T2" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                    <CheckBox android:id="@+id/cbGroupTue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="T3" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                    <CheckBox android:id="@+id/cbGroupWed" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="T4" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                    <CheckBox android:id="@+id/cbGroupThu" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="T5" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                    <CheckBox android:id="@+id/cbGroupFri" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="T6" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                    <CheckBox android:id="@+id/cbGroupSat" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="T7" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                    <CheckBox android:id="@+id/cbGroupSun" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="@color/accent_primary" android:minWidth="0dp" android:paddingEnd="10dp" android:singleLine="true" android:text="CN" android:textColor="@color/text_primary" android:textSize="12.5sp" />
-                </LinearLayout>
-            </HorizontalScrollView>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddScheduleWindow"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/btn_add_schedule_window"
+                    android:textAllCaps="false"
+                    android:textColor="@color/accent_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/accent_primary"
+                    app:strokeWidth="1.5dp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- THẺ 4: KHÓA MA SÁT 3 BƯỚC RIÊNG CỦA NHÓM -->

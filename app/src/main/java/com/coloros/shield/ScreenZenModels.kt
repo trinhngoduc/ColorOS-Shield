@@ -23,6 +23,16 @@ data class ScreenZenRules(
     val maxDailyMinutesPerApp: Int
 )
 
+data class ScheduleWindow(
+    val id: String,
+    val startHour: Int,
+    val startMinute: Int,
+    val endHour: Int,
+    val endMinute: Int,
+    val activeDays: Set<Int>,
+    val strictDuringWindow: Boolean = false
+)
+
 data class ScheduleConfig(
     val enabled: Boolean,
     val strictDuringSchedule: Boolean,
@@ -30,7 +40,8 @@ data class ScheduleConfig(
     val startMinute: Int,
     val endHour: Int,
     val endMinute: Int,
-    val activeDays: Set<Int>
+    val activeDays: Set<Int>,
+    val windows: List<ScheduleWindow> = emptyList()
 )
 
 data class AppGroup(
@@ -86,30 +97,348 @@ data class BlockLogEntry(
 
 object ScheduleHelper {
 
-    fun isWithinSchedule(config: ScheduleConfig, calendar: Calendar = Calendar.getInstance()): Boolean {
-        if (!config.enabled) return true
-        if (config.activeDays.isEmpty()) return false
+    val DAY_ORDER: List<Int> = listOf(
+        Calendar.MONDAY,
+        Calendar.TUESDAY,
+        Calendar.WEDNESDAY,
+        Calendar.THURSDAY,
+        Calendar.FRIDAY,
+        Calendar.SATURDAY,
+        Calendar.SUNDAY
+    )
+
+    fun effectiveWindows(config: ScheduleConfig): List<ScheduleWindow> {
+        if (config.windows.isNotEmpty()) return config.windows
+        return listOf(
+            ScheduleWindow(
+                id = "default",
+                startHour = config.startHour,
+                startMinute = config.startMinute,
+                endHour = config.endHour,
+                endMinute = config.endMinute,
+                activeDays = config.activeDays,
+                strictDuringWindow = config.strictDuringSchedule
+            )
+        )
+    }
+
+    fun isWithinWindow(window: ScheduleWindow, calendar: Calendar = Calendar.getInstance()): Boolean {
+        if (window.activeDays.isEmpty()) return false
 
         val nowMinutes = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-        val startMinutes = config.startHour * 60 + config.startMinute
-        val endMinutes = config.endHour * 60 + config.endMinute
+        val startMinutes = window.startHour * 60 + window.startMinute
+        val endMinutes = window.endHour * 60 + window.endMinute
         val today = calendar.get(Calendar.DAY_OF_WEEK)
 
         if (startMinutes == endMinutes) {
-            return config.activeDays.contains(today)
+            return window.activeDays.contains(today)
         }
 
         return if (startMinutes < endMinutes) {
-            config.activeDays.contains(today) && nowMinutes in startMinutes until endMinutes
+            window.activeDays.contains(today) && nowMinutes in startMinutes until endMinutes
         } else {
             val yesterday = if (today == Calendar.SUNDAY) Calendar.SATURDAY else today - 1
-            (nowMinutes >= startMinutes && config.activeDays.contains(today)) ||
-                (nowMinutes < endMinutes && config.activeDays.contains(yesterday))
+            (nowMinutes >= startMinutes && window.activeDays.contains(today)) ||
+                (nowMinutes < endMinutes && window.activeDays.contains(yesterday))
         }
+    }
+
+    fun isWithinSchedule(config: ScheduleConfig, calendar: Calendar = Calendar.getInstance()): Boolean {
+        if (!config.enabled) return true
+        return effectiveWindows(config).any { isWithinWindow(it, calendar) }
+    }
+
+    fun isStrictNow(config: ScheduleConfig, calendar: Calendar = Calendar.getInstance()): Boolean {
+        if (!config.enabled) return false
+        return effectiveWindows(config).any { it.strictDuringWindow && isWithinWindow(it, calendar) }
     }
 
     fun formatTime(hour: Int, minute: Int): String {
         return String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+    }
+
+    fun formatWindowRange(window: ScheduleWindow): String {
+        return "${formatTime(window.startHour, window.startMinute)}–${formatTime(window.endHour, window.endMinute)}"
+    }
+
+    fun formatDaysShort(days: Set<Int>): String {
+        if (days.isEmpty()) return "Chưa chọn ngày"
+        if (days.size == 7) return "Hằng ngày"
+        val weekdays = setOf(
+            Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY
+        )
+        val weekend = setOf(Calendar.SATURDAY, Calendar.SUNDAY)
+        if (days == weekdays) return "T2–T6"
+        if (days == weekend) return "T7, CN"
+        return DAY_ORDER.filter { days.contains(it) }.joinToString(", ") { day ->
+            when (day) {
+                Calendar.MONDAY -> "T2"
+                Calendar.TUESDAY -> "T3"
+                Calendar.WEDNESDAY -> "T4"
+                Calendar.THURSDAY -> "T5"
+                Calendar.FRIDAY -> "T6"
+                Calendar.SATURDAY -> "T7"
+                Calendar.SUNDAY -> "CN"
+                else -> ""
+            }
+        }
+    }
+
+    fun formatScheduleSummary(config: ScheduleConfig): String {
+        if (!config.enabled) return "Cả ngày"
+        val list = effectiveWindows(config)
+        return when (list.size) {
+            1 -> formatWindowRange(list[0])
+            2 -> "${list.size} khung · ${formatWindowRange(list[0])}, ${formatWindowRange(list[1])}"
+            else -> "${list.size} khung · ${formatWindowRange(list[0])} +${list.size - 1}"
+        }
+    }
+
+    /**
+     * Tính bản đồ phút trong tuần (7 × 1440 = 10.080 phút) để so sánh chính xác
+     * liệu việc chỉnh nhiều khung giờ là "siết chặt thêm" hay "nới lỏng ra".
+     */
+    fun computeWeeklyCoverage(config: ScheduleConfig): Pair<BooleanArray, BooleanArray> {
+        val total = 7 * 1440
+        val covered = BooleanArray(total)
+        val strict = BooleanArray(total)
+
+        if (!config.enabled) {
+            covered.fill(true)
+            return Pair(covered, strict)
+        }
+
+        for (win in effectiveWindows(config)) {
+            if (win.activeDays.isEmpty()) continue
+            val startMin = win.startHour.coerceIn(0, 23) * 60 + win.startMinute.coerceIn(0, 59)
+            val endMin = win.endHour.coerceIn(0, 23) * 60 + win.endMinute.coerceIn(0, 59)
+
+            for (dayIdx in 0..6) {
+                val calDay = DAY_ORDER[dayIdx]
+                if (!win.activeDays.contains(calDay)) continue
+                val dayOffset = dayIdx * 1440
+                when {
+                    startMin == endMin -> {
+                        for (m in 0 until 1440) {
+                            covered[dayOffset + m] = true
+                            if (win.strictDuringWindow) strict[dayOffset + m] = true
+                        }
+                    }
+                    startMin < endMin -> {
+                        for (m in startMin until endMin) {
+                            covered[dayOffset + m] = true
+                            if (win.strictDuringWindow) strict[dayOffset + m] = true
+                        }
+                    }
+                    else -> {
+                        // Khung giờ qua đêm: từ startMin hôm nay tới 24:00 + 00:00 tới endMin ngày hôm sau
+                        for (m in startMin until 1440) {
+                            covered[dayOffset + m] = true
+                            if (win.strictDuringWindow) strict[dayOffset + m] = true
+                        }
+                        val nextDayOffset = ((dayIdx + 1) % 7) * 1440
+                        for (m in 0 until endMin) {
+                            covered[nextDayOffset + m] = true
+                            if (win.strictDuringWindow) strict[nextDayOffset + m] = true
+                        }
+                    }
+                }
+            }
+        }
+        return Pair(covered, strict)
+    }
+
+    /**
+     * Tìm mốc bắt đầu khung giờ chặn tiếp theo gần nhất trong 7 ngày tới
+     * để dịch vụ tự đánh thức và khóa ngay cả khi người dùng đang mở app sẵn.
+     */
+    fun findNextWindowStartMs(groups: List<AppGroup>, nowMs: Long = System.currentTimeMillis()): Long? {
+        var bestMs: Long? = null
+        val baseCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        for (group in groups) {
+            if (!group.enabled || !group.schedule.enabled) continue
+            if (GroupTimerHelper.isPausedNow(group, nowMs)) continue
+            for (win in effectiveWindows(group.schedule)) {
+                if (win.activeDays.isEmpty()) continue
+                val targetHour = if (win.startHour == win.endHour && win.startMinute == win.endMinute) 0 else win.startHour
+                val targetMinute = if (win.startHour == win.endHour && win.startMinute == win.endMinute) 0 else win.startMinute
+                for (dayOffset in 0..7) {
+                    val candidate = (baseCal.clone() as Calendar).apply {
+                        add(Calendar.DAY_OF_YEAR, dayOffset)
+                        set(Calendar.HOUR_OF_DAY, targetHour)
+                        set(Calendar.MINUTE, targetMinute)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    if (!win.activeDays.contains(candidate.get(Calendar.DAY_OF_WEEK))) continue
+                    val candidateMs = candidate.timeInMillis
+                    val currentBest = bestMs
+                    if (candidateMs > nowMs && (currentBest == null || candidateMs < currentBest)) {
+                        bestMs = candidateMs
+                    }
+                }
+            }
+        }
+        return bestMs
+    }
+}
+
+data class GroupChangeEvaluation(
+    val weakeningReasons: List<String>
+) {
+    val requiresFriction: Boolean
+        get() = weakeningReasons.isNotEmpty()
+}
+
+/**
+ * Bộ đánh giá thay đổi "tinh tế":
+ * - Siết chặt hơn (thêm app, thêm khung giờ, bật khóa cứng, giảm phút/phiên, tăng giờ chờ...) -> MIỄN MA SÁT (cho phép ngay cả khi Detox).
+ * - Nới lỏng hơn (bỏ app, thu hẹp/xóa khung giờ, đổi Chặn cứng -> Nhắc nhở, tăng hạn mức, hạ ma sát...) -> BẮT QUA MA SÁT (chặn khi đang Detox).
+ */
+object ProtectionChangeEvaluator {
+
+    private fun isLimitLoosened(oldLimit: Int, newLimit: Int): Boolean {
+        if (oldLimit <= 0) return false // Trước đó vốn đã không giới hạn
+        if (newLimit <= 0) return true  // Chuyển từ có giới hạn -> không giới hạn
+        return newLimit > oldLimit
+    }
+
+    fun evaluateGroupEdit(
+        oldGroup: AppGroup,
+        newGroup: AppGroup,
+        appLabels: Map<String, String> = emptyMap()
+    ): GroupChangeEvaluation {
+        val reasons = mutableListOf<String>()
+
+        // Nếu nhóm trước đó vốn đã tắt và vẫn tắt -> chỉ đang cấu hình trước, không cần ma sát.
+        if (!oldGroup.enabled && !newGroup.enabled) {
+            return GroupChangeEvaluation(emptyList())
+        }
+
+        // 1. Tắt nhóm đang bật
+        if (oldGroup.enabled && !newGroup.enabled) {
+            reasons.add("Tạm tắt bảo vệ cho nhóm")
+        }
+
+        // 2. Bỏ bớt ứng dụng khỏi nhóm (thêm ứng dụng luôn được phép miễn phí!)
+        val removedPkgs = oldGroup.packages - newGroup.packages
+        if (removedPkgs.isNotEmpty()) {
+            val preview = removedPkgs.take(3).joinToString(", ") { appLabels[it] ?: it }
+            val extra = if (removedPkgs.size > 3) " +${removedPkgs.size - 3}" else ""
+            reasons.add("Gỡ ${removedPkgs.size} ứng dụng khỏi nhóm ($preview$extra)")
+        }
+
+        // 3. Chế độ xử lý (STRICT -> MINDFUL là nới lỏng; MINDFUL -> STRICT luôn miễn phí)
+        val oldMode = oldGroup.rules.mode
+        val newMode = newGroup.rules.mode
+        if (oldMode == BlockMode.STRICT && newMode == BlockMode.MINDFUL) {
+            reasons.add("Đổi từ Chặn cứng sang Nhắc nhở")
+        }
+
+        // 4. Quy tắc nhắc nhở (chỉ so sánh khi nhóm đang ở hoặc chuyển sang Nhắc nhở)
+        if (oldMode == BlockMode.MINDFUL && newMode == BlockMode.MINDFUL) {
+            if (newGroup.rules.basePauseSeconds < oldGroup.rules.basePauseSeconds) {
+                reasons.add("Giảm chờ đầu (${oldGroup.rules.basePauseSeconds}s → ${newGroup.rules.basePauseSeconds}s)")
+            }
+            if (newGroup.rules.extraPausePerOpenSeconds < oldGroup.rules.extraPausePerOpenSeconds) {
+                reasons.add("Giảm cộng giây mỗi lần (${oldGroup.rules.extraPausePerOpenSeconds}s → ${newGroup.rules.extraPausePerOpenSeconds}s)")
+            }
+            if (newGroup.rules.maxSessionMinutes > oldGroup.rules.maxSessionMinutes) {
+                reasons.add("Tăng tối đa mỗi phiên (${oldGroup.rules.maxSessionMinutes}p → ${newGroup.rules.maxSessionMinutes}p)")
+            }
+            if (isLimitLoosened(oldGroup.rules.maxDailyOpensPerApp, newGroup.rules.maxDailyOpensPerApp)) {
+                val newText = if (newGroup.rules.maxDailyOpensPerApp == 0) "không giới hạn" else "${newGroup.rules.maxDailyOpensPerApp} lần"
+                reasons.add("Nới số lần mở/ngày (${oldGroup.rules.maxDailyOpensPerApp} → $newText)")
+            }
+            if (isLimitLoosened(oldGroup.rules.maxDailyMinutesPerApp, newGroup.rules.maxDailyMinutesPerApp)) {
+                val newText = if (newGroup.rules.maxDailyMinutesPerApp == 0) "không giới hạn" else "${newGroup.rules.maxDailyMinutesPerApp}p"
+                reasons.add("Nới ngân sách phút/ngày (${oldGroup.rules.maxDailyMinutesPerApp}p → $newText)")
+            }
+        }
+
+        // 5. Lịch khung giờ (so sánh chính xác từng phút trong tuần!)
+        if (!oldGroup.schedule.enabled && newGroup.schedule.enabled) {
+            reasons.add("Giới hạn chặn theo khung giờ (trước đó chặn cả ngày)")
+        } else if (oldGroup.schedule.enabled && newGroup.schedule.enabled) {
+            val (oldCov, oldStrict) = ScheduleHelper.computeWeeklyCoverage(oldGroup.schedule)
+            val (newCov, newStrict) = ScheduleHelper.computeWeeklyCoverage(newGroup.schedule)
+            var lostCov = 0
+            var lostStrict = 0
+            for (i in oldCov.indices) {
+                if (oldCov[i] && !newCov[i]) lostCov++
+                if (oldStrict[i] && !newStrict[i]) lostStrict++
+            }
+            if (lostCov > 0) {
+                reasons.add("Thu hẹp hoặc xóa khung giờ chặn")
+            }
+            if (lostStrict > 0) {
+                reasons.add("Tắt hoặc thu hẹp khung giờ khóa cứng")
+            }
+        }
+
+        // 6. Cài đặt Khóa ma sát (tinh tế: nâng cấp preset cao hơn không báo lỗi giả khi đổi Toán <-> Cam kết)
+        val oldF = oldGroup.friction
+        val newF = newGroup.friction
+        val isPresetUpgrade = newF.level.severity > oldF.level.severity &&
+            FrictionLogic.computeScore(newF) > FrictionLogic.computeScore(oldF)
+
+        if (oldF.lockDuringStrictSchedule && !newF.lockDuringStrictSchedule) {
+            reasons.add("Tắt khóa chống sửa trong giờ chặn cứng")
+        }
+        if (oldF.requireReason && !newF.requireReason) {
+            reasons.add("Tắt bước nhập lý do")
+        }
+        if (oldF.requireFinalConfirm && !newF.requireFinalConfirm) {
+            reasons.add("Tắt bước hỏi xác nhận lần cuối")
+        }
+        if (!isPresetUpgrade) {
+            if (FrictionLogic.computeScore(newF) < FrictionLogic.computeScore(oldF)) {
+                reasons.add("Hạ mức độ khó Khóa ma sát")
+            } else {
+                if (newF.waitSeconds < oldF.waitSeconds) {
+                    reasons.add("Giảm thời gian chờ Bước 1 (${oldF.waitSeconds}s → ${newF.waitSeconds}s)")
+                }
+                if (oldF.requireReason && newF.requireReason && newF.minReasonLength < oldF.minReasonLength) {
+                    reasons.add("Giảm độ dài lý do tối thiểu (${oldF.minReasonLength} → ${newF.minReasonLength})")
+                }
+                if (oldF.requireFinalConfirm && newF.requireFinalConfirm && newF.finalConfirmWaitSeconds < oldF.finalConfirmWaitSeconds) {
+                    reasons.add("Giảm thời gian chờ xác nhận cuối (${oldF.finalConfirmWaitSeconds}s → ${newF.finalConfirmWaitSeconds}s)")
+                }
+            }
+        }
+
+        return GroupChangeEvaluation(reasons)
+    }
+
+    /**
+     * Trả về độ nghiêm ngặt tổng quát để biết việc chuyển 1 app từ nhóm nguồn -> nhóm đích
+     * là "siết thêm" (miễn phí) hay "nới lỏng" (cần ma sát theo nhóm nguồn).
+     */
+    fun computeGroupStrictnessScore(group: AppGroup): Int {
+        if (!group.enabled) return 0
+        var score = 100 + FrictionLogic.computeScore(group.friction)
+        if (group.rules.mode == BlockMode.STRICT) {
+            score += 500
+        } else {
+            score += group.rules.basePauseSeconds * 3
+            score += (120 - group.rules.maxSessionMinutes.coerceIn(1, 120))
+            if (group.rules.maxDailyMinutesPerApp > 0) score += 80
+            if (group.rules.maxDailyOpensPerApp > 0) score += 60
+        }
+        if (!group.schedule.enabled) {
+            score += 120
+        } else {
+            val (cov, strict) = ScheduleHelper.computeWeeklyCoverage(group.schedule)
+            val covHours = cov.count { it } / 60
+            val strictHours = strict.count { it } / 60
+            score += covHours + strictHours * 2
+        }
+        return score
+    }
+
+    fun isMoveFromSourceWeakening(source: AppGroup, target: AppGroup): Boolean {
+        if (!source.enabled) return false
+        return computeGroupStrictnessScore(target) < computeGroupStrictnessScore(source)
     }
 }
 
@@ -430,7 +759,7 @@ object FrictionLogic {
                     !GroupTimerHelper.isPausedNow(g, nowMs) &&
                     g.friction.lockDuringStrictSchedule &&
                     ScheduleHelper.isWithinSchedule(g.schedule, calendar) &&
-                    (g.rules.mode == BlockMode.STRICT || (g.schedule.enabled && g.schedule.strictDuringSchedule))
+                    (g.rules.mode == BlockMode.STRICT || ScheduleHelper.isStrictNow(g.schedule, calendar))
                 )
         }
     }

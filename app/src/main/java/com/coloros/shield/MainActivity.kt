@@ -32,6 +32,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -88,6 +89,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnGrantBattery: MaterialButton
     private lateinit var btnAutoLaunch: MaterialButton
     private lateinit var btnTestOverlay: MaterialButton
+    private lateinit var btnExportBackup: MaterialButton
+    private lateinit var btnImportBackup: MaterialButton
+    private lateinit var btnFilterAll: MaterialButton
+    private lateinit var btnFilterBlock: MaterialButton
+    private lateinit var btnFilterUnlock: MaterialButton
+    private lateinit var btnFilterTurnBack: MaterialButton
+    private lateinit var btnFilterFriction: MaterialButton
     private lateinit var btnResetTodayStats: MaterialButton
     private lateinit var btnClearHistory: MaterialButton
     private lateinit var historyContainer: LinearLayout
@@ -100,6 +108,56 @@ class MainActivity : AppCompatActivity() {
     private var allInstalledApps: List<AppEntry> = emptyList()
     private var appLabelsByPackage: Map<String, String> = emptyMap()
     private var activeFrictionTimer: CountDownTimer? = null
+    private var selectedHistoryFilter: String = "ALL"
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val json = prefs.exportBackupJson()
+            contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(json.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: throw IllegalStateException("Không thể mở luồng ghi tệp.")
+            Toast.makeText(this, R.string.toast_backup_exported, Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.toast_backup_export_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val raw = try {
+            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        } catch (_: Exception) {
+            null
+        }
+        if (raw.isNullOrBlank()) {
+            Toast.makeText(this, "Không đọc được nội dung file sao lưu.", Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.import_confirm_title)
+            .setMessage(R.string.import_confirm_message)
+            .setNegativeButton(R.string.btn_cancel, null)
+            .setPositiveButton(R.string.btn_confirm_import) { _, _ ->
+                val result = prefs.importBackupJson(raw)
+                result.onSuccess { count ->
+                    refreshOverviewStatus()
+                    refreshGroupsLists()
+                    refreshHistoryList()
+                    updateKpiStats()
+                    refreshActiveSessions()
+                    Toast.makeText(this, getString(R.string.toast_backup_imported, count), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(this, err.message ?: "Không thể khôi phục sao lưu.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
+    }
 
     private val liveTickerRunnable = object : Runnable {
         override fun run() {
@@ -229,6 +287,13 @@ class MainActivity : AppCompatActivity() {
         btnGrantBattery = findViewById(R.id.btnGrantBattery)
         btnAutoLaunch = findViewById(R.id.btnAutoLaunch)
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
+        btnExportBackup = findViewById(R.id.btnExportBackup)
+        btnImportBackup = findViewById(R.id.btnImportBackup)
+        btnFilterAll = findViewById(R.id.btnFilterAll)
+        btnFilterBlock = findViewById(R.id.btnFilterBlock)
+        btnFilterUnlock = findViewById(R.id.btnFilterUnlock)
+        btnFilterTurnBack = findViewById(R.id.btnFilterTurnBack)
+        btnFilterFriction = findViewById(R.id.btnFilterFriction)
         btnResetTodayStats = findViewById(R.id.btnResetTodayStats)
         btnClearHistory = findViewById(R.id.btnClearHistory)
         historyContainer = findViewById(R.id.historyContainer)
@@ -361,9 +426,15 @@ class MainActivity : AppCompatActivity() {
                 textSize = 12f
                 setTextColor(getColor(R.color.status_missing))
                 setOnClickListener {
-                    prefs.revokeTimedSession(session.packageName)
+                    val refundMinutes = prefs.revokeTimedSession(session.packageName)
                     refreshActiveSessions()
-                    Toast.makeText(this@MainActivity, R.string.toast_locked_now, Toast.LENGTH_SHORT).show()
+                    updateKpiStats()
+                    val msg = if (refundMinutes > 0) {
+                        getString(R.string.toast_locked_now_refund, refundMinutes)
+                    } else {
+                        getString(R.string.toast_locked_now)
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                 }
             }
             row.addView(label)
@@ -378,6 +449,15 @@ class MainActivity : AppCompatActivity() {
             val groups = prefs.getAppGroups().toMutableList()
             val colors = listOf("coral", "violet", "amber", "blue", "teal")
             val nextColor = colors[groups.size % colors.size]
+            val defaultWin = ScheduleWindow(
+                id = "win_${System.currentTimeMillis()}_0",
+                startHour = 8,
+                startMinute = 0,
+                endHour = 22,
+                endMinute = 0,
+                activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
+                strictDuringWindow = false
+            )
             val created = AppGroup(
                 id = "group_${System.currentTimeMillis()}",
                 name = "Nhóm mới ${groups.size + 1}",
@@ -385,7 +465,16 @@ class MainActivity : AppCompatActivity() {
                 enabled = true,
                 packages = emptySet(),
                 rules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30),
-                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, PrefsManager.DEFAULT_ACTIVE_DAYS)
+                schedule = ScheduleConfig(
+                    enabled = false,
+                    strictDuringSchedule = false,
+                    startHour = 8,
+                    startMinute = 0,
+                    endHour = 22,
+                    endMinute = 0,
+                    activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
+                    windows = listOf(defaultWin)
+                )
             )
             groups.add(created)
             prefs.saveAppGroups(groups)
@@ -455,7 +544,7 @@ class MainActivity : AppCompatActivity() {
             inPause -> getString(R.string.group_status_paused, GroupTimerHelper.formatRemainingDuration(group.pausedUntilMs - nowMs))
             !group.enabled -> getString(R.string.group_status_off)
             !inSchedule -> getString(R.string.group_status_outside)
-            group.rules.mode == BlockMode.STRICT || (group.schedule.enabled && group.schedule.strictDuringSchedule) ->
+            group.rules.mode == BlockMode.STRICT || ScheduleHelper.isStrictNow(group.schedule, nowCal) ->
                 getString(R.string.group_status_strict)
             else -> getString(R.string.group_status_mindful)
         }
@@ -474,11 +563,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Chờ ${group.rules.basePauseSeconds}s · ${group.rules.maxSessionMinutes}p/phiên"
         }
-        val schedText = if (group.schedule.enabled) {
-            "${ScheduleHelper.formatTime(group.schedule.startHour, group.schedule.startMinute)}–${ScheduleHelper.formatTime(group.schedule.endHour, group.schedule.endMinute)}"
-        } else {
-            "Cả ngày"
-        }
+        val schedText = ScheduleHelper.formatScheduleSummary(group.schedule)
         tvMeta.text = "${group.packages.size} app · $modeText · $schedText"
 
         tvApps.text = if (group.packages.isEmpty()) {
@@ -539,9 +624,9 @@ class MainActivity : AppCompatActivity() {
         val etMaxOpens = dialogView.findViewById<EditText>(R.id.etGroupMaxOpens)
         val etMaxMinutes = dialogView.findViewById<EditText>(R.id.etGroupMaxMinutes)
         val swSchedule = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupScheduleEnabled)
-        val swScheduleStrict = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupScheduleStrict)
-        val btnStartTime = dialogView.findViewById<MaterialButton>(R.id.btnGroupStartTime)
-        val btnEndTime = dialogView.findViewById<MaterialButton>(R.id.btnGroupEndTime)
+        val layoutScheduleWindowsSection = dialogView.findViewById<View>(R.id.layoutScheduleWindowsSection)
+        val layoutScheduleWindowsContainer = dialogView.findViewById<LinearLayout>(R.id.layoutScheduleWindowsContainer)
+        val btnAddScheduleWindow = dialogView.findViewById<MaterialButton>(R.id.btnAddScheduleWindow)
         val rgGroupFriction = dialogView.findViewById<RadioGroup>(R.id.rgGroupFrictionLevel)
         val etGroupWaitSec = dialogView.findViewById<EditText>(R.id.etGroupFrictionWaitSec)
         val cbGroupMath = dialogView.findViewById<CheckBox>(R.id.cbGroupRequireMath)
@@ -555,24 +640,14 @@ class MainActivity : AppCompatActivity() {
         val rvGroupApps = dialogView.findViewById<RecyclerView>(R.id.rvGroupApps)
         val btnDeleteGroup = dialogView.findViewById<MaterialButton>(R.id.btnDeleteGroup)
 
-        val dayChecks = mapOf(
-            Calendar.MONDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupMon),
-            Calendar.TUESDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupTue),
-            Calendar.WEDNESDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupWed),
-            Calendar.THURSDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupThu),
-            Calendar.FRIDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupFri),
-            Calendar.SATURDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupSat),
-            Calendar.SUNDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupSun)
-        )
-
+        var savedGroupSnapshot = initialGroup
         var editEnabled = initialGroup.enabled
         var editPausedUntilMs = initialGroup.pausedUntilMs
         var editDetoxUntilMs = initialGroup.detoxUntilMs
         var editPackages = initialGroup.packages.toMutableSet()
-        var editStartH = initialGroup.schedule.startHour
-        var editStartM = initialGroup.schedule.startMinute
-        var editEndH = initialGroup.schedule.endHour
-        var editEndM = initialGroup.schedule.endMinute
+        val editWindows = ScheduleHelper.effectiveWindows(initialGroup.schedule)
+            .map { it.copy(activeDays = it.activeDays.toSet()) }
+            .toMutableList()
         val initialFric = initialGroup.friction
         var selectedColorKey = initialGroup.colorKey.takeIf { key ->
             colorDotViews.any { it.first == key }
@@ -716,6 +791,11 @@ class MainActivity : AppCompatActivity() {
             editEnabled = newEnabled
             editPausedUntilMs = newPausedUntil
             editDetoxUntilMs = newDetoxUntil
+            savedGroupSnapshot = savedGroupSnapshot.copy(
+                enabled = newEnabled,
+                pausedUntilMs = newPausedUntil,
+                detoxUntilMs = newDetoxUntil
+            )
             val nextGroups = prefs.getAppGroups().map { g ->
                 if (g.id == groupId) g.copy(enabled = newEnabled, pausedUntilMs = newPausedUntil, detoxUntilMs = newDetoxUntil)
                 else g
@@ -728,21 +808,20 @@ class MainActivity : AppCompatActivity() {
 
         btnToggleEnabled.setOnClickListener {
             if (editDetoxUntilMs > System.currentTimeMillis()) {
-                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                showDetoxLockedDialog(savedGroupSnapshot.name, editDetoxUntilMs)
                 return@setOnClickListener
             }
             if (!editEnabled) {
-                editEnabled = true
-                updateTimerControls()
+                persistGroupTimers(true, editPausedUntilMs, editDetoxUntilMs)
+                Toast.makeText(this, R.string.toast_group_enabled, Toast.LENGTH_SHORT).show()
             } else {
                 requestSensitiveAction(
-                    title = getString(R.string.friction_title_disable_group, initialGroup.name),
+                    title = getString(R.string.friction_title_disable_group, savedGroupSnapshot.name),
                     subtitle = getString(R.string.friction_subtitle_disable_group),
-                    frictionConfig = initialFric
+                    frictionConfig = savedGroupSnapshot.friction
                 ) { reason ->
-                    editEnabled = false
-                    updateTimerControls()
-                    prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${initialGroup.name}", 0, reason = reason)
+                    persistGroupTimers(false, editPausedUntilMs, editDetoxUntilMs)
+                    prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${savedGroupSnapshot.name}", 0, reason = reason)
                     refreshHistoryList()
                     Toast.makeText(this, R.string.toast_group_disabled, Toast.LENGTH_SHORT).show()
                 }
@@ -815,24 +894,128 @@ class MainActivity : AppCompatActivity() {
         etMaxMinutes.setText(initialGroup.rules.maxDailyMinutesPerApp.toString())
 
         swSchedule.isChecked = initialGroup.schedule.enabled
-        swScheduleStrict.isChecked = initialGroup.schedule.strictDuringSchedule
-        btnStartTime.text = ScheduleHelper.formatTime(editStartH, editStartM)
-        btnEndTime.text = ScheduleHelper.formatTime(editEndH, editEndM)
-        for ((day, cb) in dayChecks) cb.isChecked = initialGroup.schedule.activeDays.contains(day)
+        layoutScheduleWindowsSection.visibility = if (swSchedule.isChecked) View.VISIBLE else View.GONE
 
-        btnStartTime.setOnClickListener {
-            TimePickerDialog(this, { _, h, m ->
-                editStartH = h
-                editStartM = m
-                btnStartTime.text = ScheduleHelper.formatTime(h, m)
-            }, editStartH, editStartM, true).show()
+        fun renderScheduleWindows() {
+            layoutScheduleWindowsContainer.removeAllViews()
+            val itemInflater = LayoutInflater.from(this)
+            editWindows.forEachIndexed { index, initialWin ->
+                val winId = initialWin.id
+                val winView = itemInflater.inflate(R.layout.item_schedule_window, layoutScheduleWindowsContainer, false)
+                val tvWinTitle = winView.findViewById<TextView>(R.id.tvWindowTitle)
+                val btnRemove = winView.findViewById<MaterialButton>(R.id.btnRemoveWindow)
+                val btnStart = winView.findViewById<MaterialButton>(R.id.btnWindowStart)
+                val btnEnd = winView.findViewById<MaterialButton>(R.id.btnWindowEnd)
+                val swStrict = winView.findViewById<MaterialSwitch>(R.id.switchWindowStrict)
+                val winDayChecks = mapOf(
+                    Calendar.MONDAY to winView.findViewById<CheckBox>(R.id.cbWinMon),
+                    Calendar.TUESDAY to winView.findViewById<CheckBox>(R.id.cbWinTue),
+                    Calendar.WEDNESDAY to winView.findViewById<CheckBox>(R.id.cbWinWed),
+                    Calendar.THURSDAY to winView.findViewById<CheckBox>(R.id.cbWinThu),
+                    Calendar.FRIDAY to winView.findViewById<CheckBox>(R.id.cbWinFri),
+                    Calendar.SATURDAY to winView.findViewById<CheckBox>(R.id.cbWinSat),
+                    Calendar.SUNDAY to winView.findViewById<CheckBox>(R.id.cbWinSun)
+                )
+
+                fun refreshRowHeader() {
+                    val curIdx = editWindows.indexOfFirst { it.id == winId }
+                    if (curIdx >= 0) {
+                        val cur = editWindows[curIdx]
+                        tvWinTitle.text = getString(
+                            R.string.schedule_window_title,
+                            curIdx + 1,
+                            ScheduleHelper.formatWindowRange(cur)
+                        )
+                        btnStart.text = ScheduleHelper.formatTime(cur.startHour, cur.startMinute)
+                        btnEnd.text = ScheduleHelper.formatTime(cur.endHour, cur.endMinute)
+                    }
+                }
+
+                refreshRowHeader()
+                swStrict.isChecked = initialWin.strictDuringWindow
+                btnRemove.visibility = if (editWindows.size > 1) View.VISIBLE else View.GONE
+
+                btnRemove.setOnClickListener {
+                    editWindows.removeAll { it.id == winId }
+                    renderScheduleWindows()
+                }
+
+                btnStart.setOnClickListener {
+                    val curIdx = editWindows.indexOfFirst { it.id == winId }
+                    if (curIdx < 0) return@setOnClickListener
+                    val cur = editWindows[curIdx]
+                    TimePickerDialog(this, { _, h, m ->
+                        val updIdx = editWindows.indexOfFirst { it.id == winId }
+                        if (updIdx >= 0) {
+                            editWindows[updIdx] = editWindows[updIdx].copy(startHour = h, startMinute = m)
+                            refreshRowHeader()
+                        }
+                    }, cur.startHour, cur.startMinute, true).show()
+                }
+
+                btnEnd.setOnClickListener {
+                    val curIdx = editWindows.indexOfFirst { it.id == winId }
+                    if (curIdx < 0) return@setOnClickListener
+                    val cur = editWindows[curIdx]
+                    TimePickerDialog(this, { _, h, m ->
+                        val updIdx = editWindows.indexOfFirst { it.id == winId }
+                        if (updIdx >= 0) {
+                            editWindows[updIdx] = editWindows[updIdx].copy(endHour = h, endMinute = m)
+                            refreshRowHeader()
+                        }
+                    }, cur.endHour, cur.endMinute, true).show()
+                }
+
+                swStrict.setOnCheckedChangeListener { _, isChecked ->
+                    val updIdx = editWindows.indexOfFirst { it.id == winId }
+                    if (updIdx >= 0) {
+                        editWindows[updIdx] = editWindows[updIdx].copy(strictDuringWindow = isChecked)
+                    }
+                }
+
+                for ((day, cb) in winDayChecks) {
+                    cb.isChecked = initialWin.activeDays.contains(day)
+                    cb.setOnCheckedChangeListener { _, isChecked ->
+                        val updIdx = editWindows.indexOfFirst { it.id == winId }
+                        if (updIdx >= 0) {
+                            val nextDays = editWindows[updIdx].activeDays.toMutableSet()
+                            if (isChecked) nextDays.add(day) else nextDays.remove(day)
+                            editWindows[updIdx] = editWindows[updIdx].copy(activeDays = nextDays)
+                        }
+                    }
+                }
+
+                layoutScheduleWindowsContainer.addView(winView)
+            }
         }
-        btnEndTime.setOnClickListener {
-            TimePickerDialog(this, { _, h, m ->
-                editEndH = h
-                editEndM = m
-                btnEndTime.text = ScheduleHelper.formatTime(h, m)
-            }, editEndH, editEndM, true).show()
+
+        renderScheduleWindows()
+
+        swSchedule.setOnCheckedChangeListener { _, isChecked ->
+            layoutScheduleWindowsSection.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
+
+        btnAddScheduleWindow.setOnClickListener {
+            val (defStartH, defStartM, defEndH, defEndM) = when (editWindows.size) {
+                0 -> listOf(8, 0, 12, 0)
+                1 -> listOf(13, 30, 17, 30)
+                2 -> listOf(22, 0, 7, 0)
+                else -> listOf(19, 0, 21, 0)
+            }
+            val inheritedDays = editWindows.lastOrNull()?.activeDays?.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
+                ?: PrefsManager.DEFAULT_ACTIVE_DAYS
+            editWindows.add(
+                ScheduleWindow(
+                    id = "win_${System.currentTimeMillis()}_${editWindows.size}",
+                    startHour = defStartH,
+                    startMinute = defStartM,
+                    endHour = defEndH,
+                    endMinute = defEndM,
+                    activeDays = inheritedDays,
+                    strictDuringWindow = false
+                )
+            )
+            renderScheduleWindows()
         }
 
         val otherGroups = currentGroups.filter { it.id != groupId }
@@ -926,8 +1109,27 @@ class MainActivity : AppCompatActivity() {
                 R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
                 else -> FrictionLevel.MEDIUM
             }
-            val selectedDays = dayChecks.filterValues { it.isChecked }.keys.toSet()
-                .ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
+            if (swSchedule.isChecked) {
+                val emptyIdx = editWindows.indexOfFirst { it.activeDays.isEmpty() }
+                if (emptyIdx >= 0) {
+                    Toast.makeText(this, getString(R.string.toast_schedule_empty_days, emptyIdx + 1), Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+            }
+            val finalWindows = editWindows.toList().ifEmpty {
+                listOf(
+                    ScheduleWindow(
+                        id = "win_${System.currentTimeMillis()}_0",
+                        startHour = 8,
+                        startMinute = 0,
+                        endHour = 22,
+                        endMinute = 0,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
+                        strictDuringWindow = false
+                    )
+                )
+            }
+            val primaryWin = finalWindows.first()
             val updatedFriction = GroupFrictionConfig(
                 level = selectedFricLevel,
                 waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
@@ -940,34 +1142,36 @@ class MainActivity : AppCompatActivity() {
                 lockDuringStrictSchedule = swGroupLockStrict.isChecked
             )
 
+            val updatedGroup = AppGroup(
+                id = groupId,
+                name = etName.text.toString().trim().ifEmpty { savedGroupSnapshot.name },
+                colorKey = selectedColor,
+                enabled = editEnabled,
+                packages = editPackages.toSet(),
+                rules = ScreenZenRules(
+                    mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
+                    basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
+                    extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
+                    maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
+                    maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
+                    maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480)
+                ),
+                schedule = ScheduleConfig(
+                    enabled = swSchedule.isChecked,
+                    strictDuringSchedule = finalWindows.any { it.strictDuringWindow },
+                    startHour = primaryWin.startHour,
+                    startMinute = primaryWin.startMinute,
+                    endHour = primaryWin.endHour,
+                    endMinute = primaryWin.endMinute,
+                    activeDays = primaryWin.activeDays.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS },
+                    windows = finalWindows
+                ),
+                friction = updatedFriction,
+                pausedUntilMs = editPausedUntilMs,
+                detoxUntilMs = editDetoxUntilMs
+            )
+
             val performSave = {
-                val updatedGroup = AppGroup(
-                    id = groupId,
-                    name = etName.text.toString().trim().ifEmpty { initialGroup.name },
-                    colorKey = selectedColor,
-                    enabled = editEnabled,
-                    packages = editPackages.toSet(),
-                    rules = ScreenZenRules(
-                        mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
-                        basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
-                        extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
-                        maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
-                        maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
-                        maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480)
-                    ),
-                    schedule = ScheduleConfig(
-                        enabled = swSchedule.isChecked,
-                        strictDuringSchedule = swScheduleStrict.isChecked,
-                        startHour = editStartH,
-                        startMinute = editStartM,
-                        endHour = editEndH,
-                        endMinute = editEndM,
-                        activeDays = selectedDays
-                    ),
-                    friction = updatedFriction,
-                    pausedUntilMs = editPausedUntilMs,
-                    detoxUntilMs = editDetoxUntilMs
-                )
                 val nextGroups = prefs.getAppGroups().map { g ->
                     if (g.id == groupId) updatedGroup
                     else g.copy(packages = g.packages - updatedGroup.packages)
@@ -979,22 +1183,64 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
 
-            // Nếu người dùng hạ thấp mức ma sát của nhóm => chặn nếu đang Detox, còn lại bắt buộc qua thử thách cũ!
-            val isLoweringFriction = FrictionLogic.computeScore(updatedFriction) < FrictionLogic.computeScore(initialFric)
-            if (editDetoxUntilMs > System.currentTimeMillis() && isLoweringFriction) {
-                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
-            } else if (initialGroup.enabled && isLoweringFriction) {
-                requestSensitiveAction(
-                    title = getString(R.string.friction_title_lower_level),
-                    subtitle = getString(R.string.friction_subtitle_lower_level),
-                    frictionConfig = initialFric
-                ) { reason ->
-                    performSave()
-                    prefs.recordLogEvent("FRICTION", groupId, "Hạ ma sát ${initialGroup.name}", 0, reason = reason)
-                    refreshHistoryList()
+            // Đánh giá "tinh tế": chỉ bật ma sát / chặn Detox khi có thay đổi NỚI LỎNG bảo vệ.
+            // Thêm app mới, thêm/mở rộng khung giờ, đổi tên/màu, tăng độ khó -> lưu ngay miễn phí!
+            val eval = ProtectionChangeEvaluator.evaluateGroupEdit(
+                oldGroup = savedGroupSnapshot,
+                newGroup = updatedGroup,
+                appLabels = appLabelsByPackage
+            )
+            val allReasons = eval.weakeningReasons.toMutableList()
+            var requiredFriction = savedGroupSnapshot.friction
+            val nowMs = System.currentTimeMillis()
+            var blockingDetoxGroup: AppGroup? =
+                if (editDetoxUntilMs > nowMs && eval.requiresFriction) savedGroupSnapshot else null
+
+            // Kiểm tra chuyển app từ nhóm khác vào nhóm này: chỉ bật ma sát nếu nhóm đích nhẹ hơn nhóm nguồn!
+            val addedPkgs = updatedGroup.packages - savedGroupSnapshot.packages
+            if (addedPkgs.isNotEmpty()) {
+                val latestOthers = prefs.getAppGroups().filter { it.id != groupId }
+                for (other in latestOthers) {
+                    val movedFromOther = other.packages.intersect(addedPkgs)
+                    if (movedFromOther.isEmpty()) continue
+                    if (GroupTimerHelper.isDetoxActiveNow(other, nowMs)) {
+                        blockingDetoxGroup = other
+                        val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
+                        allReasons.add("Chuyển ứng dụng từ nhóm đang Detox (${other.name}: $names)")
+                    } else if (ProtectionChangeEvaluator.isMoveFromSourceWeakening(other, updatedGroup)) {
+                        val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
+                        allReasons.add("Chuyển ứng dụng từ nhóm chặt hơn (${other.name}: $names)")
+                        if (FrictionLogic.computeScore(other.friction) > FrictionLogic.computeScore(requiredFriction)) {
+                            requiredFriction = other.friction
+                        }
+                    }
                 }
-            } else {
-                performSave()
+            }
+
+            val blockedByDetox = blockingDetoxGroup
+            when {
+                blockedByDetox != null -> {
+                    val rem = GroupTimerHelper.formatRemainingDuration(blockedByDetox.detoxUntilMs - nowMs)
+                    val bulletList = allReasons.joinToString("\n• ", prefix = "• ")
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.detox_locked_title)
+                        .setMessage(getString(R.string.detox_weaken_blocked_message, blockedByDetox.name, rem, bulletList))
+                        .setPositiveButton(R.string.btn_understand, null)
+                        .show()
+                }
+                allReasons.isNotEmpty() -> {
+                    val bulletList = allReasons.joinToString("\n• ", prefix = "• ")
+                    requestSensitiveAction(
+                        title = getString(R.string.friction_title_weaken_group, savedGroupSnapshot.name),
+                        subtitle = "Các thay đổi nới lỏng cần qua Khóa ma sát:\n$bulletList",
+                        frictionConfig = requiredFriction
+                    ) { reason ->
+                        performSave()
+                        prefs.recordLogEvent("FRICTION", groupId, "Nới lỏng ${savedGroupSnapshot.name}", 0, reason = reason)
+                        refreshHistoryList()
+                    }
+                }
+                else -> performSave()
             }
         }
 
@@ -1074,10 +1320,65 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        btnExportBackup.setOnClickListener {
+            val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            exportBackupLauncher.launch("coloros-shield-backup-$dateTag.json")
+        }
+        btnImportBackup.setOnClickListener {
+            importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }
+
+        val filterButtons = listOf(
+            "ALL" to btnFilterAll,
+            "BLOCK" to btnFilterBlock,
+            "UNLOCK" to btnFilterUnlock,
+            "TURN_BACK" to btnFilterTurnBack,
+            "FRICTION" to btnFilterFriction
+        )
+        fun updateFilterChipStyles() {
+            for ((key, btn) in filterButtons) {
+                val selected = key == selectedHistoryFilter
+                btn.backgroundTintList = ColorStateList.valueOf(
+                    getColor(if (selected) R.color.accent_primary else R.color.card_bg)
+                )
+                btn.setTextColor(getColor(if (selected) R.color.card_bg else R.color.text_primary))
+                btn.strokeColor = ColorStateList.valueOf(
+                    getColor(if (selected) R.color.accent_primary else R.color.divider_soft)
+                )
+            }
+        }
+        updateFilterChipStyles()
+        for ((key, btn) in filterButtons) {
+            btn.setOnClickListener {
+                selectedHistoryFilter = key
+                updateFilterChipStyles()
+                refreshHistoryList()
+            }
+        }
+
         btnResetTodayStats.setOnClickListener {
-            prefs.resetTodayStats()
-            updateKpiStats()
-            Toast.makeText(this, R.string.toast_stats_reset, Toast.LENGTH_SHORT).show()
+            val activeWithCaps = prefs.getAppGroups().filter {
+                it.enabled && (it.rules.maxDailyOpensPerApp > 0 || it.rules.maxDailyMinutesPerApp > 0)
+            }
+            if (activeWithCaps.isNotEmpty() && prefs.isBlockingActiveNow()) {
+                val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(activeWithCaps)
+                val hint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
+                requestSensitiveAction(
+                    title = "Đặt lại thống kê & hạn mức hôm nay?",
+                    subtitle = "Thao tác này sẽ xóa số lần mở và phút đã dùng hôm nay.$hint",
+                    frictionConfig = strictestCfg
+                ) { reason ->
+                    prefs.resetTodayStats()
+                    prefs.recordLogEvent("FRICTION", packageName, "Đặt lại hạn mức hôm nay", 0, reason = reason)
+                    updateKpiStats()
+                    refreshHistoryList()
+                    Toast.makeText(this, R.string.toast_stats_reset, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                prefs.resetTodayStats()
+                updateKpiStats()
+                Toast.makeText(this, R.string.toast_stats_reset, Toast.LENGTH_SHORT).show()
+            }
         }
         btnClearHistory.setOnClickListener {
             prefs.clearBlockHistory()
@@ -1434,7 +1735,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshHistoryList() {
-        val entries = prefs.getBlockHistory()
+        val allEntries = prefs.getBlockHistory()
+        val entries = if (selectedHistoryFilter == "ALL") {
+            allEntries
+        } else {
+            allEntries.filter { it.type == selectedHistoryFilter }
+        }
         historyContainer.removeAllViews()
         if (entries.isEmpty()) {
             tvHistoryEmpty.visibility = View.VISIBLE
@@ -1442,7 +1748,7 @@ class MainActivity : AppCompatActivity() {
         }
         tvHistoryEmpty.visibility = View.GONE
         val fmt = SimpleDateFormat("HH:mm · dd/MM", Locale.getDefault())
-        for (item in entries.take(20)) {
+        for (item in entries.take(50)) {
             val actionText = when (item.type) {
                 "UNLOCK" -> "Mở tạm ${item.minutes}p"
                 "TURN_BACK" -> "Tự chủ quay lại"

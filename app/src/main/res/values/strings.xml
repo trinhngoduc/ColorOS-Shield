@@ -79,6 +79,11 @@
     <string name="label_max_daily_minutes">Ngân sách phút/app/ngày (0=không giới hạn)</string>
     <string name="schedule_enable_label">Chỉ chặn theo khung giờ</string>
     <string name="schedule_strict_label">Khóa cứng trong khung giờ này</string>
+    <string name="schedule_multi_hint">Thêm nhiều khung giờ trong ngày (hỗ trợ qua đêm, ví dụ 22:00–07:00). Mỗi khung có ngày lặp và tùy chọn khóa cứng riêng.</string>
+    <string name="schedule_window_title">Khung %1$d · %2$s</string>
+    <string name="btn_add_schedule_window">+ Thêm khung giờ</string>
+    <string name="btn_remove_schedule_window">Xóa</string>
+    <string name="toast_schedule_empty_days">Khung giờ %1$d cần chọn ít nhất 1 ngày trong tuần.</string>
 
     <!-- Protection & Per-Group Friction tab -->
     <string name="protection_screen_title">Bảo vệ &amp; Quyền máy</string>
@@ -150,8 +155,25 @@
     <!-- History -->
     <string name="history_title">Nhật ký gần đây</string>
     <string name="history_empty">Chưa có sự kiện nào.</string>
+    <string name="history_filter_all">Tất cả</string>
+    <string name="history_filter_block">Chặn</string>
+    <string name="history_filter_unlock">Mở tạm</string>
+    <string name="history_filter_turnback">Tự chủ</string>
+    <string name="history_filter_friction">Ma sát</string>
     <string name="btn_reset_stats">Đặt lại hôm nay</string>
     <string name="btn_clear_history">Xóa</string>
+
+    <!-- Backup / Restore -->
+    <string name="backup_section_title">Sao lưu &amp; Khôi phục</string>
+    <string name="backup_section_desc">Xuất toàn bộ nhóm, khung giờ, chuỗi kỷ luật và nhật ký ra file JSON để giữ dữ liệu khi đổi máy hoặc cài lại.</string>
+    <string name="btn_export_backup">Xuất JSON</string>
+    <string name="btn_import_backup">Nhập JSON</string>
+    <string name="toast_backup_exported">Đã lưu bản sao lưu thành công.</string>
+    <string name="toast_backup_export_failed">Không thể xuất bản sao lưu.</string>
+    <string name="toast_backup_imported">Đã khôi phục %1$d nhóm từ bản sao lưu.</string>
+    <string name="import_confirm_title">Khôi phục từ bản sao lưu?</string>
+    <string name="import_confirm_message">Dữ liệu nhóm và nhật ký hiện tại sẽ được thay thế bằng bản sao lưu đã chọn. (Bị chặn nếu đang có nhóm Detox.)</string>
+    <string name="btn_confirm_import">Khôi phục</string>
 
     <!-- OverlayBlocker -->
     <string name="overlay_title_mindful">Tạm dừng tỉnh thức</string>
@@ -182,12 +204,16 @@
     <!-- Toasts -->
     <string name="toast_group_saved">Đã lưu cấu hình nhóm.</string>
     <string name="toast_group_deleted">Đã xóa nhóm.</string>
-    <string name="toast_group_disabled">Đã tạm tắt nhóm — nhớ bấm Lưu nhóm để áp dụng.</string>
+    <string name="toast_group_disabled">Đã tạm tắt bảo vệ cho nhóm.</string>
+    <string name="toast_group_enabled">Đã bật lại bảo vệ cho nhóm.</string>
     <string name="toast_friction_saved">Đã cập nhật mức Khóa ma sát.</string>
     <string name="toast_snoozed_15m">Đã tạm nghỉ bảo vệ trong 15 phút.</string>
     <string name="toast_protection_disabled">Đã tắt bảo vệ toàn bộ.</string>
     <string name="toast_resumed">Đã bật lại bảo vệ ngay.</string>
     <string name="toast_locked_now">Đã khóa lại phiên mở tạm.</string>
+    <string name="toast_locked_now_refund">Đã khóa lại · hoàn %1$d phút vào ngân sách hôm nay.</string>
+    <string name="friction_title_weaken_group">Nới lỏng cài đặt nhóm %1$s</string>
+    <string name="detox_weaken_blocked_message">Nhóm “%1$s” đang Detox khóa cứng (còn %2$s). Bạn vẫn có thể thêm ứng dụng, tăng giờ chờ hoặc thêm khung giờ mới, nhưng chưa thể:\n%3$s</string>
     <string name="toast_stats_reset">Đã đặt lại thống kê hôm nay.</string>
     <string name="toast_history_cleared">Đã xóa nhật ký.</string>
     <string name="toast_need_overlay_first">Cần cấp quyền Hiển thị trên ứng dụng khác trước.</string>

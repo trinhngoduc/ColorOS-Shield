@@ -24,11 +24,53 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Compute version code
+        run: |
+          NEXT_CODE=$((10 + ${{ github.run_number }}))
+          echo "APP_VERSION_CODE=$NEXT_CODE" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=3.1.${{ github.run_number }}" >> "$GITHUB_ENV"
 
-      - name: Upload APK Artifact
+      - name: Restore fixed signing keystore (if configured)
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/fixed-signing.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "has_keystore=true" >> "$GITHUB_OUTPUT"
+            echo "Fixed keystore restored. APK updates can install in-place without uninstalling."
+          else
+            echo "has_keystore=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Chưa cấu hình Secrets ký cố định (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Đang build bản debug tạm."
+          fi
+
+      - name: Build Signed Release APK
+        if: steps.keystore.outputs.has_keystore == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Upload Signed Release APK
+        if: steps.keystore.outputs.has_keystore == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ColorOS-Shield-debug
+          name: ColorOS-Shield-release-v${{ env.APP_VERSION_NAME }}
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Build Debug APK (Fallback)
+        if: steps.keystore.outputs.has_keystore != 'true'
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Debug APK (Fallback)
+        if: steps.keystore.outputs.has_keystore != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ColorOS-Shield-debug-v${{ env.APP_VERSION_NAME }}
           path: app/build/outputs/apk/debug/*.apk

@@ -3,6 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val fixedKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val fixedKeystoreFile = fixedKeystorePath?.let { file(it) }?.takeIf { it.exists() }
+val fixedKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val fixedKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val fixedKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val hasFixedSigning = fixedKeystoreFile != null &&
+    !fixedKeystorePassword.isNullOrBlank() &&
+    !fixedKeyAlias.isNullOrBlank() &&
+    !fixedKeyPassword.isNullOrBlank()
+
+val ciVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(4) ?: 4
+val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "3.1.0"
+
 android {
     namespace = "com.coloros.shield"
     compileSdk = 35
@@ -11,8 +24,19 @@ android {
         applicationId = "com.coloros.shield"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = ciVersionCode
+        versionName = ciVersionName
+    }
+
+    signingConfigs {
+        if (hasFixedSigning) {
+            create("fixed") {
+                storeFile = fixedKeystoreFile
+                storePassword = fixedKeystorePassword
+                keyAlias = fixedKeyAlias
+                keyPassword = fixedKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -22,6 +46,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasFixedSigning) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
+        }
+        debug {
+            if (hasFixedSigning) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
         }
     }
 
