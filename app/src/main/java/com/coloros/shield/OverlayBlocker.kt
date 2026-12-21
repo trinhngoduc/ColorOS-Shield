@@ -41,20 +41,20 @@ class OverlayBlocker(
 
     fun isShowing(): Boolean = currentlyShowing && overlayView != null
 
-    fun show(packageName: String, appLabel: String) {
+    fun show(packageName: String, appLabel: String, isPreviewMode: Boolean = false): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { show(packageName, appLabel) }
-            return
+            mainHandler.post { show(packageName, appLabel, isPreviewMode) }
+            return false
         }
 
         // Nguyên tắc 2: Đã đang hiển thị thì return ngay — không addView(), không updateViewLayout().
         if (currentlyShowing || overlayView != null) {
-            return
+            return false
         }
 
         if (!Settings.canDrawOverlays(context)) {
             Log.w(TAG, "Thiếu quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW).")
-            return
+            return false
         }
 
         val themedContext = ContextThemeWrapper(context, R.style.Theme_ColorOSShield)
@@ -74,9 +74,21 @@ class OverlayBlocker(
             }
         }
 
+        val tvTitle = view.findViewById<TextView>(R.id.tvOverlayTitle)
+        val tvMessage = view.findViewById<TextView>(R.id.tvOverlayMessage)
         val tvAppName = view.findViewById<TextView>(R.id.tvBlockedAppName)
         val tvPackage = view.findViewById<TextView>(R.id.tvBlockedPackage)
         val btnCloseAndHome = view.findViewById<MaterialButton>(R.id.btnOverlayGoHome)
+
+        if (isPreviewMode) {
+            tvTitle.text = themedContext.getString(R.string.overlay_preview_title)
+            tvMessage.text = themedContext.getString(R.string.overlay_preview_message)
+            btnCloseAndHome.text = themedContext.getString(R.string.overlay_preview_button)
+        } else {
+            tvTitle.text = themedContext.getString(R.string.overlay_title)
+            tvMessage.text = themedContext.getString(R.string.overlay_message)
+            btnCloseAndHome.text = themedContext.getString(R.string.overlay_button_home)
+        }
 
         tvAppName.text = appLabel
         tvPackage.text = packageName
@@ -87,18 +99,22 @@ class OverlayBlocker(
 
         val layoutParams = createOverlayLayoutParams()
 
-        try {
+        return try {
             windowManager.addView(view, layoutParams)
             view.requestFocus()
             overlayView = view
             currentlyShowing = true
-            Log.i(TAG, "Đã bật lớp phủ chặn: $packageName")
+            Log.i(TAG, "Đã bật lớp phủ chặn: $packageName (preview=$isPreviewMode)")
+            true
         } catch (e: WindowManager.BadTokenException) {
             Log.e(TAG, "BadTokenException khi thêm overlay: ${e.message}")
+            false
         } catch (e: SecurityException) {
             Log.e(TAG, "SecurityException khi thêm overlay: ${e.message}")
+            false
         } catch (e: IllegalStateException) {
             Log.e(TAG, "IllegalStateException khi thêm overlay: ${e.message}")
+            false
         }
     }
 

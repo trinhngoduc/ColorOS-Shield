@@ -5,25 +5,77 @@
 
     <string name="master_switch_title">Chế độ chặn chung</string>
     <string name="master_state_on">Đang bật bảo vệ</string>
+    <string name="master_state_on_scheduled">Đang chặn theo lịch (%1$s – %2$s)</string>
+    <string name="master_state_outside_schedule">Ngoài khung giờ (%1$s – %2$s)</string>
+    <string name="master_state_snoozed">Đang tạm nghỉ (~%1$d phút)</string>
     <string name="master_state_off">Đang tạm tắt</string>
+    <string name="today_blocked_count">Hôm nay: %1$d lần</string>
+
+    <string name="btn_snooze_15m">Nghỉ 15p</string>
+    <string name="btn_resume_now">Bật lại</string>
+    <string name="toast_snoozed_15m">Đã tạm nghỉ bảo vệ trong 15 phút.</string>
+    <string name="toast_resumed">Đã bật lại bảo vệ ngay.</string>
 
     <string name="perm_accessibility_title">Quyền Trợ năng (Accessibility)</string>
     <string name="perm_overlay_title">Hiển thị trên ứng dụng khác (Overlay)</string>
+    <string name="perm_battery_title">Không tối ưu pin (Chạy nền)</string>
     <string name="status_granted">Đã cấp quyền</string>
     <string name="status_missing">Chưa cấp quyền</string>
+    <string name="status_battery_ok">Đã cho phép chạy nền</string>
+    <string name="status_battery_restricted">Đang bị tối ưu pin</string>
     <string name="btn_grant_permission">Cấp quyền</string>
     <string name="btn_open_settings">Mở cài đặt</string>
 
+    <string name="btn_schedule">Lịch chặn</string>
+    <string name="btn_history">Nhật ký</string>
+    <string name="btn_autolaunch">Tự khởi chạy</string>
+    <string name="btn_test_overlay">Thử lớp phủ</string>
+    <string name="toast_need_overlay_first">Cần cấp quyền Hiển thị trên ứng dụng khác trước.</string>
+
     <string name="app_list_heading">Ứng dụng cần chặn</string>
     <string name="selected_apps_count">Đã chọn: %1$d</string>
+    <string name="btn_clear_all">Bỏ chọn hết</string>
+    <string name="filter_all">Tất cả</string>
+    <string name="filter_blocked">Đã chặn</string>
     <string name="search_hint">Tìm theo tên hoặc package…</string>
     <string name="empty_search_result">Không tìm thấy ứng dụng phù hợp.</string>
+    <string name="empty_blocked_filter">Chưa có ứng dụng nào được chọn chặn.</string>
     <string name="app_icon_desc">Biểu tượng ứng dụng</string>
+
+    <string name="dialog_clear_all_title">Bỏ chọn tất cả?</string>
+    <string name="dialog_clear_all_message">Toàn bộ danh sách ứng dụng đang chặn sẽ được xóa sạch.</string>
+
+    <string name="schedule_dialog_title">Lịch chặn theo khung giờ</string>
+    <string name="schedule_enable_label">Bật lịch chặn tự động</string>
+    <string name="schedule_start_label">Giờ bắt đầu</string>
+    <string name="schedule_end_label">Giờ kết thúc</string>
+    <string name="schedule_days_label">Áp dụng vào các ngày</string>
+    <string name="schedule_overnight_hint">Hỗ trợ khung giờ qua đêm (ví dụ 22:00 – 06:00). Đặt 2 mốc bằng nhau để áp dụng cả ngày.</string>
+    <string name="toast_schedule_saved">Đã lưu lịch chặn.</string>
+
+    <string name="history_dialog_title">Nhật ký chặn (Hôm nay: %1$d)</string>
+    <string name="history_empty">Chưa có lần chặn nào được ghi lại.</string>
+    <string name="btn_clear_history">Xóa lịch sử</string>
+    <string name="toast_history_cleared">Đã xóa nhật ký chặn.</string>
+
+    <string name="btn_save">Lưu</string>
+    <string name="btn_cancel">Hủy</string>
+    <string name="btn_close">Đóng</string>
 
     <string name="accessibility_service_label">ColorOS Shield — Chặn ứng dụng</string>
     <string name="accessibility_service_description">Quét danh sách cửa sổ ứng dụng đang hiển thị (kể cả cửa sổ nổi, Mini Window, Smart Sidebar, chia đôi màn hình, Dual Apps và PiP) để hiển thị lớp phủ chặn toàn màn hình.</string>
 
+    <string name="tile_label">ColorOS Shield</string>
+    <string name="tile_subtitle_on">Đang chặn</string>
+    <string name="tile_subtitle_off">Đang tắt</string>
+    <string name="tile_subtitle_paused">Tạm nghỉ</string>
+    <string name="tile_subtitle_schedule_wait">Chờ giờ lịch</string>
+
     <string name="overlay_title">Ứng dụng này đang bị chặn</string>
     <string name="overlay_message">ColorOS Shield đã khóa quyền truy cập vào ứng dụng trên tất cả chế độ hiển thị (toàn màn hình, cửa sổ nổi, chia đôi và PiP).</string>
     <string name="overlay_button_home">Đóng &amp; Về màn hình chính</string>
+
+    <string name="overlay_preview_title">Bản xem thử lớp phủ</string>
+    <string name="overlay_preview_message">Quyền Hiển thị trên ứng dụng khác đã hoạt động tốt. Khi mở ứng dụng bị cấm, màn hình này sẽ che kín toàn bộ màn hình.</string>
+    <string name="overlay_preview_button">Đóng bản xem thử</string>
 </resources>

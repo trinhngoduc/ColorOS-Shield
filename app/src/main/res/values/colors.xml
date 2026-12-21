@@ -8,6 +8,7 @@
     <color name="accent_primary">#0F766E</color>
 
     <color name="status_ok">#15803D</color>
+    <color name="status_warning">#B45309</color>
     <color name="status_missing">#DC2626</color>
 
     <color name="overlay_scrim">#F2090D16</color>

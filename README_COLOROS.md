@@ -23,7 +23,11 @@ gradle assembleDebug
    - **Trợ năng (Accessibility)** -> chọn **Ứng dụng đã tải xuống -> ColorOS Shield -> Bật**.
    - **Hiển thị trên ứng dụng khác (Display over other apps)** -> tìm **ColorOS Shield -> Cho phép**.
 4. **Tối ưu chạy nền trên ColorOS 16**:
-   - **Cài đặt -> Ứng dụng -> Quản lý ứng dụng -> ColorOS Shield -> Mức sử dụng pin**:
-     - Bật **Cho phép hoạt động nền (Allow background activity)** / chọn **Không tối ưu (Don't optimize)**.
-     - Bật **Cho phép tự khởi chạy (Allow auto-launch)**.
+   - Dùng nút **Cấp quyền** ở dòng **Không tối ưu pin** và nút **Tự khởi chạy** ngay trong màn hình chính của ứng dụng (hoặc vào **Cài đặt -> Ứng dụng -> Quản lý ứng dụng -> ColorOS Shield -> Mức sử dụng pin**).
    - Mở màn hình Đa nhiệm (Recents), nhấn dấu **⋮** trên thẻ **ColorOS Shield** -> chọn **Khóa (Lock)**.
+5. **Các tính năng bổ sung sẵn có**:
+   - **Tạm nghỉ 15 phút (Snooze)** tự bật lại khi hết giờ.
+   - **Lịch chặn theo khung giờ** (hỗ trợ cả khung giờ qua đêm như 22:00 – 06:00).
+   - **Nhật ký chặn & bộ đếm hôm nay** (tối đa 50 lần gần nhất, lưu bằng SharedPreferences JSON).
+   - **Ô bật/tắt nhanh (Quick Settings Tile)** trong Trung tâm điều khiển ColorOS.
+   - **Nút Thử lớp phủ** để xác nhận ngay quyền Overlay mà không cần mở ứng dụng bị cấm.

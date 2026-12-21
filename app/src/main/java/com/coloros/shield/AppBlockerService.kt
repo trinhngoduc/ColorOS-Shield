@@ -55,10 +55,20 @@ class AppBlockerService : AccessibilityService() {
     }
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == PrefsManager.KEY_BLOCKING_ENABLED || key == PrefsManager.KEY_BLOCKED_PACKAGES) {
+        if (key == PrefsManager.KEY_BLOCKING_ENABLED ||
+            key == PrefsManager.KEY_BLOCKED_PACKAGES ||
+            key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
+            key == PrefsManager.KEY_SCHEDULE_ENABLED ||
+            key == PrefsManager.KEY_SCHEDULE_START_HOUR ||
+            key == PrefsManager.KEY_SCHEDULE_START_MINUTE ||
+            key == PrefsManager.KEY_SCHEDULE_END_HOUR ||
+            key == PrefsManager.KEY_SCHEDULE_END_MINUTE ||
+            key == PrefsManager.KEY_SCHEDULE_DAYS
+        ) {
             mainHandler.post {
-                if (!prefs.isBlockingEnabled()) {
-                    // Người dùng chủ động tắt chế độ chặn chung trong MainActivity.
+                schedulePauseExpirationIfNeeded()
+                if (!prefs.isBlockingActiveNow()) {
+                    // Người dùng tắt chế độ chặn chung, bật tạm nghỉ hoặc đang ngoài khung giờ.
                     cancelPendingScan()
                     cancelPendingHide()
                     isDismissingOverlay = false
@@ -67,6 +77,12 @@ class AppBlockerService : AccessibilityService() {
                     scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
                 }
             }
+        }
+    }
+
+    private val resumeAfterPauseRunnable = Runnable {
+        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
+            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
         }
     }
 
@@ -93,7 +109,8 @@ class AppBlockerService : AccessibilityService() {
         isServiceConnected = true
         Log.i(TAG, "AppBlockerService đã kết nối (debounce=${EVENT_DEBOUNCE_MS}ms).")
 
-        if (prefs.isBlockingEnabled()) {
+        schedulePauseExpirationIfNeeded()
+        if (prefs.isBlockingActiveNow()) {
             scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
         }
     }
@@ -115,7 +132,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (!prefs.isBlockingEnabled()) {
+        if (!prefs.isBlockingActiveNow()) {
             return
         }
 
@@ -143,7 +160,7 @@ class AppBlockerService : AccessibilityService() {
      * - Chỉ gọi overlayBlocker.show() khi chưa hiển thị.
      */
     private fun scanAndEnforce(eventPackage: String?) {
-        if (!prefs.isBlockingEnabled() || overlayBlocker.isShowing() || isDismissingOverlay) {
+        if (!prefs.isBlockingActiveNow() || overlayBlocker.isShowing() || isDismissingOverlay) {
             return
         }
 
@@ -202,7 +219,10 @@ class AppBlockerService : AccessibilityService() {
 
         if (matchedPackage != null) {
             val label = resolveAppLabel(matchedPackage)
-            overlayBlocker.show(matchedPackage, label)
+            val shown = overlayBlocker.show(matchedPackage, label)
+            if (shown) {
+                prefs.recordBlockEvent(matchedPackage, label)
+            }
         }
         // Không thấy app bị cấm ở 1 lần quét -> giữ nguyên trạng thái (KHÔNG tự ẩn Overlay).
     }
@@ -244,6 +264,14 @@ class AppBlockerService : AccessibilityService() {
 
     private fun cancelPendingHide() {
         mainHandler.removeCallbacks(hideOverlayAfterHomeRunnable)
+    }
+
+    private fun schedulePauseExpirationIfNeeded() {
+        mainHandler.removeCallbacks(resumeAfterPauseRunnable)
+        val remainingMs = prefs.getPausedUntilMs() - System.currentTimeMillis()
+        if (remainingMs > 0L) {
+            mainHandler.postDelayed(resumeAfterPauseRunnable, remainingMs + 150L)
+        }
     }
 
     private fun resolveAppLabel(pkg: String): String {

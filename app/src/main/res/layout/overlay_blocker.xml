@@ -19,6 +19,7 @@
         android:paddingVertical="32dp">
 
         <TextView
+            android:id="@+id/tvOverlayTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/overlay_title"
@@ -48,6 +49,7 @@
             android:textSize="12sp" />
 
         <TextView
+            android:id="@+id/tvOverlayMessage"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
