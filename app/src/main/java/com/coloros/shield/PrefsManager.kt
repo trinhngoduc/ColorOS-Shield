@@ -111,6 +111,133 @@ class PrefsManager private constructor(context: Context) {
         prefs.edit().putStringSet(KEY_BLOCKED_PACKAGES, emptySet()).apply()
     }
 
+    // --- Nhóm ứng dụng độc lập (AppGroup) ---
+    fun getAppGroups(): List<AppGroup> {
+        val raw = prefs.getString(KEY_APP_GROUPS_JSON, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val pkgs = mutableSetOf<String>()
+                    val pkgArr = obj.optJSONArray("packages")
+                    if (pkgArr != null) {
+                        for (j in 0 until pkgArr.length()) {
+                            val p = pkgArr.optString(j)
+                            if (p.isNotBlank()) pkgs.add(p)
+                        }
+                    }
+                    val rulesObj = obj.optJSONObject("rules")
+                    val rules = if (rulesObj != null) {
+                        ScreenZenRules(
+                            mode = BlockMode.fromKey(rulesObj.optString("mode")),
+                            basePauseSeconds = rulesObj.optInt("basePause", 5),
+                            extraPausePerOpenSeconds = rulesObj.optInt("extraPause", 3),
+                            maxSessionMinutes = rulesObj.optInt("maxSessionMin", 15),
+                            maxDailyOpensPerApp = rulesObj.optInt("maxDailyOpens", 5),
+                            maxDailyMinutesPerApp = rulesObj.optInt("maxDailyMinutes", 30)
+                        )
+                    } else {
+                        getScreenZenRules()
+                    }
+                    val schedObj = obj.optJSONObject("schedule")
+                    val schedule = if (schedObj != null) {
+                        val days = mutableSetOf<Int>()
+                        val dayArr = schedObj.optJSONArray("days")
+                        if (dayArr != null) {
+                            for (k in 0 until dayArr.length()) days.add(dayArr.optInt(k))
+                        }
+                        ScheduleConfig(
+                            enabled = schedObj.optBoolean("enabled", false),
+                            strictDuringSchedule = schedObj.optBoolean("strict", false),
+                            startHour = schedObj.optInt("startHour", 8),
+                            startMinute = schedObj.optInt("startMinute", 0),
+                            endHour = schedObj.optInt("endHour", 22),
+                            endMinute = schedObj.optInt("endMinute", 0),
+                            activeDays = days.ifEmpty { DEFAULT_ACTIVE_DAYS }
+                        )
+                    } else {
+                        getScheduleConfig()
+                    }
+                    add(
+                        AppGroup(
+                            id = obj.optString("id", "group_$i"),
+                            name = obj.optString("name", "Nhóm $i"),
+                            colorKey = obj.optString("colorKey", "teal"),
+                            enabled = obj.optBoolean("enabled", true),
+                            packages = pkgs,
+                            rules = rules,
+                            schedule = schedule
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveAppGroups(groups: List<AppGroup>) {
+        val array = JSONArray()
+        for (g in groups) {
+            val pkgs = JSONArray().apply { g.packages.forEach { put(it) } }
+            val rulesObj = JSONObject().apply {
+                put("mode", g.rules.mode.key)
+                put("basePause", g.rules.basePauseSeconds)
+                put("extraPause", g.rules.extraPausePerOpenSeconds)
+                put("maxSessionMin", g.rules.maxSessionMinutes)
+                put("maxDailyOpens", g.rules.maxDailyOpensPerApp)
+                put("maxDailyMinutes", g.rules.maxDailyMinutesPerApp)
+            }
+            val daysArr = JSONArray().apply { g.schedule.activeDays.forEach { put(it) } }
+            val schedObj = JSONObject().apply {
+                put("enabled", g.schedule.enabled)
+                put("strict", g.schedule.strictDuringSchedule)
+                put("startHour", g.schedule.startHour)
+                put("startMinute", g.schedule.startMinute)
+                put("endHour", g.schedule.endHour)
+                put("endMinute", g.schedule.endMinute)
+                put("days", daysArr)
+            }
+            array.put(
+                JSONObject().apply {
+                    put("id", g.id)
+                    put("name", g.name)
+                    put("colorKey", g.colorKey)
+                    put("enabled", g.enabled)
+                    put("packages", pkgs)
+                    put("rules", rulesObj)
+                    put("schedule", schedObj)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_APP_GROUPS_JSON, array.toString()).apply()
+    }
+
+    fun findActiveGroupForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): AppGroup? {
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val groups = getAppGroups()
+        if (groups.isNotEmpty()) {
+            val matched = groups.firstOrNull { it.packages.contains(packageName) } ?: return null
+            if (!matched.enabled) return null
+            return if (ScheduleHelper.isWithinSchedule(matched.schedule, calendar)) matched else null
+        }
+        // Tương thích ngược nếu người dùng chưa chia nhóm.
+        return if (getBlockedPackages().contains(packageName)) {
+            AppGroup(
+                id = "default",
+                name = "Mặc định",
+                colorKey = "teal",
+                enabled = true,
+                packages = getBlockedPackages(),
+                rules = getScreenZenRules(),
+                schedule = getScheduleConfig()
+            )
+        } else {
+            null
+        }
+    }
+
     // --- Phiên mở tạm có hẹn giờ ---
     fun isTemporarilyUnlocked(packageName: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         val map = readUnlockedSessionsJson()
@@ -339,6 +466,7 @@ class PrefsManager private constructor(context: Context) {
         const val PREFS_NAME = "coloros_shield_prefs"
         const val KEY_BLOCKING_ENABLED = "blocking_enabled"
         const val KEY_BLOCKED_PACKAGES = "blocked_packages"
+        const val KEY_APP_GROUPS_JSON = "app_groups_json"
         const val KEY_PAUSED_UNTIL_MS = "paused_until_ms"
         const val KEY_UNLOCKED_SESSIONS_JSON = "unlocked_sessions_json"
 

@@ -249,7 +249,8 @@ class OverlayBlocker(
         } else {
             context.getString(R.string.overlay_meta_minutes_free, data.minutesUsedToday)
         }
-        return "$openText · $minText"
+        val base = "$openText · $minText"
+        return if (data.groupName.isNotBlank()) "Nhóm ${data.groupName} · $base" else base
     }
 
     fun hide() {

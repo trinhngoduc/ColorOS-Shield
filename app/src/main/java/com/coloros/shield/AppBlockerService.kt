@@ -76,6 +76,7 @@ class AppBlockerService : AccessibilityService() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == PrefsManager.KEY_BLOCKING_ENABLED ||
             key == PrefsManager.KEY_BLOCKED_PACKAGES ||
+            key == PrefsManager.KEY_APP_GROUPS_JSON ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
             key == PrefsManager.KEY_SCHEDULE_ENABLED ||
@@ -172,7 +173,8 @@ class AppBlockerService : AccessibilityService() {
         }
 
         val blockedPackages = prefs.getBlockedPackages()
-        if (blockedPackages.isEmpty()) {
+        val appGroups = prefs.getAppGroups()
+        if (blockedPackages.isEmpty() && appGroups.isEmpty()) {
             return
         }
 
@@ -203,7 +205,7 @@ class AppBlockerService : AccessibilityService() {
                     val pkg = rootNode.packageName?.toString()
                     if (!pkg.isNullOrBlank() &&
                         pkg != packageName &&
-                        blockedPackages.contains(pkg) &&
+                        prefs.findActiveGroupForPackage(pkg, nowMs) != null &&
                         !prefs.isTemporarilyUnlocked(pkg, nowMs)
                     ) {
                         matchedPackage = pkg
@@ -222,7 +224,7 @@ class AppBlockerService : AccessibilityService() {
         if (matchedPackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() &&
                 eventPackage != packageName &&
-                blockedPackages.contains(eventPackage) &&
+                prefs.findActiveGroupForPackage(eventPackage, nowMs) != null &&
                 !prefs.isTemporarilyUnlocked(eventPackage, nowMs)
             ) {
                 matchedPackage = eventPackage
@@ -230,8 +232,9 @@ class AppBlockerService : AccessibilityService() {
         }
 
         if (matchedPackage != null) {
+            val activeGroup = prefs.findActiveGroupForPackage(matchedPackage, nowMs)
             val label = resolveAppLabel(matchedPackage)
-            val launchData = buildOverlayLaunchData(matchedPackage, label, nowMs)
+            val launchData = buildOverlayLaunchData(matchedPackage, label, nowMs, activeGroup)
             val shown = overlayBlocker.show(launchData)
             if (shown) {
                 prefs.recordLogEvent(
@@ -245,9 +248,14 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
-    private fun buildOverlayLaunchData(pkg: String, label: String, nowMs: Long): OverlayLaunchData {
-        val rules = prefs.getScreenZenRules()
-        val schedule = prefs.getScheduleConfig()
+    private fun buildOverlayLaunchData(
+        pkg: String,
+        label: String,
+        nowMs: Long,
+        group: AppGroup?
+    ): OverlayLaunchData {
+        val rules = group?.rules ?: prefs.getScreenZenRules()
+        val schedule = group?.schedule ?: prefs.getScheduleConfig()
         val opensToday = prefs.getDailyOpens(pkg, nowMs)
         val minutesUsedToday = prefs.getDailyMinutesUsed(pkg, nowMs)
         val inStrictSchedule = schedule.enabled &&
@@ -285,7 +293,8 @@ class AppBlockerService : AccessibilityService() {
             statusMessage = eligibility.reason,
             promptText = promptText,
             turnBacksToday = prefs.getTodayTurnBacks(nowMs),
-            isPreviewMode = false
+            isPreviewMode = false,
+            groupName = group?.name.orEmpty()
         )
     }
 
@@ -319,7 +328,7 @@ class AppBlockerService : AccessibilityService() {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
 
-        val rules = prefs.getScreenZenRules()
+        val rules = prefs.findActiveGroupForPackage(pkg)?.rules ?: prefs.getScreenZenRules()
         val safeMinutes = ScreenZenLogic.clampSessionMinutes(minutes, rules.maxSessionMinutes) ?: 1
         prefs.grantTimedSession(pkg, label, safeMinutes)
 

@@ -33,6 +33,16 @@ data class ScheduleConfig(
     val activeDays: Set<Int>
 )
 
+data class AppGroup(
+    val id: String,
+    val name: String,
+    val colorKey: String,
+    val enabled: Boolean,
+    val packages: Set<String>,
+    val rules: ScreenZenRules,
+    val schedule: ScheduleConfig
+)
+
 data class OverlayLaunchData(
     val packageName: String,
     val appLabel: String,
@@ -46,7 +56,8 @@ data class OverlayLaunchData(
     val statusMessage: String,
     val promptText: String,
     val turnBacksToday: Int,
-    val isPreviewMode: Boolean
+    val isPreviewMode: Boolean,
+    val groupName: String = ""
 )
 
 data class UnlockEligibility(
