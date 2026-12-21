@@ -2,10 +2,16 @@
 <resources>
     <color name="surface_bg">#FFF9EE</color>
     <color name="card_bg">#FFFFFF</color>
+    <color name="card_cream">#FFF4D9</color>
+    <color name="card_mint">#E2F7F2</color>
+    <color name="card_rose">#FFF0F2</color>
+    <color name="card_violet">#F5F0FF</color>
     <color name="divider_color">#1D3236</color>
+    <color name="divider_soft">#E5D9C3</color>
     <color name="text_primary">#1D3236</color>
     <color name="text_secondary">#526B70</color>
     <color name="accent_primary">#129A8B</color>
+    <color name="accent_dark">#0B5E56</color>
     <color name="accent_soft">#E2F7F2</color>
 
     <color name="status_ok">#129A8B</color>

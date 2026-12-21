@@ -2,9 +2,34 @@
 <resources>
     <style name="Theme.ColorOSShield" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/accent_primary</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">@color/accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/accent_dark</item>
         <item name="colorSecondary">@color/accent_primary</item>
+        <item name="colorSurface">@color/surface_bg</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_bg</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutline">@color/divider_color</item>
         <item name="android:windowBackground">@color/surface_bg</item>
         <item name="android:statusBarColor">@color/surface_bg</item>
+        <item name="android:navigationBarColor">@color/card_bg</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.ColorOSShield.Dialog</item>
+    </style>
+
+    <style name="ThemeOverlay.ColorOSShield.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/surface_bg</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_bg</item>
+        <item name="colorPrimary">@color/accent_primary</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.ColorOSShield.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearance.ColorOSShield.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
     </style>
 </resources>

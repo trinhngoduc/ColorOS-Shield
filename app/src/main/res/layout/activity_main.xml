@@ -48,7 +48,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_card_surface"
+                    android:background="@drawable/bg_card_mint"
                     android:orientation="vertical"
                     android:padding="16dp">
 
@@ -683,24 +683,30 @@
                             android:id="@+id/btnResetTodayStats"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="8dp"
                             android:text="@string/btn_reset_stats"
                             android:textAllCaps="false"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnClearHistory"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="8dp"
                             android:text="@string/btn_clear_history"
                             android:textAllCaps="false"
                             android:textColor="@color/status_missing"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <TextView
@@ -724,7 +730,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_card_surface"
+                    android:background="@drawable/bg_card_cream"
                     android:orientation="vertical"
                     android:padding="14dp">
 
@@ -780,7 +786,7 @@
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="1dp"
+        android:layout_height="2dp"
         android:background="@color/divider_color" />
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
@@ -789,8 +795,8 @@
         android:layout_height="wrap_content"
         android:background="@color/card_bg"
         app:itemActiveIndicatorStyle="@null"
-        app:itemIconTint="@color/accent_primary"
-        app:itemTextColor="@color/text_primary"
+        app:itemIconTint="@color/bottom_nav_selector"
+        app:itemTextColor="@color/bottom_nav_selector"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 

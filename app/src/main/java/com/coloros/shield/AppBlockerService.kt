@@ -203,11 +203,11 @@ class AppBlockerService : AccessibilityService() {
                     sawNullRootAppWindow = true
                 } else {
                     val pkg = rootNode.packageName?.toString()
-                    if (!pkg.isNullOrBlank() &&
-                        pkg != packageName &&
-                        prefs.findActiveGroupForPackage(pkg, nowMs) != null &&
-                        !prefs.isTemporarilyUnlocked(pkg, nowMs)
-                    ) {
+                    val candidateGroup = if (!pkg.isNullOrBlank() && pkg != packageName) {
+                        prefs.findActiveGroupForPackage(pkg, nowMs)
+                    } else null
+                    val inDetox = candidateGroup != null && GroupTimerHelper.isDetoxActiveNow(candidateGroup, nowMs)
+                    if (candidateGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(pkg!!, nowMs))) {
                         matchedPackage = pkg
                         break
                     }
@@ -222,12 +222,12 @@ class AppBlockerService : AccessibilityService() {
 
         // Fallback an toàn cho PiP / game / video khi window.root == null.
         if (matchedPackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
-            if (!eventPackage.isNullOrBlank() &&
-                eventPackage != packageName &&
-                prefs.findActiveGroupForPackage(eventPackage, nowMs) != null &&
-                !prefs.isTemporarilyUnlocked(eventPackage, nowMs)
-            ) {
-                matchedPackage = eventPackage
+            if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
+                val fallbackGroup = prefs.findActiveGroupForPackage(eventPackage, nowMs)
+                val inDetox = fallbackGroup != null && GroupTimerHelper.isDetoxActiveNow(fallbackGroup, nowMs)
+                if (fallbackGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(eventPackage, nowMs))) {
+                    matchedPackage = eventPackage
+                }
             }
         }
 
@@ -262,11 +262,17 @@ class AppBlockerService : AccessibilityService() {
             schedule.strictDuringSchedule &&
             ScheduleHelper.isWithinSchedule(schedule)
 
+        val detoxRemainingMs = if (group != null && GroupTimerHelper.isDetoxActiveNow(group, nowMs)) {
+            (group.detoxUntilMs - nowMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
         val eligibility = ScreenZenLogic.evaluateUnlockEligibility(
             rules = rules,
             inStrictScheduleWindow = inStrictSchedule,
             dailyOpensUsed = opensToday,
-            dailyMinutesUsed = minutesUsedToday
+            dailyMinutesUsed = minutesUsedToday,
+            detoxRemainingMs = detoxRemainingMs
         )
         val pauseSeconds = if (eligibility.allowed) {
             ScreenZenLogic.computePauseSeconds(

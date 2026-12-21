@@ -1,234 +1,257 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/overlay_scrim"
     android:clickable="true"
-    android:focusable="true"
-    android:padding="24dp">
+    android:fillViewport="true"
+    android:focusable="true">
 
-    <LinearLayout
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/bg_overlay_card"
-        android:orientation="vertical"
-        android:padding="24dp">
+        android:padding="20dp">
 
-        <TextView
-            android:id="@+id/tvOverlayTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/overlay_title_mindful"
-            android:textColor="@color/overlay_accent"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvBlockedAppName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textColor="@color/overlay_text_primary"
-            android:textSize="24sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvOverlayContextMeta"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="@color/overlay_text_secondary"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/tvOverlayMessage"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:lineSpacingExtra="3dp"
-            android:textColor="@color/overlay_text_primary"
-            android:textSize="15sp" />
-
-        <!-- GIAI ĐOẠN 1: Đếm ngược hít thở -->
         <LinearLayout
-            android:id="@+id/layoutPauseSection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_overlay_card"
             android:orientation="vertical"
-            android:visibility="gone">
+            android:padding="22dp">
 
             <TextView
-                android:id="@+id/tvPauseCountdown"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:textColor="@color/overlay_text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <ProgressBar
-                android:id="@+id/progressPause"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="8dp"
-                android:layout_marginTop="10dp"
-                android:progressTint="@color/overlay_accent" />
-        </LinearLayout>
-
-        <!-- GIAI ĐOẠN 2: Chọn nhanh / nhập số phút mở tạm -->
-        <LinearLayout
-            android:id="@+id/layoutUnlockSection"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:orientation="vertical">
-
-            <TextView
+                android:id="@+id/tvOverlayTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/overlay_pick_minutes_label"
-                android:textColor="@color/overlay_text_secondary"
-                android:textSize="12sp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPreset1"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="1p"
-                    android:textColor="@color/overlay_text_primary"
-                    android:textSize="12sp"
-                    app:strokeColor="@color/overlay_card_stroke" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPreset3"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginHorizontal="2dp"
-                    android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="3p"
-                    android:textColor="@color/overlay_text_primary"
-                    android:textSize="12sp"
-                    app:strokeColor="@color/overlay_card_stroke" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPreset5"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginHorizontal="2dp"
-                    android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="5p"
-                    android:textColor="@color/overlay_text_primary"
-                    android:textSize="12sp"
-                    app:strokeColor="@color/overlay_card_stroke" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPreset10"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginHorizontal="2dp"
-                    android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="10p"
-                    android:textColor="@color/overlay_text_primary"
-                    android:textSize="12sp"
-                    app:strokeColor="@color/overlay_card_stroke" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPreset15"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="40dp"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="15p"
-                    android:textColor="@color/overlay_text_primary"
-                    android:textSize="12sp"
-                    app:strokeColor="@color/overlay_card_stroke" />
-            </LinearLayout>
-
-            <EditText
-                android:id="@+id/etSessionMinutes"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_overlay_card"
-                android:gravity="center"
-                android:hint="@string/overlay_hint_custom_minutes"
-                android:importantForAutofill="no"
-                android:inputType="number"
-                android:maxLength="3"
-                android:textColor="@color/overlay_text_primary"
-                android:textColorHint="@color/overlay_text_secondary"
-                android:textSize="18sp"
+                android:text="@string/overlay_title_mindful"
+                android:textColor="@color/overlay_accent"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvSessionBudgetHint"
+                android:id="@+id/tvBlockedAppName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:gravity="center"
+                android:textColor="@color/overlay_text_primary"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvOverlayContextMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:textColor="@color/overlay_text_secondary"
                 android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvOverlayMessage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/overlay_text_primary"
+                android:textSize="15sp" />
+
+            <!-- GIAI ĐOẠN 1: Đếm ngược hít thở -->
+            <LinearLayout
+                android:id="@+id/layoutPauseSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_card_cream"
+                android:orientation="vertical"
+                android:padding="14dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvPauseCountdown"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="@color/status_warning"
+                    android:textSize="15.5sp"
+                    android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/progressPause"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="8dp"
+                    android:layout_marginTop="10dp"
+                    android:progressBackgroundTint="@color/divider_soft"
+                    android:progressTint="@color/overlay_accent" />
+            </LinearLayout>
+
+            <!-- GIAI ĐOẠN 2: Chọn nhanh / nhập số phút mở tạm -->
+            <LinearLayout
+                android:id="@+id/layoutUnlockSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/overlay_pick_minutes_label"
+                    android:textColor="@color/overlay_text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreset1"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="3dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:padding="0dp"
+                        android:text="1p"
+                        android:textColor="@color/overlay_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/overlay_card_stroke" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreset3"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginHorizontal="2dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:padding="0dp"
+                        android:text="3p"
+                        android:textColor="@color/overlay_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/overlay_card_stroke" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreset5"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginHorizontal="2dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:padding="0dp"
+                        android:text="5p"
+                        android:textColor="@color/overlay_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/overlay_card_stroke" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreset10"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginHorizontal="2dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:padding="0dp"
+                        android:text="10p"
+                        android:textColor="@color/overlay_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/overlay_card_stroke" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPreset15"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="3dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minWidth="0dp"
+                        android:padding="0dp"
+                        android:text="15p"
+                        android:textColor="@color/overlay_text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="12dp"
+                        app:strokeColor="@color/overlay_card_stroke" />
+                </LinearLayout>
+
+                <EditText
+                    android:id="@+id/etSessionMinutes"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_input_surface"
+                    android:gravity="center"
+                    android:hint="@string/overlay_hint_custom_minutes"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLength="3"
+                    android:textColor="@color/overlay_text_primary"
+                    android:textColorHint="@color/overlay_text_secondary"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSessionBudgetHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:textColor="@color/overlay_text_secondary"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- Nút hành động chính: Quay lại (tăng turn-back) & Mở X phút -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOverlayGoHome"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="18dp"
+                android:backgroundTint="@color/overlay_accent"
+                android:text="@string/overlay_button_turn_back"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="14.5sp"
+                android:textStyle="bold"
+                app:cornerRadius="16dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOverlayUnlock"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="8dp"
+                android:text="@string/overlay_button_enter_minutes"
+                android:textAllCaps="false"
+                android:textColor="@color/overlay_text_primary"
+                android:textStyle="bold"
+                app:cornerRadius="16dp"
+                app:strokeColor="@color/overlay_card_stroke" />
+
         </LinearLayout>
-
-        <!-- Nút hành động chính: Quay lại (tăng turn-back) & Mở X phút -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnOverlayGoHome"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="20dp"
-            android:backgroundTint="@color/overlay_accent"
-            android:text="@string/overlay_button_turn_back"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnOverlayUnlock"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="8dp"
-            android:text="@string/overlay_button_enter_minutes"
-            android:textAllCaps="false"
-            android:textColor="@color/overlay_text_primary"
-            app:strokeColor="@color/overlay_card_stroke" />
-
-    </LinearLayout>
-
-</FrameLayout>
+    </FrameLayout>
+</ScrollView>

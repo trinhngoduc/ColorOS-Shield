@@ -185,7 +185,9 @@ class PrefsManager private constructor(context: Context) {
                             packages = pkgs,
                             rules = rules,
                             schedule = schedule,
-                            friction = friction
+                            friction = friction,
+                            pausedUntilMs = obj.optLong("pausedUntilMs", 0L),
+                            detoxUntilMs = obj.optLong("detoxUntilMs", 0L)
                         )
                     )
                 }
@@ -238,6 +240,8 @@ class PrefsManager private constructor(context: Context) {
                     put("rules", rulesObj)
                     put("schedule", schedObj)
                     put("friction", fricObj)
+                    put("pausedUntilMs", g.pausedUntilMs)
+                    put("detoxUntilMs", g.detoxUntilMs)
                 }
             )
         }
@@ -331,7 +335,8 @@ class PrefsManager private constructor(context: Context) {
         val groups = getAppGroups()
         if (groups.isNotEmpty()) {
             val matched = groups.firstOrNull { it.packages.contains(packageName) } ?: return null
-            if (!matched.enabled) return null
+            if (GroupTimerHelper.isDetoxActiveNow(matched, nowMs)) return matched
+            if (!matched.enabled || GroupTimerHelper.isPausedNow(matched, nowMs)) return null
             return if (ScheduleHelper.isWithinSchedule(matched.schedule, calendar)) matched else null
         }
         // Tương thích ngược nếu người dùng chưa chia nhóm.
@@ -388,6 +393,13 @@ class PrefsManager private constructor(context: Context) {
     fun revokeTimedSession(packageName: String) {
         val sessions = readUnlockedSessionsJson()
         sessions.remove(packageName)
+        prefs.edit().putString(KEY_UNLOCKED_SESSIONS_JSON, sessions.toString()).apply()
+    }
+
+    fun revokeTimedSessionsForPackages(packages: Set<String>) {
+        if (packages.isEmpty()) return
+        val sessions = readUnlockedSessionsJson()
+        for (pkg in packages) sessions.remove(pkg)
         prefs.edit().putString(KEY_UNLOCKED_SESSIONS_JSON, sessions.toString()).apply()
     }
 

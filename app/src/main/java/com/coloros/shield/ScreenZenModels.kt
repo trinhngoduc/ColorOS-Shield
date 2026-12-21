@@ -41,7 +41,9 @@ data class AppGroup(
     val packages: Set<String>,
     val rules: ScreenZenRules,
     val schedule: ScheduleConfig,
-    val friction: GroupFrictionConfig = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM)
+    val friction: GroupFrictionConfig = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM),
+    val pausedUntilMs: Long = 0L,
+    val detoxUntilMs: Long = 0L
 )
 
 data class OverlayLaunchData(
@@ -111,6 +113,46 @@ object ScheduleHelper {
     }
 }
 
+object GroupTimerHelper {
+    const val MAX_CUSTOM_DAYS = 90
+
+    fun computeDurationMs(days: Int, hours: Int, minutes: Int = 0): Long {
+        val safeDays = days.coerceAtLeast(0).toLong()
+        val safeHours = hours.coerceAtLeast(0).toLong()
+        val safeMinutes = minutes.coerceAtLeast(0).toLong()
+        val totalMinutes = (safeDays * 1440L + safeHours * 60L + safeMinutes)
+            .coerceAtMost(MAX_CUSTOM_DAYS * 1440L)
+        return totalMinutes * 60_000L
+    }
+
+    fun formatRemainingDuration(remainingMs: Long): String {
+        if (remainingMs <= 0L) return "0p"
+        if (remainingMs < 60_000L) {
+            return "${((remainingMs + 999L) / 1000L).coerceAtLeast(1L)}s"
+        }
+        val totalMinutes = (remainingMs + 59_999L) / 60_000L
+        val days = totalMinutes / 1440L
+        val hours = (totalMinutes % 1440L) / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            days > 0L && hours > 0L -> "${days}n ${hours}g"
+            days > 0L -> "${days}n"
+            hours > 0L && minutes > 0L -> "${hours}g ${minutes}p"
+            hours > 0L -> "${hours}g"
+            else -> "${minutes}p"
+        }
+    }
+
+    fun isDetoxActiveNow(group: AppGroup, nowMs: Long = System.currentTimeMillis()): Boolean {
+        return group.detoxUntilMs > nowMs
+    }
+
+    fun isPausedNow(group: AppGroup, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isDetoxActiveNow(group, nowMs)) return false
+        return group.pausedUntilMs > nowMs
+    }
+}
+
 object ScreenZenLogic {
 
     private const val MAX_PAUSE_SECONDS = 60
@@ -144,8 +186,16 @@ object ScreenZenLogic {
         rules: ScreenZenRules,
         inStrictScheduleWindow: Boolean,
         dailyOpensUsed: Int,
-        dailyMinutesUsed: Int
+        dailyMinutesUsed: Int,
+        detoxRemainingMs: Long = 0L
     ): UnlockEligibility {
+        if (detoxRemainingMs > 0L) {
+            return UnlockEligibility(
+                allowed = false,
+                maxGrantableMinutes = 0,
+                reason = "Đang Detox khóa cứng — còn ${GroupTimerHelper.formatRemainingDuration(detoxRemainingMs)} nữa mới mở lại."
+            )
+        }
         if (rules.mode == BlockMode.STRICT) {
             return UnlockEligibility(
                 allowed = false,
@@ -371,13 +421,17 @@ object FrictionLogic {
 
     fun findActiveStrictGroup(
         groups: List<AppGroup>,
-        calendar: Calendar = Calendar.getInstance()
+        calendar: Calendar = Calendar.getInstance(),
+        nowMs: Long = System.currentTimeMillis()
     ): AppGroup? {
         return groups.firstOrNull { g ->
-            g.enabled &&
-                g.friction.lockDuringStrictSchedule &&
-                ScheduleHelper.isWithinSchedule(g.schedule, calendar) &&
-                (g.rules.mode == BlockMode.STRICT || (g.schedule.enabled && g.schedule.strictDuringSchedule))
+            GroupTimerHelper.isDetoxActiveNow(g, nowMs) || (
+                g.enabled &&
+                    !GroupTimerHelper.isPausedNow(g, nowMs) &&
+                    g.friction.lockDuringStrictSchedule &&
+                    ScheduleHelper.isWithinSchedule(g.schedule, calendar) &&
+                    (g.rules.mode == BlockMode.STRICT || (g.schedule.enabled && g.schedule.strictDuringSchedule))
+                )
         }
     }
 }

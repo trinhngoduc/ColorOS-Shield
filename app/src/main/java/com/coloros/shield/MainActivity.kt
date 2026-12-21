@@ -434,12 +434,18 @@ class MainActivity : AppCompatActivity() {
         val dotBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(resolveGroupColor(group.colorKey))
+            setStroke((2 * resources.displayMetrics.density).toInt(), getColor(R.color.divider_color))
         }
         dot.background = dotBg
         tvName.text = group.name
 
+        val nowMs = System.currentTimeMillis()
+        val inDetox = GroupTimerHelper.isDetoxActiveNow(group, nowMs)
+        val inPause = GroupTimerHelper.isPausedNow(group, nowMs)
         val inSchedule = ScheduleHelper.isWithinSchedule(group.schedule, nowCal)
         val statusText = when {
+            inDetox -> getString(R.string.group_status_detox, GroupTimerHelper.formatRemainingDuration(group.detoxUntilMs - nowMs))
+            inPause -> getString(R.string.group_status_paused, GroupTimerHelper.formatRemainingDuration(group.pausedUntilMs - nowMs))
             !group.enabled -> getString(R.string.group_status_off)
             !inSchedule -> getString(R.string.group_status_outside)
             group.rules.mode == BlockMode.STRICT || (group.schedule.enabled && group.schedule.strictDuringSchedule) ->
@@ -448,8 +454,12 @@ class MainActivity : AppCompatActivity() {
         }
         tvBadge.text = statusText
         tvBadge.setTextColor(
-            if (group.enabled && inSchedule) resolveGroupColor(group.colorKey)
-            else getColor(R.color.text_secondary)
+            when {
+                inDetox -> getColor(R.color.group_violet)
+                inPause -> getColor(R.color.status_warning)
+                group.enabled && inSchedule -> resolveGroupColor(group.colorKey)
+                else -> getColor(R.color.text_secondary)
+            }
         )
 
         val modeText = if (group.rules.mode == BlockMode.STRICT) {
@@ -493,6 +503,17 @@ class MainActivity : AppCompatActivity() {
         val etName = dialogView.findViewById<EditText>(R.id.etGroupName)
         val rgColor = dialogView.findViewById<RadioGroup>(R.id.rgGroupColor)
         val btnToggleEnabled = dialogView.findViewById<MaterialButton>(R.id.btnToggleGroupEnabled)
+        val tvPauseStatus = dialogView.findViewById<TextView>(R.id.tvGroupPauseStatus)
+        val layoutPauseInputs = dialogView.findViewById<View>(R.id.layoutPauseInputs)
+        val etPauseDays = dialogView.findViewById<EditText>(R.id.etPauseDays)
+        val etPauseHours = dialogView.findViewById<EditText>(R.id.etPauseHours)
+        val etPauseMinutes = dialogView.findViewById<EditText>(R.id.etPauseMinutes)
+        val btnPauseCustom = dialogView.findViewById<MaterialButton>(R.id.btnPauseGroupCustom)
+        val btnResumeNow = dialogView.findViewById<MaterialButton>(R.id.btnResumeGroupNow)
+        val tvDetoxStatus = dialogView.findViewById<TextView>(R.id.tvGroupDetoxStatus)
+        val etDetoxDays = dialogView.findViewById<EditText>(R.id.etDetoxDays)
+        val etDetoxHours = dialogView.findViewById<EditText>(R.id.etDetoxHours)
+        val btnStartDetox = dialogView.findViewById<MaterialButton>(R.id.btnStartDetoxGroup)
         val rbMindful = dialogView.findViewById<RadioButton>(R.id.rbGroupMindful)
         val rbStrict = dialogView.findViewById<RadioButton>(R.id.rbGroupStrict)
         val etBasePause = dialogView.findViewById<EditText>(R.id.etGroupBasePause)
@@ -528,12 +549,20 @@ class MainActivity : AppCompatActivity() {
         )
 
         var editEnabled = initialGroup.enabled
+        var editPausedUntilMs = initialGroup.pausedUntilMs
+        var editDetoxUntilMs = initialGroup.detoxUntilMs
         var editPackages = initialGroup.packages.toMutableSet()
         var editStartH = initialGroup.schedule.startHour
         var editStartM = initialGroup.schedule.startMinute
         var editEndH = initialGroup.schedule.endHour
         var editEndM = initialGroup.schedule.endMinute
         val initialFric = initialGroup.friction
+
+        etPauseDays.setText("0")
+        etPauseHours.setText("1")
+        etPauseMinutes.setText("0")
+        etDetoxDays.setText("3")
+        etDetoxHours.setText("0")
 
         etName.setText(initialGroup.name)
         when (initialGroup.colorKey) {
@@ -574,23 +603,84 @@ class MainActivity : AppCompatActivity() {
             etGroupConfirmWait.setText(preset.finalConfirmWaitSeconds.toString())
         }
 
-        fun updateToggleButton() {
-            btnToggleEnabled.text = getString(
-                if (editEnabled) R.string.btn_disable_group_friction else R.string.btn_enable_group_now
-            )
-            btnToggleEnabled.backgroundTintList = ColorStateList.valueOf(
-                getColor(if (editEnabled) R.color.surface_bg else R.color.accent_primary)
-            )
-            btnToggleEnabled.setTextColor(
-                getColor(if (editEnabled) R.color.status_warning else R.color.card_bg)
-            )
+        fun showDetoxLockedDialog(groupName: String, detoxUntilMs: Long) {
+            val rem = GroupTimerHelper.formatRemainingDuration(detoxUntilMs - System.currentTimeMillis())
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.detox_locked_title)
+                .setMessage(getString(R.string.detox_locked_message, groupName, rem))
+                .setPositiveButton(R.string.btn_understand, null)
+                .show()
         }
-        updateToggleButton()
+
+        fun updateTimerControls() {
+            val nowMs = System.currentTimeMillis()
+            val detoxActive = editDetoxUntilMs > nowMs
+            val pausedActive = !detoxActive && editPausedUntilMs > nowMs
+
+            if (detoxActive) {
+                val rem = GroupTimerHelper.formatRemainingDuration(editDetoxUntilMs - nowMs)
+                tvDetoxStatus.visibility = View.VISIBLE
+                tvDetoxStatus.text = getString(R.string.group_detox_active_hint, rem)
+                btnStartDetox.text = getString(R.string.btn_extend_detox_group)
+                btnToggleEnabled.text = getString(R.string.btn_group_detox_locked, rem)
+                btnToggleEnabled.backgroundTintList = ColorStateList.valueOf(getColor(R.color.card_violet))
+                btnToggleEnabled.setTextColor(getColor(R.color.group_violet))
+                btnToggleEnabled.strokeColor = ColorStateList.valueOf(getColor(R.color.group_violet))
+            } else {
+                tvDetoxStatus.visibility = View.GONE
+                btnStartDetox.text = getString(R.string.btn_start_detox_group)
+                btnToggleEnabled.text = getString(
+                    if (editEnabled) R.string.btn_disable_group_friction else R.string.btn_enable_group_now
+                )
+                btnToggleEnabled.backgroundTintList = ColorStateList.valueOf(
+                    getColor(if (editEnabled) R.color.surface_bg else R.color.accent_primary)
+                )
+                btnToggleEnabled.setTextColor(
+                    getColor(if (editEnabled) R.color.status_warning else R.color.card_bg)
+                )
+                btnToggleEnabled.strokeColor = ColorStateList.valueOf(
+                    getColor(if (editEnabled) R.color.status_warning else R.color.accent_dark)
+                )
+            }
+
+            if (pausedActive) {
+                val rem = GroupTimerHelper.formatRemainingDuration(editPausedUntilMs - nowMs)
+                tvPauseStatus.visibility = View.VISIBLE
+                tvPauseStatus.text = getString(R.string.group_paused_active_hint, rem)
+                layoutPauseInputs.visibility = View.GONE
+                btnPauseCustom.visibility = View.GONE
+                btnResumeNow.visibility = View.VISIBLE
+            } else {
+                tvPauseStatus.visibility = View.GONE
+                layoutPauseInputs.visibility = View.VISIBLE
+                btnPauseCustom.visibility = View.VISIBLE
+                btnResumeNow.visibility = View.GONE
+            }
+        }
+        updateTimerControls()
+
+        fun persistGroupTimers(newEnabled: Boolean, newPausedUntil: Long, newDetoxUntil: Long) {
+            editEnabled = newEnabled
+            editPausedUntilMs = newPausedUntil
+            editDetoxUntilMs = newDetoxUntil
+            val nextGroups = prefs.getAppGroups().map { g ->
+                if (g.id == groupId) g.copy(enabled = newEnabled, pausedUntilMs = newPausedUntil, detoxUntilMs = newDetoxUntil)
+                else g
+            }
+            prefs.saveAppGroups(nextGroups)
+            updateTimerControls()
+            refreshGroupsLists()
+            refreshOverviewStatus()
+        }
 
         btnToggleEnabled.setOnClickListener {
+            if (editDetoxUntilMs > System.currentTimeMillis()) {
+                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                return@setOnClickListener
+            }
             if (!editEnabled) {
                 editEnabled = true
-                updateToggleButton()
+                updateTimerControls()
             } else {
                 requestSensitiveAction(
                     title = getString(R.string.friction_title_disable_group, initialGroup.name),
@@ -598,12 +688,70 @@ class MainActivity : AppCompatActivity() {
                     frictionConfig = initialFric
                 ) { reason ->
                     editEnabled = false
-                    updateToggleButton()
+                    updateTimerControls()
                     prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${initialGroup.name}", 0, reason = reason)
                     refreshHistoryList()
                     Toast.makeText(this, R.string.toast_group_disabled, Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        btnPauseCustom.setOnClickListener {
+            if (editDetoxUntilMs > System.currentTimeMillis()) {
+                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                return@setOnClickListener
+            }
+            val d = etPauseDays.text.toString().toIntOrNull() ?: 0
+            val h = etPauseHours.text.toString().toIntOrNull() ?: 0
+            val m = etPauseMinutes.text.toString().toIntOrNull() ?: 0
+            val durationMs = GroupTimerHelper.computeDurationMs(d, h, m)
+            if (durationMs <= 0L) {
+                Toast.makeText(this, R.string.toast_invalid_duration, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val label = GroupTimerHelper.formatRemainingDuration(durationMs)
+            requestSensitiveAction(
+                title = getString(R.string.friction_title_pause_group, initialGroup.name, label),
+                subtitle = getString(R.string.friction_subtitle_pause_group, label),
+                frictionConfig = initialFric
+            ) { reason ->
+                val until = System.currentTimeMillis() + durationMs
+                persistGroupTimers(editEnabled, until, editDetoxUntilMs)
+                prefs.recordLogEvent("FRICTION", groupId, "Tạm dừng ${initialGroup.name} ($label)", 0, reason = reason)
+                refreshHistoryList()
+                Toast.makeText(this, getString(R.string.toast_group_paused, label), Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnResumeNow.setOnClickListener {
+            persistGroupTimers(editEnabled, 0L, editDetoxUntilMs)
+            Toast.makeText(this, R.string.toast_group_resumed, Toast.LENGTH_SHORT).show()
+        }
+
+        btnStartDetox.setOnClickListener {
+            val d = etDetoxDays.text.toString().toIntOrNull() ?: 0
+            val h = etDetoxHours.text.toString().toIntOrNull() ?: 0
+            val durationMs = GroupTimerHelper.computeDurationMs(d, h, 0)
+            if (durationMs <= 0L) {
+                Toast.makeText(this, R.string.toast_invalid_detox_duration, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val nowMs = System.currentTimeMillis()
+            val baseMs = if (editDetoxUntilMs > nowMs) editDetoxUntilMs else nowMs
+            val nextUntil = (baseMs + durationMs).coerceAtMost(nowMs + GroupTimerHelper.MAX_CUSTOM_DAYS * 86_400_000L)
+            val totalLabel = GroupTimerHelper.formatRemainingDuration(nextUntil - nowMs)
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.detox_confirm_title)
+                .setMessage(getString(R.string.detox_confirm_message, initialGroup.name, totalLabel))
+                .setNegativeButton(R.string.btn_cancel, null)
+                .setPositiveButton(R.string.btn_confirm_detox) { _, _ ->
+                    prefs.revokeTimedSessionsForPackages(editPackages)
+                    persistGroupTimers(newEnabled = true, newPausedUntil = 0L, newDetoxUntil = nextUntil)
+                    prefs.recordLogEvent("BLOCK", groupId, "Bật Detox ${initialGroup.name} ($totalLabel)", 0)
+                    refreshHistoryList()
+                    Toast.makeText(this, getString(R.string.toast_detox_started, totalLabel), Toast.LENGTH_SHORT).show()
+                }
+                .show()
         }
 
         if (initialGroup.rules.mode == BlockMode.STRICT) rbStrict.isChecked = true else rbMindful.isChecked = true
@@ -650,11 +798,33 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onToggleBlocked = { pkg, shouldInclude ->
-                if (shouldInclude) editPackages.add(pkg) else editPackages.remove(pkg)
+                val nowMs = System.currentTimeMillis()
+                if (!shouldInclude && editDetoxUntilMs > nowMs) {
+                    editPackages.add(pkg)
+                    showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                    rvGroupApps.post { rvGroupApps.adapter?.notifyDataSetChanged() }
+                } else {
+                    val lockedOwner = otherGroups.firstOrNull {
+                        it.packages.contains(pkg) && GroupTimerHelper.isDetoxActiveNow(it, nowMs)
+                    }
+                    if (shouldInclude && lockedOwner != null) {
+                        editPackages.remove(pkg)
+                        showDetoxLockedDialog(lockedOwner.name, lockedOwner.detoxUntilMs)
+                        rvGroupApps.post { rvGroupApps.adapter?.notifyDataSetChanged() }
+                    } else if (shouldInclude) {
+                        editPackages.add(pkg)
+                    } else {
+                        editPackages.remove(pkg)
+                    }
+                }
             }
         )
         rvGroupApps.layoutManager = LinearLayoutManager(this)
         rvGroupApps.adapter = pickerAdapter
+        rvGroupApps.setOnTouchListener { v, _ ->
+            v.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
 
         fun filterPicker(query: String) {
             val q = query.trim()
@@ -731,7 +901,9 @@ class MainActivity : AppCompatActivity() {
                             endMinute = editEndM,
                             activeDays = selectedDays
                         ),
-                        friction = updatedFriction
+                        friction = updatedFriction,
+                        pausedUntilMs = editPausedUntilMs,
+                        detoxUntilMs = editDetoxUntilMs
                     )
                     val nextGroups = prefs.getAppGroups().map { g ->
                         if (g.id == groupId) updatedGroup
@@ -743,9 +915,11 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, R.string.toast_group_saved, Toast.LENGTH_SHORT).show()
                 }
 
-                // Nếu người dùng hạ thấp mức ma sát của nhóm => bắt buộc qua thử thách cũ!
+                // Nếu người dùng hạ thấp mức ma sát của nhóm => chặn nếu đang Detox, còn lại bắt buộc qua thử thách cũ!
                 val isLoweringFriction = FrictionLogic.computeScore(updatedFriction) < FrictionLogic.computeScore(initialFric)
-                if (initialGroup.enabled && isLoweringFriction) {
+                if (editDetoxUntilMs > System.currentTimeMillis() && isLoweringFriction) {
+                    showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                } else if (initialGroup.enabled && isLoweringFriction) {
                     requestSensitiveAction(
                         title = getString(R.string.friction_title_lower_level),
                         subtitle = getString(R.string.friction_subtitle_lower_level),
@@ -763,6 +937,10 @@ class MainActivity : AppCompatActivity() {
 
         btnDeleteGroup.visibility = if (currentGroups.size > 1) View.VISIBLE else View.GONE
         btnDeleteGroup.setOnClickListener {
+            if (editDetoxUntilMs > System.currentTimeMillis()) {
+                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                return@setOnClickListener
+            }
             val doDelete = {
                 prefs.saveAppGroups(prefs.getAppGroups().filterNot { it.id == groupId })
                 dialog.dismiss()
@@ -882,7 +1060,7 @@ class MainActivity : AppCompatActivity() {
         for (group in groups) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 12, 0, 12)
+                setPadding(8, 14, 8, 14)
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -907,7 +1085,7 @@ class MainActivity : AppCompatActivity() {
             protectionGroupsFrictionContainer.addView(
                 View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-                    setBackgroundColor(getColor(R.color.divider_color))
+                    setBackgroundColor(getColor(R.color.divider_soft))
                 }
             )
         }
@@ -998,6 +1176,9 @@ class MainActivity : AppCompatActivity() {
 
         dialog.setOnShowListener {
             val positiveBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+            val negativeBtn = dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
+            negativeBtn.setTextColor(getColor(R.color.accent_primary))
+            negativeBtn.setTypeface(null, android.graphics.Typeface.BOLD)
 
             fun renderStep() {
                 activeFrictionTimer?.cancel()
@@ -1045,7 +1226,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     "confirm" -> {
                         positiveBtn.text = getString(R.string.btn_friction_confirm_final)
-                        tvConfirmReasonQuote.text = "“$capturedReason”"
+                        if (capturedReason.isNotBlank()) {
+                            tvConfirmReasonQuote.visibility = View.VISIBLE
+                            tvConfirmReasonQuote.text = "“$capturedReason”"
+                        } else {
+                            tvConfirmReasonQuote.visibility = View.GONE
+                        }
                         if (confirmRemaining > 0) {
                             positiveBtn.isEnabled = false
                             tvConfirmCountdown.text = getString(R.string.friction_confirm_wait_seconds, confirmRemaining)
@@ -1209,7 +1395,7 @@ class MainActivity : AppCompatActivity() {
             historyContainer.addView(
                 View(this).apply {
                     layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-                    setBackgroundColor(getColor(R.color.divider_color))
+                    setBackgroundColor(getColor(R.color.divider_soft))
                 }
             )
         }

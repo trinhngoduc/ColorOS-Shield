@@ -48,6 +48,8 @@
     <string name="group_status_outside">Ngoài giờ · Tự do</string>
     <string name="group_status_strict">Khóa cứng</string>
     <string name="group_status_mindful">Nhắc nhở</string>
+    <string name="group_status_paused">Tạm dừng · %1$s</string>
+    <string name="group_status_detox">Detox · %1$s</string>
     <string name="group_no_apps_yet">Chạm để chọn ứng dụng vào nhóm</string>
     <string name="free_apps_title">Ứng dụng luôn tự do</string>
     <string name="free_apps_summary_default">Mọi ứng dụng không nằm trong nhóm nào đều mở bình thường.</string>
@@ -187,4 +189,34 @@
     <string name="toast_stats_reset">Đã đặt lại thống kê hôm nay.</string>
     <string name="toast_history_cleared">Đã xóa nhật ký.</string>
     <string name="toast_need_overlay_first">Cần cấp quyền Hiển thị trên ứng dụng khác trước.</string>
+
+    <!-- Per-group custom Pause & Detox -->
+    <string name="group_pause_section_title">Tạm dừng nhóm (tự chọn thời gian)</string>
+    <string name="group_pause_section_desc">Gõ số ngày/giờ/phút bất kỳ. Hết giờ nhóm tự bật bảo vệ trở lại.</string>
+    <string name="group_paused_active_hint">Nhóm đang tạm dừng — tự bật lại sau %1$s.</string>
+    <string name="label_duration_days">Ngày</string>
+    <string name="label_duration_hours">Giờ</string>
+    <string name="label_duration_minutes">Phút</string>
+    <string name="btn_pause_group_custom">Tạm dừng nhóm (Qua khóa ma sát)</string>
+    <string name="btn_resume_group_now">Tiếp tục bảo vệ ngay</string>
+    <string name="group_detox_section_title">Detox khóa cứng nhiều ngày</string>
+    <string name="group_detox_section_desc">Khóa chặt nhóm 24/7 theo số ngày/giờ bạn nhập — không thể tắt, tạm dừng hay mở tạm cho tới khi hết giờ.</string>
+    <string name="group_detox_active_hint">Đang Detox khóa cứng — còn %1$s nữa mới mở lại.</string>
+    <string name="label_detox_days">Số ngày Detox</string>
+    <string name="label_detox_hours">Số giờ Detox</string>
+    <string name="btn_start_detox_group">Bắt đầu Detox khóa cứng ngay</string>
+    <string name="btn_extend_detox_group">Gia hạn thêm thời gian Detox</string>
+    <string name="btn_group_detox_locked">Đang Detox khóa cứng (%1$s)</string>
+    <string name="friction_title_pause_group">Tạm dừng nhóm %1$s (%2$s)</string>
+    <string name="friction_subtitle_pause_group">Nhóm sẽ mở tự do trong %1$s, hết giờ tự khóa lại.</string>
+    <string name="detox_confirm_title">Xác nhận khóa Detox?</string>
+    <string name="detox_confirm_message">Nhóm “%1$s” sẽ bị khóa cứng liên tục trong %2$s. Bạn sẽ không thể tắt, tạm dừng, xóa nhóm hoặc gỡ ứng dụng cho tới khi hết giờ.</string>
+    <string name="btn_confirm_detox">Khóa Detox ngay</string>
+    <string name="detox_locked_title">Đang Detox khóa cứng</string>
+    <string name="detox_locked_message">Nhóm “%1$s” đang Detox khóa cứng (còn %2$s). Không thể tắt, tạm dừng, xóa hay gỡ ứng dụng lúc này.</string>
+    <string name="toast_invalid_duration">Vui lòng nhập ít nhất 1 phút tạm dừng.</string>
+    <string name="toast_invalid_detox_duration">Vui lòng nhập số ngày hoặc số giờ Detox hợp lệ.</string>
+    <string name="toast_group_paused">Đã tạm dừng nhóm trong %1$s.</string>
+    <string name="toast_group_resumed">Đã bật lại bảo vệ cho nhóm.</string>
+    <string name="toast_detox_started">Đã bật Detox khóa cứng (%1$s).</string>
 </resources>
