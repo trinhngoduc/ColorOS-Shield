@@ -1,24 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ColorOS Shield</string>
-    <string name="overview_subtitle">Giảm xao nhãng trên ColorOS 16 · Cửa sổ nổi, Dual Apps &amp; PiP</string>
-    <string name="accessibility_service_description">Quét cửa sổ ứng dụng (toàn màn hình, cửa sổ nổi, chia đôi, Dual Apps, PiP) để nhắc nhở tỉnh thức và tự khóa lại khi hết số phút mở tạm.</string>
+    <string name="overview_subtitle">Chia nhóm linh hoạt · Khóa ma sát chống tắt bốc đồng</string>
+    <string name="accessibility_service_description">Quét cửa sổ ứng dụng (toàn màn hình, cửa sổ nổi, chia đôi, Dual Apps, PiP) theo từng nhóm đã cài để nhắc nhở tỉnh thức và tự khóa khi hết giờ.</string>
 
     <!-- Bottom navigation -->
     <string name="nav_overview_title">Tổng quan</string>
-    <string name="nav_apps_title">Ứng dụng</string>
-    <string name="nav_rules_title">Quy tắc</string>
+    <string name="nav_groups_title">Nhóm app</string>
+    <string name="nav_protection_title">Bảo vệ</string>
 
-    <!-- Master switch & KPI -->
-    <string name="master_title">Chế độ bảo vệ</string>
-    <string name="master_state_off">Đang tắt</string>
-    <string name="master_state_on_mode">Đang bật · %1$s</string>
-    <string name="master_state_snoozed">Đang tạm nghỉ · còn %1$s</string>
-    <string name="master_state_outside_schedule">Ngoài khung giờ chặn (%1$s – %2$s)</string>
-    <string name="mode_mindful_short">Nhắc nhở</string>
-    <string name="mode_strict_short">Chặn cứng</string>
-    <string name="btn_snooze_15m">Tạm nghỉ 15 phút</string>
-    <string name="btn_resume_now">Bật lại ngay</string>
+    <!-- Overview Status Card -->
+    <string name="status_badge_active">ĐANG BẢO VỆ</string>
+    <string name="status_badge_strict">ĐANG KHÓA CỨNG</string>
+    <string name="status_badge_snoozed">ĐANG TẠM NGHỈ</string>
+    <string name="status_badge_off">ĐANG TẮT</string>
+    <string name="status_title_active">Đang giữ kỷ luật cho %1$d nhóm · %2$d ứng dụng</string>
+    <string name="status_subtitle_friction_hint">Không có nút tắt nhanh trên màn hình chính. Muốn tạm nghỉ hãy vào mục Bảo vệ.</string>
+    <string name="status_subtitle_strict">Nhóm %1$s đang ở khung khóa cứng — các thao tác tắt tạm thời bị chặn.</string>
+    <string name="status_subtitle_snoozed">Hết thời gian tạm nghỉ hệ thống sẽ tự bật lại.</string>
+    <string name="status_subtitle_off">Nhấn nút bên dưới để bật bảo vệ lại ngay.</string>
+    <string name="master_state_off">Bảo vệ đang tắt</string>
+    <string name="master_state_snoozed">Tạm nghỉ · còn %1$s</string>
+    <string name="link_open_protection_settings">Thiết lập khóa ma sát &amp; quyền</string>
+    <string name="btn_resume_now">Bật bảo vệ lại ngay</string>
+
+    <string name="perm_warning_title">Thiếu quyền bắt buộc</string>
+    <string name="perm_warning_subtitle">Cần bật Trợ năng &amp; Hiển thị đè để chặn cửa sổ nổi.</string>
 
     <string name="stat_turn_backs_label">Lần tự chủ</string>
     <string name="stat_streak_label">Chuỗi kỷ luật</string>
@@ -30,8 +37,100 @@
     <string name="active_session_row">%1$s · còn %2$s</string>
     <string name="btn_lock_now">Khóa ngay</string>
 
+    <string name="overview_groups_title">Các nhóm ứng dụng</string>
+    <string name="btn_manage_groups">Quản lý</string>
+
+    <!-- Groups tab & editor -->
+    <string name="groups_screen_title">Nhóm ứng dụng</string>
+    <string name="groups_screen_subtitle">Mỗi nhóm có luật, số phút và lịch giờ riêng biệt.</string>
+    <string name="btn_create_group">+ Tạo nhóm</string>
+    <string name="group_status_off">Đang tắt</string>
+    <string name="group_status_outside">Ngoài giờ · Tự do</string>
+    <string name="group_status_strict">Khóa cứng</string>
+    <string name="group_status_mindful">Nhắc nhở</string>
+    <string name="group_no_apps_yet">Chạm để chọn ứng dụng vào nhóm</string>
+    <string name="free_apps_title">Ứng dụng luôn tự do</string>
+    <string name="free_apps_summary_default">Mọi ứng dụng không nằm trong nhóm nào đều mở bình thường.</string>
+    <string name="free_apps_summary_counted">Có %1$d ứng dụng không nằm trong nhóm hạn chế nào — luôn mở tự do.</string>
+
+    <string name="dialog_group_editor_title">Cấu hình nhóm ứng dụng</string>
+    <string name="label_group_name">Tên nhóm</string>
+    <string name="label_group_color">Màu nhận diện</string>
+    <string name="btn_disable_group_friction">Tạm tắt nhóm này (Cần Khóa ma sát)</string>
+    <string name="btn_enable_group_now">Bật lại nhóm này</string>
+    <string name="btn_save_group">Lưu nhóm</string>
+    <string name="btn_delete_group">Xóa nhóm này</string>
+    <string name="label_pick_apps_for_group">Chọn ứng dụng cho nhóm này</string>
+    <string name="hint_search_apps">Tìm theo tên hoặc package…</string>
+    <string name="btn_cancel">Hủy</string>
+
+    <!-- Rules inside Group Editor -->
+    <string name="rules_mode_label">Chế độ xử lý</string>
+    <string name="mode_mindful_short">Nhắc nhở</string>
+    <string name="mode_strict_short">Chặn cứng</string>
+    <string name="label_base_pause">Chờ đầu (giây)</string>
+    <string name="label_extra_pause">+Giây/lần</string>
+    <string name="label_max_session_min">Tối đa/phiên (p)</string>
+    <string name="label_max_daily_opens">Lần mở/ngày (0=tự do)</string>
+    <string name="label_max_daily_minutes">Ngân sách phút/app/ngày (0=không giới hạn)</string>
+    <string name="schedule_enable_label">Chỉ chặn theo khung giờ</string>
+    <string name="schedule_strict_label">Khóa cứng trong khung giờ này</string>
+
+    <!-- Protection & Per-Group Friction tab -->
+    <string name="protection_screen_title">Bảo vệ &amp; Quyền máy</string>
+    <string name="protection_screen_subtitle">Ma sát được chỉnh riêng trong từng nhóm app — không dùng chung.</string>
+    <string name="friction_per_group_title">Mức ma sát theo từng nhóm</string>
+    <string name="friction_per_group_desc">Chạm vào một nhóm để tự chỉnh thời gian đợi, phép tính, nhập lý do và bước hỏi chắc chắn lại.</string>
+    <string name="group_friction_section_title">Khóa ma sát nhiều bước (chỉ riêng nhóm này)</string>
+    <string name="label_fric_wait_sec">Chờ B1 (s)</string>
+    <string name="label_fric_min_reason">Tối thiểu ký tự</string>
+    <string name="label_fric_confirm_wait">Chờ cuối (s)</string>
+    <string name="label_fric_require_math">Bắt giải phép tính ở Bước 1</string>
+    <string name="label_fric_require_phrase">Bắt gõ câu cam kết ở Bước 1</string>
+    <string name="label_fric_require_reason">Bước 2: Bắt nhập lý do rõ ràng</string>
+    <string name="label_fric_require_confirm">Bước 3: Hỏi có chắc chắn không lần nữa</string>
+    <string name="friction_lock_strict_label">Khóa tắt khi nhóm này đang trong giờ chặn cứng</string>
+
+    <string name="danger_zone_title">Khu vực nhạy cảm (Qua đủ 3 bước bảo vệ)</string>
+    <string name="danger_zone_desc">Các thao tác dưới đây dùng mức ma sát cao nhất trong các nhóm đang bật.</string>
+    <string name="btn_request_snooze_15m">Xin tạm nghỉ bảo vệ 15 phút</string>
+    <string name="btn_request_disable_all">Tắt bảo vệ toàn bộ</string>
+
+    <!-- Friction Gate 3-step dialog -->
+    <string name="friction_step_default">Bước 1 / 3</string>
+    <string name="friction_step_badge">Bước %1$d / %2$d</string>
+    <string name="friction_title_snooze">Xác nhận tạm nghỉ 15 phút</string>
+    <string name="friction_subtitle_snooze">Hít thở chậm lại. Có thật sự cần tạm nghỉ lúc này?</string>
+    <string name="friction_title_disable_all">Xác nhận tắt toàn bộ bảo vệ</string>
+    <string name="friction_subtitle_disable_all">Mọi nhóm ứng dụng sẽ ngừng chặn cho tới khi bật lại.</string>
+    <string name="friction_title_disable_group">Tạm tắt nhóm %1$s</string>
+    <string name="friction_subtitle_disable_group">Hoàn tất đủ các bước của nhóm này trước khi tắt.</string>
+    <string name="friction_title_delete_group">Xóa nhóm %1$s</string>
+    <string name="friction_subtitle_delete_group">Nhóm đang có ứng dụng được bảo vệ. Hoàn tất các bước để xóa.</string>
+    <string name="friction_title_lower_level">Hạ độ khó nhóm này</string>
+    <string name="friction_subtitle_lower_level">Cần vượt qua mức ma sát hiện tại trước khi giảm độ khó.</string>
+    <string name="friction_wait_seconds">Vui lòng chờ %1$d giây để qua Bước 1…</string>
+    <string name="friction_wait_done">Đã hết giờ chờ — giải xong thử thách (nếu có) rồi bấm Tiếp tục.</string>
+    <string name="friction_hint_math">Nhập kết quả phép tính</string>
+    <string name="friction_phrase_label">Gõ chính xác câu cam kết (không dấu):</string>
+    <string name="friction_hint_phrase">Gõ lại câu in đậm phía trên</string>
+    <string name="friction_reason_title">Bước 2: Vì sao bạn cần làm điều này?</string>
+    <string name="friction_reason_min_hint">Viết ít nhất %1$d ký tự để Cú Gác lưu vào nhật ký giúp bạn.</string>
+    <string name="friction_hint_reason">Ví dụ: Cần trả lời tin nhắn công việc rồi thoát ngay…</string>
+    <string name="friction_confirm_title">Bạn có chắc chắn muốn tiếp tục không?</string>
+    <string name="friction_confirm_desc">Hãy đọc lại lý do bạn vừa viết — nếu không thật sự cần, hãy giữ nguyên bảo vệ nhé.</string>
+    <string name="friction_confirm_wait_seconds">Suy nghĩ thêm %1$d giây trước khi chốt…</string>
+    <string name="friction_confirm_ready">Nút xác nhận cuối đã mở — bạn quyết định đi nhé.</string>
+    <string name="btn_friction_next">Tiếp tục</string>
+    <string name="btn_friction_confirm_final">Có, tôi vẫn chắc chắn</string>
+    <string name="btn_stay_protected">Không, giữ nguyên bảo vệ</string>
+    <string name="btn_confirm_unlock">Xác nhận mở khóa</string>
+    <string name="strict_lock_refused_title">Đang trong giờ khóa cứng</string>
+    <string name="strict_lock_refused_message">Nhóm “%1$s” đang ở khung khóa cứng. Bạn không thể tắt hoặc tạm nghỉ bảo vệ lúc này.</string>
+    <string name="btn_understand">Đã hiểu</string>
+
     <!-- Permissions -->
-    <string name="permissions_section_title">Quyền &amp; tối ưu ColorOS</string>
+    <string name="permissions_section_title">Quyền &amp; tối ưu ColorOS 16</string>
     <string name="perm_accessibility_title">Dịch vụ Trợ năng</string>
     <string name="perm_overlay_title">Hiển thị trên ứng dụng khác</string>
     <string name="perm_battery_title">Chạy nền không tối ưu pin</string>
@@ -44,35 +143,11 @@
     <string name="btn_autolaunch">Tự khởi chạy</string>
     <string name="btn_test_overlay">Xem thử lớp phủ</string>
 
-    <!-- Apps tab -->
-    <string name="selected_apps_count">Đang chặn %1$d ứng dụng</string>
-    <string name="hint_search_apps">Tìm theo tên hoặc package…</string>
-    <string name="filter_all">Tất cả</string>
-    <string name="filter_blocked">Đã chặn</string>
-    <string name="btn_clear_all">Bỏ chọn hết</string>
-    <string name="btn_cancel">Hủy</string>
-    <string name="dialog_clear_all_title">Bỏ chọn tất cả?</string>
-    <string name="dialog_clear_all_message">Danh sách ứng dụng bị chặn sẽ được xóa sạch.</string>
-    <string name="empty_search_result">Không tìm thấy ứng dụng phù hợp.</string>
-    <string name="empty_blocked_filter">Bạn chưa chọn chặn ứng dụng nào.</string>
-
-    <!-- Rules tab -->
-    <string name="rules_title">Quy tắc &amp; Nhật ký</string>
-    <string name="rules_mode_label">Chế độ xử lý khi mở app bị chặn</string>
-    <string name="mode_mindful_desc">Nhắc nhở ScreenZen (hít thở + nhập số phút mở tạm)</string>
-    <string name="mode_strict_desc">Chặn cứng (không cho phép mở tạm thời)</string>
-    <string name="label_base_pause">Chờ ban đầu (giây)</string>
-    <string name="label_extra_pause">Cộng thêm/lần (giây)</string>
-    <string name="label_max_session_min">Tối đa/phiên (phút)</string>
-    <string name="label_max_daily_opens">Giới hạn lần mở/ngày (0=tự do)</string>
-    <string name="label_max_daily_minutes">Ngân sách phút/app/ngày (0=không giới hạn)</string>
-    <string name="schedule_enable_label">Bật lịch tập trung</string>
-    <string name="schedule_strict_label">Khóa cứng trong khung giờ lịch</string>
-    <string name="btn_save_rules">Lưu quy tắc</string>
+    <!-- History -->
     <string name="history_title">Nhật ký gần đây</string>
     <string name="history_empty">Chưa có sự kiện nào.</string>
     <string name="btn_reset_stats">Đặt lại hôm nay</string>
-    <string name="btn_clear_history">Xóa nhật ký</string>
+    <string name="btn_clear_history">Xóa</string>
 
     <!-- OverlayBlocker -->
     <string name="overlay_title_mindful">Tạm dừng tỉnh thức</string>
@@ -99,11 +174,14 @@
     <string name="tile_subtitle_on">Đang bảo vệ</string>
     <string name="tile_subtitle_off">Đang tắt</string>
     <string name="tile_subtitle_paused">Đang tạm nghỉ</string>
-    <string name="tile_subtitle_schedule_wait">Chờ đến giờ lịch</string>
 
     <!-- Toasts -->
-    <string name="toast_rules_saved">Đã lưu quy tắc mới.</string>
+    <string name="toast_group_saved">Đã lưu cấu hình nhóm.</string>
+    <string name="toast_group_deleted">Đã xóa nhóm.</string>
+    <string name="toast_group_disabled">Đã tạm tắt nhóm — nhớ bấm Lưu nhóm để áp dụng.</string>
+    <string name="toast_friction_saved">Đã cập nhật mức Khóa ma sát.</string>
     <string name="toast_snoozed_15m">Đã tạm nghỉ bảo vệ trong 15 phút.</string>
+    <string name="toast_protection_disabled">Đã tắt bảo vệ toàn bộ.</string>
     <string name="toast_resumed">Đã bật lại bảo vệ ngay.</string>
     <string name="toast_locked_now">Đã khóa lại phiên mở tạm.</string>
     <string name="toast_stats_reset">Đã đặt lại thống kê hôm nay.</string>

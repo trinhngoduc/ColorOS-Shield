@@ -159,6 +159,23 @@ class PrefsManager private constructor(context: Context) {
                     } else {
                         getScheduleConfig()
                     }
+                    val fricObj = obj.optJSONObject("friction")
+                    val friction = if (fricObj != null) {
+                        val lvl = FrictionLevel.fromKey(fricObj.optString("level", FrictionLevel.MEDIUM.key))
+                        GroupFrictionConfig(
+                            level = lvl,
+                            waitSeconds = fricObj.optInt("waitSec", lvl.waitSeconds).coerceIn(0, 120),
+                            requireMath = fricObj.optBoolean("math", lvl.requireMath),
+                            requirePhrase = fricObj.optBoolean("phrase", lvl.requirePhrase),
+                            requireReason = fricObj.optBoolean("reason", true),
+                            minReasonLength = fricObj.optInt("minReasonLen", lvl.minReasonLength).coerceIn(5, 80),
+                            requireFinalConfirm = fricObj.optBoolean("confirm", true),
+                            finalConfirmWaitSeconds = fricObj.optInt("confirmWaitSec", lvl.finalConfirmWaitSeconds).coerceIn(0, 30),
+                            lockDuringStrictSchedule = fricObj.optBoolean("lockStrict", true)
+                        )
+                    } else {
+                        GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM)
+                    }
                     add(
                         AppGroup(
                             id = obj.optString("id", "group_$i"),
@@ -167,7 +184,8 @@ class PrefsManager private constructor(context: Context) {
                             enabled = obj.optBoolean("enabled", true),
                             packages = pkgs,
                             rules = rules,
-                            schedule = schedule
+                            schedule = schedule,
+                            friction = friction
                         )
                     )
                 }
@@ -199,6 +217,17 @@ class PrefsManager private constructor(context: Context) {
                 put("endMinute", g.schedule.endMinute)
                 put("days", daysArr)
             }
+            val fricObj = JSONObject().apply {
+                put("level", g.friction.level.key)
+                put("waitSec", g.friction.waitSeconds)
+                put("math", g.friction.requireMath)
+                put("phrase", g.friction.requirePhrase)
+                put("reason", g.friction.requireReason)
+                put("minReasonLen", g.friction.minReasonLength)
+                put("confirm", g.friction.requireFinalConfirm)
+                put("confirmWaitSec", g.friction.finalConfirmWaitSeconds)
+                put("lockStrict", g.friction.lockDuringStrictSchedule)
+            }
             array.put(
                 JSONObject().apply {
                     put("id", g.id)
@@ -208,10 +237,93 @@ class PrefsManager private constructor(context: Context) {
                     put("packages", pkgs)
                     put("rules", rulesObj)
                     put("schedule", schedObj)
+                    put("friction", fricObj)
                 }
             )
         }
         prefs.edit().putString(KEY_APP_GROUPS_JSON, array.toString()).apply()
+    }
+
+    fun ensureDefaultGroupsInitialized(): List<AppGroup> {
+        val existing = getAppGroups()
+        if (existing.isNotEmpty()) return existing
+        val legacyBlocked = getBlockedPackages()
+        val defaults = listOf(
+            AppGroup(
+                id = "social",
+                name = "Mạng xã hội",
+                colorKey = "coral",
+                enabled = true,
+                packages = legacyBlocked,
+                rules = ScreenZenRules(
+                    mode = BlockMode.MINDFUL,
+                    basePauseSeconds = 5,
+                    extraPausePerOpenSeconds = 3,
+                    maxSessionMinutes = 15,
+                    maxDailyOpensPerApp = 5,
+                    maxDailyMinutesPerApp = 30
+                ),
+                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS),
+                friction = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM, lockDuringStrict = true)
+            ),
+            AppGroup(
+                id = "video",
+                name = "Giải trí & Video",
+                colorKey = "violet",
+                enabled = true,
+                packages = emptySet(),
+                rules = ScreenZenRules(
+                    mode = BlockMode.MINDFUL,
+                    basePauseSeconds = 3,
+                    extraPausePerOpenSeconds = 2,
+                    maxSessionMinutes = 20,
+                    maxDailyOpensPerApp = 4,
+                    maxDailyMinutesPerApp = 45
+                ),
+                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS),
+                friction = GroupFrictionConfig.defaultFor(FrictionLevel.GENTLE, lockDuringStrict = false)
+            ),
+            AppGroup(
+                id = "shopping",
+                name = "Mua sắm",
+                colorKey = "amber",
+                enabled = true,
+                packages = emptySet(),
+                rules = ScreenZenRules(
+                    mode = BlockMode.MINDFUL,
+                    basePauseSeconds = 8,
+                    extraPausePerOpenSeconds = 4,
+                    maxSessionMinutes = 10,
+                    maxDailyOpensPerApp = 3,
+                    maxDailyMinutesPerApp = 20
+                ),
+                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS),
+                friction = GroupFrictionConfig.defaultFor(FrictionLevel.HARD, lockDuringStrict = true)
+            ),
+            AppGroup(
+                id = "games_night",
+                name = "Game đêm",
+                colorKey = "blue",
+                enabled = true,
+                packages = emptySet(),
+                rules = ScreenZenRules(
+                    mode = BlockMode.STRICT,
+                    basePauseSeconds = 0,
+                    extraPausePerOpenSeconds = 0,
+                    maxSessionMinutes = 10,
+                    maxDailyOpensPerApp = 2,
+                    maxDailyMinutesPerApp = 30
+                ),
+                schedule = ScheduleConfig(true, true, 22, 0, 7, 0, DEFAULT_ACTIVE_DAYS),
+                friction = GroupFrictionConfig.defaultFor(FrictionLevel.EXTREME, lockDuringStrict = true)
+            )
+        )
+        saveAppGroups(defaults)
+        return defaults
+    }
+
+    fun findGroupForPackage(packageName: String): AppGroup? {
+        return getAppGroups().firstOrNull { it.packages.contains(packageName) }
     }
 
     fun findActiveGroupForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): AppGroup? {
@@ -352,7 +464,8 @@ class PrefsManager private constructor(context: Context) {
         packageName: String,
         label: String,
         minutes: Int,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        reason: String = ""
     ) {
         ensureTodayFresh(nowMs)
         val array = JSONArray()
@@ -363,6 +476,7 @@ class PrefsManager private constructor(context: Context) {
                 put("label", label)
                 put("min", minutes)
                 put("ts", nowMs)
+                put("reason", reason)
             }
         )
         for (item in getBlockHistory().take(MAX_HISTORY_ITEMS - 1)) {
@@ -373,6 +487,7 @@ class PrefsManager private constructor(context: Context) {
                     put("label", item.label)
                     put("min", item.minutes)
                     put("ts", item.timestampMs)
+                    put("reason", item.reason)
                 }
             )
         }
@@ -394,7 +509,8 @@ class PrefsManager private constructor(context: Context) {
                             packageName = pkg,
                             label = obj.optString("label", pkg),
                             minutes = obj.optInt("min", 0),
-                            timestampMs = obj.optLong("ts", 0L)
+                            timestampMs = obj.optLong("ts", 0L),
+                            reason = obj.optString("reason", "")
                         )
                     )
                 }
@@ -467,6 +583,8 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_BLOCKING_ENABLED = "blocking_enabled"
         const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         const val KEY_APP_GROUPS_JSON = "app_groups_json"
+        const val KEY_FRICTION_LEVEL = "friction_level"
+        const val KEY_FRICTION_LOCK_STRICT = "friction_lock_strict"
         const val KEY_PAUSED_UNTIL_MS = "paused_until_ms"
         const val KEY_UNLOCKED_SESSIONS_JSON = "unlocked_sessions_json"
 

@@ -1,5 +1,6 @@
 package com.coloros.shield
 
+import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -14,17 +15,40 @@ class ShieldTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val prefs = PrefsManager.getInstance(applicationContext)
-        val currentlyEnabled = prefs.isBlockingEnabled() && !prefs.isPaused()
-        prefs.setBlockingEnabled(!currentlyEnabled)
-        updateTileState()
+        val currentlyActive = prefs.isBlockingEnabled() && !prefs.isPaused()
+        if (!currentlyActive) {
+            // Bật bảo vệ: cho phép 1 chạm ngay lập tức!
+            prefs.setBlockingEnabled(true)
+            prefs.resumeNow()
+            updateTileState()
+        } else {
+            // Tắt / tạm nghỉ: bắt buộc mở app đi qua Khóa ma sát!
+            val openApp = Intent(this, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_FRICTION_PAUSE, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startActivityAndCollapse(
+                    android.app.PendingIntent.getActivity(
+                        this,
+                        101,
+                        openApp,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(openApp)
+            }
+        }
     }
 
     private fun updateTileState() {
         val tile = qsTile ?: return
         val prefs = PrefsManager.getInstance(applicationContext)
-        val active = prefs.isBlockingActiveNow()
         val enabled = prefs.isBlockingEnabled()
         val paused = prefs.isPaused()
+        val active = enabled && !paused
 
         tile.label = getString(R.string.tile_label)
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
@@ -32,8 +56,7 @@ class ShieldTileService : TileService() {
             tile.subtitle = when {
                 !enabled -> getString(R.string.tile_subtitle_off)
                 paused -> getString(R.string.tile_subtitle_paused)
-                active -> getString(R.string.tile_subtitle_on)
-                else -> getString(R.string.tile_subtitle_schedule_wait)
+                else -> getString(R.string.tile_subtitle_on)
             }
         }
         tile.updateTile()

@@ -215,7 +215,7 @@
             android:backgroundTint="@color/overlay_accent"
             android:text="@string/overlay_button_turn_back"
             android:textAllCaps="false"
-            android:textColor="#0B1215"
+            android:textColor="#FFFFFF"
             android:textStyle="bold" />
 
         <com.google.android.material.button.MaterialButton

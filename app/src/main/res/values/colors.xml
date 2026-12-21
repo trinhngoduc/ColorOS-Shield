@@ -1,22 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="surface_bg">#F6F8F7</color>
+    <color name="surface_bg">#FFF9EE</color>
     <color name="card_bg">#FFFFFF</color>
-    <color name="divider_color">#E2E8E6</color>
-    <color name="text_primary">#0F171A</color>
-    <color name="text_secondary">#526269</color>
-    <color name="accent_primary">#0F766E</color>
-    <color name="accent_soft">#E6F4F1</color>
+    <color name="divider_color">#1D3236</color>
+    <color name="text_primary">#1D3236</color>
+    <color name="text_secondary">#526B70</color>
+    <color name="accent_primary">#129A8B</color>
+    <color name="accent_soft">#E2F7F2</color>
 
-    <color name="status_ok">#0F766E</color>
-    <color name="status_warning">#B45309</color>
-    <color name="status_missing">#DC2626</color>
+    <color name="status_ok">#129A8B</color>
+    <color name="status_warning">#D07A06</color>
+    <color name="status_missing">#D13F54</color>
 
-    <color name="overlay_scrim">#F20B1215</color>
-    <color name="overlay_card_bg">#131D22</color>
-    <color name="overlay_card_stroke">#27363E</color>
-    <color name="overlay_text_primary">#F3F7F6</color>
-    <color name="overlay_text_secondary">#9BAEB5</color>
-    <color name="overlay_accent">#2DD4BF</color>
-    <color name="overlay_accent_soft">#163331</color>
+    <color name="group_coral">#E85B70</color>
+    <color name="group_violet">#8361CC</color>
+    <color name="group_amber">#DC8B12</color>
+    <color name="group_blue">#3483CC</color>
+    <color name="group_teal">#129A8B</color>
+
+    <color name="overlay_scrim">#F2182930</color>
+    <color name="overlay_card_bg">#FFF9EE</color>
+    <color name="overlay_card_stroke">#1D3236</color>
+    <color name="overlay_text_primary">#1D3236</color>
+    <color name="overlay_text_secondary">#526B70</color>
+    <color name="overlay_accent">#129A8B</color>
+    <color name="overlay_accent_soft">#E2F7F2</color>
 </resources>

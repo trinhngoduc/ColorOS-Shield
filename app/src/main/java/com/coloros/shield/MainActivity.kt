@@ -4,14 +4,18 @@ import android.app.TimePickerDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
@@ -39,23 +43,36 @@ import java.util.concurrent.Executors
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: PrefsManager
-    private lateinit var adapter: AppListAdapter
     private lateinit var previewOverlay: OverlayBlocker
 
     private lateinit var bottomNav: BottomNavigationView
     private lateinit var tabOverview: View
-    private lateinit var tabApps: View
-    private lateinit var tabRules: View
+    private lateinit var tabGroups: View
+    private lateinit var tabProtection: View
 
-    // Overview tab views
-    private lateinit var switchMasterBlock: MaterialSwitch
-    private lateinit var tvMasterState: TextView
-    private lateinit var btnSnooze15m: MaterialButton
+    // Tab 1: Overview (no casual OFF / Snooze buttons!)
+    private lateinit var tvStatusBadge: TextView
+    private lateinit var tvStatusTitle: TextView
+    private lateinit var tvStatusSubtitle: TextView
+    private lateinit var btnQuickEnableProtection: MaterialButton
+    private lateinit var btnGoToProtectionTab: MaterialButton
     private lateinit var tvStatTurnBacks: TextView
     private lateinit var tvStatStreak: TextView
     private lateinit var tvStatMinutes: TextView
-    private lateinit var activeSessionsCard: View
+    private lateinit var cardPermissionsWarning: View
+    private lateinit var btnFixPermissions: MaterialButton
+    private lateinit var cardActiveSessions: View
     private lateinit var activeSessionsContainer: LinearLayout
+    private lateinit var overviewGroupsContainer: LinearLayout
+    private lateinit var btnOverviewManageGroups: MaterialButton
+
+    // Tab 2: App Groups
+    private lateinit var btnCreateGroup: MaterialButton
+    private lateinit var groupsListContainer: LinearLayout
+    private lateinit var tvFreeAppsSummary: TextView
+
+    // Tab 3: Per-group Friction Overview, Permissions & ColorOS Setup
+    private lateinit var protectionGroupsFrictionContainer: LinearLayout
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnGrantAccessibility: MaterialButton
     private lateinit var tvOverlayStatus: TextView
@@ -64,51 +81,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnGrantBattery: MaterialButton
     private lateinit var btnAutoLaunch: MaterialButton
     private lateinit var btnTestOverlay: MaterialButton
-
-    // Apps tab views
-    private lateinit var tvSelectedCount: TextView
-    private lateinit var btnClearAllApps: MaterialButton
-    private lateinit var btnFilterAll: MaterialButton
-    private lateinit var btnFilterBlocked: MaterialButton
-    private lateinit var etSearch: EditText
-    private lateinit var progressBar: ProgressBar
-    private lateinit var rvApps: RecyclerView
-    private lateinit var tvEmptyState: TextView
-
-    // Rules tab views
-    private lateinit var rgBlockMode: RadioGroup
-    private lateinit var rbModeMindful: RadioButton
-    private lateinit var rbModeStrict: RadioButton
-    private lateinit var etBasePause: EditText
-    private lateinit var etExtraPause: EditText
-    private lateinit var etMaxSessionMinutes: EditText
-    private lateinit var etMaxDailyOpens: EditText
-    private lateinit var etMaxDailyMinutes: EditText
-    private lateinit var switchScheduleEnabled: MaterialSwitch
-    private lateinit var switchScheduleStrict: MaterialSwitch
-    private lateinit var btnPickStartTime: MaterialButton
-    private lateinit var btnPickEndTime: MaterialButton
-    private lateinit var dayChecks: Map<Int, CheckBox>
-    private lateinit var btnSaveRules: MaterialButton
     private lateinit var btnResetTodayStats: MaterialButton
     private lateinit var btnClearHistory: MaterialButton
     private lateinit var historyContainer: LinearLayout
     private lateinit var tvHistoryEmpty: TextView
+    private lateinit var btnRequestSnooze15m: MaterialButton
+    private lateinit var btnRequestDisableAll: MaterialButton
 
     private val executor = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
     private var allInstalledApps: List<AppEntry> = emptyList()
-    private var currentQuery: String = ""
-    private var showBlockedOnly: Boolean = false
-
-    private var editStartHour = 8
-    private var editStartMinute = 0
-    private var editEndHour = 22
-    private var editEndMinute = 0
+    private var appLabelsByPackage: Map<String, String> = emptyMap()
+    private var activeFrictionTimer: CountDownTimer? = null
 
     private val liveTickerRunnable = object : Runnable {
         override fun run() {
-            updateMasterStateLabel()
+            refreshOverviewStatus()
             refreshActiveSessions()
             updateKpiStats()
             uiHandler.postDelayed(this, 1000L)
@@ -121,6 +109,8 @@ class MainActivity : AppCompatActivity() {
         applySystemBarInsets(findViewById(R.id.rootContainer))
 
         prefs = PrefsManager.getInstance(applicationContext)
+        prefs.ensureDefaultGroupsInitialized()
+
         previewOverlay = OverlayBlocker(
             context = this,
             onTurnBackHomeRequested = { _, _, _ -> previewOverlay.hide() },
@@ -129,21 +119,49 @@ class MainActivity : AppCompatActivity() {
 
         bindViews()
         setupBottomNavigation()
-        setupOverviewControls()
-        setupAppsTab()
-        setupRulesTab()
+        setupOverviewTab()
+        setupGroupsTab()
+        setupProtectionTab()
         loadInstalledApps()
+
+        handleLaunchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(launchIntent: Intent?) {
+        if (launchIntent?.getBooleanExtra(EXTRA_OPEN_FRICTION_PAUSE, false) == true) {
+            bottomNav.selectedItemId = R.id.nav_protection
+            uiHandler.postDelayed({
+                val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
+                val sourceHint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
+                requestSensitiveAction(
+                    title = getString(R.string.friction_title_snooze),
+                    subtitle = getString(R.string.friction_subtitle_snooze) + sourceHint,
+                    frictionConfig = strictestCfg
+                ) { reason ->
+                    prefs.pauseForMinutes(15)
+                    prefs.recordLogEvent("FRICTION", packageName, "Tạm nghỉ 15 phút", 15, reason = reason)
+                    refreshOverviewStatus()
+                    refreshHistoryList()
+                    Toast.makeText(this, R.string.toast_snoozed_15m, Toast.LENGTH_SHORT).show()
+                }
+            }, 220L)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         refreshPermissionStatuses()
-        loadRulesIntoForm()
+        refreshProtectionFrictionOverview()
+        refreshOverviewStatus()
+        refreshGroupsLists()
         refreshHistoryList()
-        updateMasterStateLabel()
         updateKpiStats()
         refreshActiveSessions()
-        updateSelectedCount()
         uiHandler.removeCallbacks(liveTickerRunnable)
         uiHandler.postDelayed(liveTickerRunnable, 1000L)
     }
@@ -155,6 +173,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        activeFrictionTimer?.cancel()
         previewOverlay.hide()
         uiHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
@@ -172,17 +191,29 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         bottomNav = findViewById(R.id.bottomNav)
         tabOverview = findViewById(R.id.tabOverview)
-        tabApps = findViewById(R.id.tabApps)
-        tabRules = findViewById(R.id.tabRules)
+        tabGroups = findViewById(R.id.tabGroups)
+        tabProtection = findViewById(R.id.tabProtection)
 
-        switchMasterBlock = findViewById(R.id.switchMasterBlock)
-        tvMasterState = findViewById(R.id.tvMasterState)
-        btnSnooze15m = findViewById(R.id.btnSnooze15m)
+        tvStatusBadge = findViewById(R.id.tvStatusBadge)
+        tvStatusTitle = findViewById(R.id.tvStatusTitle)
+        tvStatusSubtitle = findViewById(R.id.tvStatusSubtitle)
+        btnQuickEnableProtection = findViewById(R.id.btnQuickEnableProtection)
+        btnGoToProtectionTab = findViewById(R.id.btnGoToProtectionTab)
         tvStatTurnBacks = findViewById(R.id.tvStatTurnBacks)
         tvStatStreak = findViewById(R.id.tvStatStreak)
         tvStatMinutes = findViewById(R.id.tvStatMinutes)
-        activeSessionsCard = findViewById(R.id.cardActiveSessions)
+        cardPermissionsWarning = findViewById(R.id.cardPermissionsWarning)
+        btnFixPermissions = findViewById(R.id.btnFixPermissions)
+        cardActiveSessions = findViewById(R.id.cardActiveSessions)
         activeSessionsContainer = findViewById(R.id.activeSessionsContainer)
+        overviewGroupsContainer = findViewById(R.id.overviewGroupsContainer)
+        btnOverviewManageGroups = findViewById(R.id.btnOverviewManageGroups)
+
+        btnCreateGroup = findViewById(R.id.btnCreateGroup)
+        groupsListContainer = findViewById(R.id.groupsListContainer)
+        tvFreeAppsSummary = findViewById(R.id.tvFreeAppsSummary)
+
+        protectionGroupsFrictionContainer = findViewById(R.id.protectionGroupsFrictionContainer)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         btnGrantAccessibility = findViewById(R.id.btnGrantAccessibility)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
@@ -191,156 +222,95 @@ class MainActivity : AppCompatActivity() {
         btnGrantBattery = findViewById(R.id.btnGrantBattery)
         btnAutoLaunch = findViewById(R.id.btnAutoLaunch)
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
-
-        tvSelectedCount = findViewById(R.id.tvSelectedCount)
-        btnClearAllApps = findViewById(R.id.btnClearAllApps)
-        btnFilterAll = findViewById(R.id.btnFilterAll)
-        btnFilterBlocked = findViewById(R.id.btnFilterBlocked)
-        etSearch = findViewById(R.id.etSearchApps)
-        progressBar = findViewById(R.id.progressLoadingApps)
-        rvApps = findViewById(R.id.rvApps)
-        tvEmptyState = findViewById(R.id.tvEmptyState)
-
-        rgBlockMode = findViewById(R.id.rgBlockMode)
-        rbModeMindful = findViewById(R.id.rbModeMindful)
-        rbModeStrict = findViewById(R.id.rbModeStrict)
-        etBasePause = findViewById(R.id.etBasePause)
-        etExtraPause = findViewById(R.id.etExtraPause)
-        etMaxSessionMinutes = findViewById(R.id.etMaxSessionMinutes)
-        etMaxDailyOpens = findViewById(R.id.etMaxDailyOpens)
-        etMaxDailyMinutes = findViewById(R.id.etMaxDailyMinutes)
-        switchScheduleEnabled = findViewById(R.id.switchScheduleEnabled)
-        switchScheduleStrict = findViewById(R.id.switchScheduleStrict)
-        btnPickStartTime = findViewById(R.id.btnPickStartTime)
-        btnPickEndTime = findViewById(R.id.btnPickEndTime)
-        dayChecks = mapOf(
-            Calendar.MONDAY to findViewById(R.id.cbDayMon),
-            Calendar.TUESDAY to findViewById(R.id.cbDayTue),
-            Calendar.WEDNESDAY to findViewById(R.id.cbDayWed),
-            Calendar.THURSDAY to findViewById(R.id.cbDayThu),
-            Calendar.FRIDAY to findViewById(R.id.cbDayFri),
-            Calendar.SATURDAY to findViewById(R.id.cbDaySat),
-            Calendar.SUNDAY to findViewById(R.id.cbDaySun)
-        )
-        btnSaveRules = findViewById(R.id.btnSaveRules)
         btnResetTodayStats = findViewById(R.id.btnResetTodayStats)
         btnClearHistory = findViewById(R.id.btnClearHistory)
         historyContainer = findViewById(R.id.historyContainer)
         tvHistoryEmpty = findViewById(R.id.tvHistoryEmpty)
+        btnRequestSnooze15m = findViewById(R.id.btnRequestSnooze15m)
+        btnRequestDisableAll = findViewById(R.id.btnRequestDisableAll)
     }
 
     private fun setupBottomNavigation() {
         bottomNav.setOnItemSelectedListener { item ->
             tabOverview.visibility = if (item.itemId == R.id.nav_overview) View.VISIBLE else View.GONE
-            tabApps.visibility = if (item.itemId == R.id.nav_apps) View.VISIBLE else View.GONE
-            tabRules.visibility = if (item.itemId == R.id.nav_rules) View.VISIBLE else View.GONE
-            if (item.itemId == R.id.nav_apps) {
-                adapter.notifyDataSetChanged()
-            } else if (item.itemId == R.id.nav_rules) {
-                refreshHistoryList()
+            tabGroups.visibility = if (item.itemId == R.id.nav_groups) View.VISIBLE else View.GONE
+            tabProtection.visibility = if (item.itemId == R.id.nav_protection) View.VISIBLE else View.GONE
+            when (item.itemId) {
+                R.id.nav_overview -> {
+                    refreshOverviewStatus()
+                    refreshGroupsLists()
+                }
+                R.id.nav_groups -> refreshGroupsLists()
+                R.id.nav_protection -> {
+                    refreshProtectionFrictionOverview()
+                    refreshPermissionStatuses()
+                    refreshHistoryList()
+                }
             }
             true
         }
     }
 
-    private fun setupOverviewControls() {
-        switchMasterBlock.isChecked = prefs.isBlockingEnabled()
-        switchMasterBlock.setOnCheckedChangeListener { _, isChecked ->
-            prefs.setBlockingEnabled(isChecked)
-            updateMasterStateLabel()
+    private fun setupOverviewTab() {
+        btnQuickEnableProtection.setOnClickListener {
+            prefs.setBlockingEnabled(true)
+            prefs.resumeNow()
+            refreshOverviewStatus()
+            Toast.makeText(this, R.string.toast_resumed, Toast.LENGTH_SHORT).show()
         }
-
-        btnSnooze15m.setOnClickListener {
-            if (prefs.isPaused()) {
-                prefs.resumeNow()
-                Toast.makeText(this, R.string.toast_resumed, Toast.LENGTH_SHORT).show()
-            } else {
-                prefs.pauseForMinutes(15)
-                Toast.makeText(this, R.string.toast_snoozed_15m, Toast.LENGTH_SHORT).show()
-            }
-            updateMasterStateLabel()
+        btnGoToProtectionTab.setOnClickListener {
+            bottomNav.selectedItemId = R.id.nav_protection
         }
-
-        btnGrantAccessibility.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            })
+        btnFixPermissions.setOnClickListener {
+            bottomNav.selectedItemId = R.id.nav_protection
         }
-
-        btnGrantOverlay.setOnClickListener {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-            )
-        }
-
-        btnGrantBattery.setOnClickListener { ColorOSIntents.openBatteryOptimizationSettings(this) }
-        btnAutoLaunch.setOnClickListener { ColorOSIntents.openAutoLaunchSettings(this) }
-        btnTestOverlay.setOnClickListener {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, R.string.toast_need_overlay_first, Toast.LENGTH_SHORT).show()
-                btnGrantOverlay.performClick()
-            } else {
-                val preview = OverlayLaunchData(
-                    packageName = packageName,
-                    appLabel = getString(R.string.app_name),
-                    pauseSeconds = 0,
-                    opensToday = 1,
-                    maxDailyOpens = 5,
-                    minutesUsedToday = 5,
-                    maxDailyMinutes = 30,
-                    maxGrantableMinutes = 15,
-                    unlockAllowed = true,
-                    statusMessage = "",
-                    promptText = "",
-                    turnBacksToday = prefs.getTodayTurnBacks(),
-                    isPreviewMode = true
-                )
-                previewOverlay.show(preview)
-            }
+        btnOverviewManageGroups.setOnClickListener {
+            bottomNav.selectedItemId = R.id.nav_groups
         }
     }
 
-    private fun updateMasterStateLabel() {
+    private fun refreshOverviewStatus() {
         val enabled = prefs.isBlockingEnabled()
         val pausedUntil = prefs.getPausedUntilMs()
         val now = System.currentTimeMillis()
-        val schedule = prefs.getScheduleConfig()
+        val groups = prefs.getAppGroups()
+        val activeGroups = groups.count { it.enabled }
+        val totalApps = groups.sumOf { it.packages.size }
+        val strictNow = FrictionLogic.findActiveStrictGroup(groups)
 
         when {
             !enabled -> {
-                tvMasterState.text = getString(R.string.master_state_off)
-                tvMasterState.setTextColor(getColor(R.color.text_secondary))
-                btnSnooze15m.visibility = View.GONE
+                tvStatusBadge.text = getString(R.string.status_badge_off)
+                tvStatusBadge.setTextColor(getColor(R.color.status_missing))
+                tvStatusTitle.text = getString(R.string.master_state_off)
+                tvStatusSubtitle.text = getString(R.string.status_subtitle_off)
+                btnQuickEnableProtection.visibility = View.VISIBLE
+                btnGoToProtectionTab.visibility = View.GONE
             }
             pausedUntil > now -> {
                 val left = ScreenZenLogic.formatCountdown(pausedUntil - now)
-                tvMasterState.text = getString(R.string.master_state_snoozed, left)
-                tvMasterState.setTextColor(getColor(R.color.status_warning))
-                btnSnooze15m.visibility = View.VISIBLE
-                btnSnooze15m.text = getString(R.string.btn_resume_now)
-            }
-            schedule.enabled && !ScheduleHelper.isWithinSchedule(schedule) -> {
-                tvMasterState.text = getString(
-                    R.string.master_state_outside_schedule,
-                    ScheduleHelper.formatTime(schedule.startHour, schedule.startMinute),
-                    ScheduleHelper.formatTime(schedule.endHour, schedule.endMinute)
-                )
-                tvMasterState.setTextColor(getColor(R.color.status_warning))
-                btnSnooze15m.visibility = View.VISIBLE
-                btnSnooze15m.text = getString(R.string.btn_snooze_15m)
+                tvStatusBadge.text = getString(R.string.status_badge_snoozed)
+                tvStatusBadge.setTextColor(getColor(R.color.status_warning))
+                tvStatusTitle.text = getString(R.string.master_state_snoozed, left)
+                tvStatusSubtitle.text = getString(R.string.status_subtitle_snoozed)
+                btnQuickEnableProtection.visibility = View.VISIBLE
+                btnGoToProtectionTab.visibility = View.GONE
             }
             else -> {
-                val modeLabel = if (prefs.getScreenZenRules().mode == BlockMode.STRICT) {
-                    getString(R.string.mode_strict_short)
+                tvStatusBadge.text = if (strictNow != null) {
+                    getString(R.string.status_badge_strict)
                 } else {
-                    getString(R.string.mode_mindful_short)
+                    getString(R.string.status_badge_active)
                 }
-                tvMasterState.text = getString(R.string.master_state_on_mode, modeLabel)
-                tvMasterState.setTextColor(getColor(R.color.status_ok))
-                btnSnooze15m.visibility = View.VISIBLE
-                btnSnooze15m.text = getString(R.string.btn_snooze_15m)
+                tvStatusBadge.setTextColor(getColor(R.color.status_ok))
+                tvStatusTitle.text = getString(R.string.status_title_active, activeGroups, totalApps)
+                tvStatusSubtitle.text = if (strictNow != null) {
+                    getString(R.string.status_subtitle_strict, strictNow.name)
+                } else {
+                    getString(R.string.status_subtitle_friction_hint)
+                }
+                btnQuickEnableProtection.visibility = View.GONE
+                btnGoToProtectionTab.visibility = View.VISIBLE
             }
         }
     }
@@ -357,11 +327,11 @@ class MainActivity : AppCompatActivity() {
         activeSessionsContainer.removeAllViews()
 
         if (sessions.isEmpty()) {
-            activeSessionsCard.visibility = View.GONE
+            cardActiveSessions.visibility = View.GONE
             return
         }
 
-        activeSessionsCard.visibility = View.VISIBLE
+        cardActiveSessions.visibility = View.VISIBLE
         for (session in sessions) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -395,28 +365,765 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // --- Tab 2: Per-App Groups ---
+    private fun setupGroupsTab() {
+        btnCreateGroup.setOnClickListener {
+            val groups = prefs.getAppGroups().toMutableList()
+            val colors = listOf("coral", "violet", "amber", "blue", "teal")
+            val nextColor = colors[groups.size % colors.size]
+            val created = AppGroup(
+                id = "group_${System.currentTimeMillis()}",
+                name = "Nhóm mới ${groups.size + 1}",
+                colorKey = nextColor,
+                enabled = true,
+                packages = emptySet(),
+                rules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30),
+                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, PrefsManager.DEFAULT_ACTIVE_DAYS)
+            )
+            groups.add(created)
+            prefs.saveAppGroups(groups)
+            refreshGroupsLists()
+            openGroupEditorDialog(created.id)
+        }
+    }
+
+    private fun refreshGroupsLists() {
+        val groups = prefs.getAppGroups()
+        overviewGroupsContainer.removeAllViews()
+        groupsListContainer.removeAllViews()
+
+        val inflater = LayoutInflater.from(this)
+        val nowCal = Calendar.getInstance()
+
+        for (group in groups) {
+            val overviewCard = buildGroupCardView(inflater, group, nowCal) {
+                bottomNav.selectedItemId = R.id.nav_groups
+                openGroupEditorDialog(group.id)
+            }
+            overviewGroupsContainer.addView(overviewCard)
+
+            val fullCard = buildGroupCardView(inflater, group, nowCal) {
+                openGroupEditorDialog(group.id)
+            }
+            groupsListContainer.addView(fullCard)
+        }
+
+        val assignedCount = groups.flatMap { it.packages }.toSet().size
+        val freeCount = (allInstalledApps.size - assignedCount).coerceAtLeast(0)
+        tvFreeAppsSummary.text = if (allInstalledApps.isNotEmpty()) {
+            getString(R.string.free_apps_summary_counted, freeCount)
+        } else {
+            getString(R.string.free_apps_summary_default)
+        }
+        refreshProtectionFrictionOverview()
+    }
+
+    private fun buildGroupCardView(
+        inflater: LayoutInflater,
+        group: AppGroup,
+        nowCal: Calendar,
+        onClick: () -> Unit
+    ): View {
+        val view = inflater.inflate(R.layout.item_group, groupsListContainer, false)
+        val dot = view.findViewById<View>(R.id.viewGroupDot)
+        val tvName = view.findViewById<TextView>(R.id.tvGroupName)
+        val tvBadge = view.findViewById<TextView>(R.id.tvGroupStatusBadge)
+        val tvMeta = view.findViewById<TextView>(R.id.tvGroupMeta)
+        val tvApps = view.findViewById<TextView>(R.id.tvGroupAppsPreview)
+
+        val dotBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(resolveGroupColor(group.colorKey))
+        }
+        dot.background = dotBg
+        tvName.text = group.name
+
+        val inSchedule = ScheduleHelper.isWithinSchedule(group.schedule, nowCal)
+        val statusText = when {
+            !group.enabled -> getString(R.string.group_status_off)
+            !inSchedule -> getString(R.string.group_status_outside)
+            group.rules.mode == BlockMode.STRICT || (group.schedule.enabled && group.schedule.strictDuringSchedule) ->
+                getString(R.string.group_status_strict)
+            else -> getString(R.string.group_status_mindful)
+        }
+        tvBadge.text = statusText
+        tvBadge.setTextColor(
+            if (group.enabled && inSchedule) resolveGroupColor(group.colorKey)
+            else getColor(R.color.text_secondary)
+        )
+
+        val modeText = if (group.rules.mode == BlockMode.STRICT) {
+            "Chặn cứng"
+        } else {
+            "Chờ ${group.rules.basePauseSeconds}s · ${group.rules.maxSessionMinutes}p/phiên"
+        }
+        val schedText = if (group.schedule.enabled) {
+            "${ScheduleHelper.formatTime(group.schedule.startHour, group.schedule.startMinute)}–${ScheduleHelper.formatTime(group.schedule.endHour, group.schedule.endMinute)}"
+        } else {
+            "Cả ngày"
+        }
+        tvMeta.text = "${group.packages.size} app · $modeText · $schedText"
+
+        tvApps.text = if (group.packages.isEmpty()) {
+            getString(R.string.group_no_apps_yet)
+        } else {
+            group.packages.take(4).joinToString(", ") { pkg -> appLabelsByPackage[pkg] ?: pkg } +
+                if (group.packages.size > 4) " +${group.packages.size - 4}" else ""
+        }
+
+        view.setOnClickListener { onClick() }
+        return view
+    }
+
+    private fun resolveGroupColor(colorKey: String): Int {
+        return when (colorKey) {
+            "coral" -> getColor(R.color.group_coral)
+            "violet" -> getColor(R.color.group_violet)
+            "amber" -> getColor(R.color.group_amber)
+            "blue" -> getColor(R.color.group_blue)
+            else -> getColor(R.color.group_teal)
+        }
+    }
+
+    private fun openGroupEditorDialog(groupId: String) {
+        val currentGroups = prefs.getAppGroups().toMutableList()
+        val initialGroup = currentGroups.firstOrNull { it.id == groupId } ?: return
+
+        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_group_editor, null)
+        val etName = dialogView.findViewById<EditText>(R.id.etGroupName)
+        val rgColor = dialogView.findViewById<RadioGroup>(R.id.rgGroupColor)
+        val btnToggleEnabled = dialogView.findViewById<MaterialButton>(R.id.btnToggleGroupEnabled)
+        val rbMindful = dialogView.findViewById<RadioButton>(R.id.rbGroupMindful)
+        val rbStrict = dialogView.findViewById<RadioButton>(R.id.rbGroupStrict)
+        val etBasePause = dialogView.findViewById<EditText>(R.id.etGroupBasePause)
+        val etExtraPause = dialogView.findViewById<EditText>(R.id.etGroupExtraPause)
+        val etMaxSession = dialogView.findViewById<EditText>(R.id.etGroupMaxSession)
+        val etMaxOpens = dialogView.findViewById<EditText>(R.id.etGroupMaxOpens)
+        val etMaxMinutes = dialogView.findViewById<EditText>(R.id.etGroupMaxMinutes)
+        val swSchedule = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupScheduleEnabled)
+        val swScheduleStrict = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupScheduleStrict)
+        val btnStartTime = dialogView.findViewById<MaterialButton>(R.id.btnGroupStartTime)
+        val btnEndTime = dialogView.findViewById<MaterialButton>(R.id.btnGroupEndTime)
+        val rgGroupFriction = dialogView.findViewById<RadioGroup>(R.id.rgGroupFrictionLevel)
+        val etGroupWaitSec = dialogView.findViewById<EditText>(R.id.etGroupFrictionWaitSec)
+        val cbGroupMath = dialogView.findViewById<CheckBox>(R.id.cbGroupRequireMath)
+        val cbGroupPhrase = dialogView.findViewById<CheckBox>(R.id.cbGroupRequirePhrase)
+        val swGroupReason = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupRequireReason)
+        val etGroupMinReason = dialogView.findViewById<EditText>(R.id.etGroupMinReasonLen)
+        val swGroupConfirm = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupRequireConfirm)
+        val etGroupConfirmWait = dialogView.findViewById<EditText>(R.id.etGroupConfirmWaitSec)
+        val swGroupLockStrict = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupLockStrict)
+        val etSearchApps = dialogView.findViewById<EditText>(R.id.etGroupSearchApps)
+        val rvGroupApps = dialogView.findViewById<RecyclerView>(R.id.rvGroupApps)
+        val btnDeleteGroup = dialogView.findViewById<MaterialButton>(R.id.btnDeleteGroup)
+
+        val dayChecks = mapOf(
+            Calendar.MONDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupMon),
+            Calendar.TUESDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupTue),
+            Calendar.WEDNESDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupWed),
+            Calendar.THURSDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupThu),
+            Calendar.FRIDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupFri),
+            Calendar.SATURDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupSat),
+            Calendar.SUNDAY to dialogView.findViewById<CheckBox>(R.id.cbGroupSun)
+        )
+
+        var editEnabled = initialGroup.enabled
+        var editPackages = initialGroup.packages.toMutableSet()
+        var editStartH = initialGroup.schedule.startHour
+        var editStartM = initialGroup.schedule.startMinute
+        var editEndH = initialGroup.schedule.endHour
+        var editEndM = initialGroup.schedule.endMinute
+        val initialFric = initialGroup.friction
+
+        etName.setText(initialGroup.name)
+        when (initialGroup.colorKey) {
+            "coral" -> rgColor.check(R.id.rbColorCoral)
+            "violet" -> rgColor.check(R.id.rbColorViolet)
+            "amber" -> rgColor.check(R.id.rbColorAmber)
+            "blue" -> rgColor.check(R.id.rbColorBlue)
+            else -> rgColor.check(R.id.rbColorTeal)
+        }
+
+        // Gắn preset & chi tiết ma sát riêng của nhóm này
+        when (initialFric.level) {
+            FrictionLevel.GENTLE -> rgGroupFriction.check(R.id.rbGroupFricGentle)
+            FrictionLevel.HARD -> rgGroupFriction.check(R.id.rbGroupFricHard)
+            FrictionLevel.EXTREME -> rgGroupFriction.check(R.id.rbGroupFricExtreme)
+            else -> rgGroupFriction.check(R.id.rbGroupFricMedium)
+        }
+        etGroupWaitSec.setText(initialFric.waitSeconds.toString())
+        cbGroupMath.isChecked = initialFric.requireMath
+        cbGroupPhrase.isChecked = initialFric.requirePhrase
+        swGroupReason.isChecked = initialFric.requireReason
+        etGroupMinReason.setText(initialFric.minReasonLength.toString())
+        swGroupConfirm.isChecked = initialFric.requireFinalConfirm
+        etGroupConfirmWait.setText(initialFric.finalConfirmWaitSeconds.toString())
+        swGroupLockStrict.isChecked = initialFric.lockDuringStrictSchedule
+
+        rgGroupFriction.setOnCheckedChangeListener { _, checkedId ->
+            val preset = when (checkedId) {
+                R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
+                R.id.rbGroupFricHard -> FrictionLevel.HARD
+                R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
+                else -> FrictionLevel.MEDIUM
+            }
+            etGroupWaitSec.setText(preset.waitSeconds.toString())
+            cbGroupMath.isChecked = preset.requireMath
+            cbGroupPhrase.isChecked = preset.requirePhrase
+            etGroupMinReason.setText(preset.minReasonLength.toString())
+            etGroupConfirmWait.setText(preset.finalConfirmWaitSeconds.toString())
+        }
+
+        fun updateToggleButton() {
+            btnToggleEnabled.text = getString(
+                if (editEnabled) R.string.btn_disable_group_friction else R.string.btn_enable_group_now
+            )
+            btnToggleEnabled.backgroundTintList = ColorStateList.valueOf(
+                getColor(if (editEnabled) R.color.surface_bg else R.color.accent_primary)
+            )
+            btnToggleEnabled.setTextColor(
+                getColor(if (editEnabled) R.color.status_warning else R.color.card_bg)
+            )
+        }
+        updateToggleButton()
+
+        btnToggleEnabled.setOnClickListener {
+            if (!editEnabled) {
+                editEnabled = true
+                updateToggleButton()
+            } else {
+                requestSensitiveAction(
+                    title = getString(R.string.friction_title_disable_group, initialGroup.name),
+                    subtitle = getString(R.string.friction_subtitle_disable_group),
+                    frictionConfig = initialFric
+                ) { reason ->
+                    editEnabled = false
+                    updateToggleButton()
+                    prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${initialGroup.name}", 0, reason = reason)
+                    refreshHistoryList()
+                    Toast.makeText(this, R.string.toast_group_disabled, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        if (initialGroup.rules.mode == BlockMode.STRICT) rbStrict.isChecked = true else rbMindful.isChecked = true
+        etBasePause.setText(initialGroup.rules.basePauseSeconds.toString())
+        etExtraPause.setText(initialGroup.rules.extraPausePerOpenSeconds.toString())
+        etMaxSession.setText(initialGroup.rules.maxSessionMinutes.toString())
+        etMaxOpens.setText(initialGroup.rules.maxDailyOpensPerApp.toString())
+        etMaxMinutes.setText(initialGroup.rules.maxDailyMinutesPerApp.toString())
+
+        swSchedule.isChecked = initialGroup.schedule.enabled
+        swScheduleStrict.isChecked = initialGroup.schedule.strictDuringSchedule
+        btnStartTime.text = ScheduleHelper.formatTime(editStartH, editStartM)
+        btnEndTime.text = ScheduleHelper.formatTime(editEndH, editEndM)
+        for ((day, cb) in dayChecks) cb.isChecked = initialGroup.schedule.activeDays.contains(day)
+
+        btnStartTime.setOnClickListener {
+            TimePickerDialog(this, { _, h, m ->
+                editStartH = h
+                editStartM = m
+                btnStartTime.text = ScheduleHelper.formatTime(h, m)
+            }, editStartH, editStartM, true).show()
+        }
+        btnEndTime.setOnClickListener {
+            TimePickerDialog(this, { _, h, m ->
+                editEndH = h
+                editEndM = m
+                btnEndTime.text = ScheduleHelper.formatTime(h, m)
+            }, editEndH, editEndM, true).show()
+        }
+
+        val otherGroups = currentGroups.filter { it.id != groupId }
+        val pickerAdapter = AppListAdapter(
+            isBlockedProvider = { pkg -> editPackages.contains(pkg) },
+            usageMetaProvider = { pkg ->
+                val opens = prefs.getDailyOpens(pkg)
+                val mins = prefs.getDailyMinutesUsed(pkg)
+                "Hôm nay: $opens lần · ${mins}p"
+            },
+            groupBadgeProvider = { pkg ->
+                when {
+                    editPackages.contains(pkg) -> "Trong nhóm này"
+                    else -> otherGroups.firstOrNull { it.packages.contains(pkg) }?.let { "Chuyển từ: ${it.name}" }
+                        ?: "Tự do"
+                }
+            },
+            onToggleBlocked = { pkg, shouldInclude ->
+                if (shouldInclude) editPackages.add(pkg) else editPackages.remove(pkg)
+            }
+        )
+        rvGroupApps.layoutManager = LinearLayoutManager(this)
+        rvGroupApps.adapter = pickerAdapter
+
+        fun filterPicker(query: String) {
+            val q = query.trim()
+            val sorted = allInstalledApps
+                .filter { q.isEmpty() || it.label.contains(q, true) || it.packageName.contains(q, true) }
+                .sortedWith(
+                    compareByDescending<AppEntry> { editPackages.contains(it.packageName) }
+                        .thenBy { it.label.lowercase() }
+                )
+            pickerAdapter.submitList(sorted)
+        }
+        filterPicker("")
+        etSearchApps.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                filterPicker(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_group_editor_title)
+            .setView(dialogView)
+            .setNegativeButton(R.string.btn_cancel, null)
+            .setPositiveButton(R.string.btn_save_group) { _, _ ->
+                val selectedColor = when (rgColor.checkedRadioButtonId) {
+                    R.id.rbColorCoral -> "coral"
+                    R.id.rbColorViolet -> "violet"
+                    R.id.rbColorAmber -> "amber"
+                    R.id.rbColorBlue -> "blue"
+                    else -> "teal"
+                }
+                val selectedFricLevel = when (rgGroupFriction.checkedRadioButtonId) {
+                    R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
+                    R.id.rbGroupFricHard -> FrictionLevel.HARD
+                    R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
+                    else -> FrictionLevel.MEDIUM
+                }
+                val selectedDays = dayChecks.filterValues { it.isChecked }.keys.toSet()
+                    .ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
+                val updatedFriction = GroupFrictionConfig(
+                    level = selectedFricLevel,
+                    waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
+                    requireMath = cbGroupMath.isChecked,
+                    requirePhrase = cbGroupPhrase.isChecked,
+                    requireReason = swGroupReason.isChecked,
+                    minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
+                    requireFinalConfirm = swGroupConfirm.isChecked,
+                    finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
+                    lockDuringStrictSchedule = swGroupLockStrict.isChecked
+                )
+
+                val performSave = {
+                    val updatedGroup = AppGroup(
+                        id = groupId,
+                        name = etName.text.toString().trim().ifEmpty { initialGroup.name },
+                        colorKey = selectedColor,
+                        enabled = editEnabled,
+                        packages = editPackages.toSet(),
+                        rules = ScreenZenRules(
+                            mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
+                            basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
+                            extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
+                            maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
+                            maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
+                            maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480)
+                        ),
+                        schedule = ScheduleConfig(
+                            enabled = swSchedule.isChecked,
+                            strictDuringSchedule = swScheduleStrict.isChecked,
+                            startHour = editStartH,
+                            startMinute = editStartM,
+                            endHour = editEndH,
+                            endMinute = editEndM,
+                            activeDays = selectedDays
+                        ),
+                        friction = updatedFriction
+                    )
+                    val nextGroups = prefs.getAppGroups().map { g ->
+                        if (g.id == groupId) updatedGroup
+                        else g.copy(packages = g.packages - updatedGroup.packages)
+                    }
+                    prefs.saveAppGroups(nextGroups)
+                    refreshGroupsLists()
+                    refreshOverviewStatus()
+                    Toast.makeText(this, R.string.toast_group_saved, Toast.LENGTH_SHORT).show()
+                }
+
+                // Nếu người dùng hạ thấp mức ma sát của nhóm => bắt buộc qua thử thách cũ!
+                val isLoweringFriction = FrictionLogic.computeScore(updatedFriction) < FrictionLogic.computeScore(initialFric)
+                if (initialGroup.enabled && isLoweringFriction) {
+                    requestSensitiveAction(
+                        title = getString(R.string.friction_title_lower_level),
+                        subtitle = getString(R.string.friction_subtitle_lower_level),
+                        frictionConfig = initialFric
+                    ) { reason ->
+                        performSave()
+                        prefs.recordLogEvent("FRICTION", groupId, "Hạ ma sát ${initialGroup.name}", 0, reason = reason)
+                        refreshHistoryList()
+                    }
+                } else {
+                    performSave()
+                }
+            }
+            .create()
+
+        btnDeleteGroup.visibility = if (currentGroups.size > 1) View.VISIBLE else View.GONE
+        btnDeleteGroup.setOnClickListener {
+            val doDelete = {
+                prefs.saveAppGroups(prefs.getAppGroups().filterNot { it.id == groupId })
+                dialog.dismiss()
+                refreshGroupsLists()
+                refreshOverviewStatus()
+                Toast.makeText(this, R.string.toast_group_deleted, Toast.LENGTH_SHORT).show()
+            }
+            if (initialGroup.enabled && initialGroup.packages.isNotEmpty()) {
+                requestSensitiveAction(
+                    title = getString(R.string.friction_title_delete_group, initialGroup.name),
+                    subtitle = getString(R.string.friction_subtitle_delete_group),
+                    frictionConfig = initialFric
+                ) { reason ->
+                    prefs.recordLogEvent("FRICTION", groupId, "Xóa nhóm ${initialGroup.name}", 0, reason = reason)
+                    doDelete()
+                    refreshHistoryList()
+                }
+            } else {
+                doDelete()
+            }
+        }
+
+        dialog.show()
+    }
+
+    // --- Tab 3: Protection Overview, ColorOS Setup & Danger Zone ---
+    private fun setupProtectionTab() {
+        refreshProtectionFrictionOverview()
+
+        btnGrantAccessibility.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            })
+        }
+        btnGrantOverlay.setOnClickListener {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            )
+        }
+        btnGrantBattery.setOnClickListener { ColorOSIntents.openBatteryOptimizationSettings(this) }
+        btnAutoLaunch.setOnClickListener { ColorOSIntents.openAutoLaunchSettings(this) }
+        btnTestOverlay.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, R.string.toast_need_overlay_first, Toast.LENGTH_SHORT).show()
+                btnGrantOverlay.performClick()
+            } else {
+                previewOverlay.show(
+                    OverlayLaunchData(
+                        packageName = packageName,
+                        appLabel = getString(R.string.app_name),
+                        pauseSeconds = 0,
+                        opensToday = 1,
+                        maxDailyOpens = 5,
+                        minutesUsedToday = 5,
+                        maxDailyMinutes = 30,
+                        maxGrantableMinutes = 15,
+                        unlockAllowed = true,
+                        statusMessage = "",
+                        promptText = "",
+                        turnBacksToday = prefs.getTodayTurnBacks(),
+                        isPreviewMode = true,
+                        groupName = "Xem thử"
+                    )
+                )
+            }
+        }
+
+        btnResetTodayStats.setOnClickListener {
+            prefs.resetTodayStats()
+            updateKpiStats()
+            Toast.makeText(this, R.string.toast_stats_reset, Toast.LENGTH_SHORT).show()
+        }
+        btnClearHistory.setOnClickListener {
+            prefs.clearBlockHistory()
+            refreshHistoryList()
+            Toast.makeText(this, R.string.toast_history_cleared, Toast.LENGTH_SHORT).show()
+        }
+
+        btnRequestSnooze15m.setOnClickListener {
+            val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
+            val sourceHint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
+            requestSensitiveAction(
+                title = getString(R.string.friction_title_snooze),
+                subtitle = getString(R.string.friction_subtitle_snooze) + sourceHint,
+                frictionConfig = strictestCfg
+            ) { reason ->
+                prefs.pauseForMinutes(15)
+                prefs.recordLogEvent("FRICTION", packageName, "Tạm nghỉ 15 phút", 15, reason = reason)
+                refreshOverviewStatus()
+                refreshHistoryList()
+                Toast.makeText(this, R.string.toast_snoozed_15m, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnRequestDisableAll.setOnClickListener {
+            val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
+            val sourceHint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
+            requestSensitiveAction(
+                title = getString(R.string.friction_title_disable_all),
+                subtitle = getString(R.string.friction_subtitle_disable_all) + sourceHint,
+                frictionConfig = strictestCfg
+            ) { reason ->
+                prefs.setBlockingEnabled(false)
+                prefs.recordLogEvent("FRICTION", packageName, "Tắt bảo vệ toàn bộ", 0, reason = reason)
+                refreshOverviewStatus()
+                refreshHistoryList()
+                Toast.makeText(this, R.string.toast_protection_disabled, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun refreshProtectionFrictionOverview() {
+        val groups = prefs.getAppGroups()
+        protectionGroupsFrictionContainer.removeAllViews()
+        for (group in groups) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 12, 0, 12)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    bottomNav.selectedItemId = R.id.nav_groups
+                    openGroupEditorDialog(group.id)
+                }
+            }
+            val titleTv = TextView(this).apply {
+                text = "${group.name} · ${group.friction.level.label.substringBefore(' ')}"
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(resolveGroupColor(group.colorKey))
+            }
+            val detailTv = TextView(this).apply {
+                text = FrictionLogic.summarizeFriction(group.friction)
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+            }
+            row.addView(titleTv)
+            row.addView(detailTv)
+            protectionGroupsFrictionContainer.addView(row)
+            protectionGroupsFrictionContainer.addView(
+                View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+                    setBackgroundColor(getColor(R.color.divider_color))
+                }
+            )
+        }
+    }
+
+    /**
+     * Cổng Khóa ma sát 3 bước (riêng theo từng nhóm):
+     * Bước 1: Đợi đếm ngược (+ toán / cam kết nếu nhóm có bật)
+     * Bước 2: Nhập lý do thật rõ ràng (chống bấm theo thói quen & chống gõ lặp)
+     * Bước 3: Hỏi lại "Bạn có chắc chắn không?" + trích lại lý do + chờ ngắn
+     */
+    private fun requestSensitiveAction(
+        title: String,
+        subtitle: String,
+        frictionConfig: GroupFrictionConfig,
+        onApproved: (reason: String) -> Unit
+    ) {
+        val strictGroup = FrictionLogic.findActiveStrictGroup(prefs.getAppGroups())
+        if (strictGroup != null) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.strict_lock_refused_title)
+                .setMessage(getString(R.string.strict_lock_refused_message, strictGroup.name))
+                .setPositiveButton(R.string.btn_understand, null)
+                .show()
+            return
+        }
+
+        val challenge = FrictionLogic.createChallenge(frictionConfig)
+        val steps = buildList {
+            add("wait")
+            if (challenge.requireReason) add("reason")
+            if (challenge.requireFinalConfirm) add("confirm")
+        }
+        var currentStepIndex = 0
+        var waitRemaining = challenge.waitSeconds
+        var confirmRemaining = challenge.finalConfirmWaitSeconds
+        var capturedReason = ""
+
+        val view = LayoutInflater.from(this).inflate(R.layout.dialog_friction_gate, null)
+        val tvStepBadge = view.findViewById<TextView>(R.id.tvFrictionStepBadge)
+        val tvTitle = view.findViewById<TextView>(R.id.tvFrictionTitle)
+        val tvSubtitle = view.findViewById<TextView>(R.id.tvFrictionSubtitle)
+
+        val layoutWait = view.findViewById<View>(R.id.layoutFrictionStepWait)
+        val tvCountdown = view.findViewById<TextView>(R.id.tvFrictionCountdown)
+        val pbCountdown = view.findViewById<ProgressBar>(R.id.pbFrictionCountdown)
+        val layoutMath = view.findViewById<View>(R.id.layoutFrictionMath)
+        val tvMathPrompt = view.findViewById<TextView>(R.id.tvFrictionMathPrompt)
+        val etMath = view.findViewById<EditText>(R.id.etFrictionMathInput)
+        val layoutPhrase = view.findViewById<View>(R.id.layoutFrictionPhrase)
+        val tvPhrasePrompt = view.findViewById<TextView>(R.id.tvFrictionPhrasePrompt)
+        val etPhrase = view.findViewById<EditText>(R.id.etFrictionPhraseInput)
+
+        val layoutReason = view.findViewById<View>(R.id.layoutFrictionStepReason)
+        val tvReasonHint = view.findViewById<TextView>(R.id.tvFrictionReasonHint)
+        val etReason = view.findViewById<EditText>(R.id.etFrictionReasonInput)
+
+        val layoutConfirm = view.findViewById<View>(R.id.layoutFrictionStepConfirm)
+        val tvConfirmReasonQuote = view.findViewById<TextView>(R.id.tvFrictionConfirmReasonQuote)
+        val tvConfirmCountdown = view.findViewById<TextView>(R.id.tvFrictionConfirmCountdown)
+
+        val tvError = view.findViewById<TextView>(R.id.tvFrictionError)
+
+        tvTitle.text = title
+        tvSubtitle.text = subtitle
+        pbCountdown.max = challenge.waitSeconds.coerceAtLeast(1)
+        pbCountdown.progress = challenge.waitSeconds
+        tvReasonHint.text = getString(R.string.friction_reason_min_hint, challenge.minReasonLength)
+
+        if (challenge.mathPrompt != null) {
+            layoutMath.visibility = View.VISIBLE
+            tvMathPrompt.text = challenge.mathPrompt
+        } else {
+            layoutMath.visibility = View.GONE
+        }
+        if (challenge.phrasePrompt != null) {
+            layoutPhrase.visibility = View.VISIBLE
+            tvPhrasePrompt.text = challenge.phrasePrompt
+        } else {
+            layoutPhrase.visibility = View.GONE
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(view)
+            .setNegativeButton(R.string.btn_stay_protected, null)
+            .setPositiveButton(R.string.btn_friction_next, null)
+            .create()
+
+        dialog.setOnShowListener {
+            val positiveBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+
+            fun renderStep() {
+                activeFrictionTimer?.cancel()
+                tvError.visibility = View.GONE
+                val step = steps[currentStepIndex]
+                tvStepBadge.text = getString(R.string.friction_step_badge, currentStepIndex + 1, steps.size)
+                layoutWait.visibility = if (step == "wait") View.VISIBLE else View.GONE
+                layoutReason.visibility = if (step == "reason") View.VISIBLE else View.GONE
+                layoutConfirm.visibility = if (step == "confirm") View.VISIBLE else View.GONE
+
+                when (step) {
+                    "wait" -> {
+                        positiveBtn.text = getString(
+                            if (currentStepIndex < steps.lastIndex) R.string.btn_friction_next
+                            else R.string.btn_confirm_unlock
+                        )
+                        if (waitRemaining > 0) {
+                            positiveBtn.isEnabled = false
+                            tvCountdown.text = getString(R.string.friction_wait_seconds, waitRemaining)
+                            activeFrictionTimer = object : CountDownTimer(waitRemaining * 1000L, 1000L) {
+                                override fun onTick(millisUntilFinished: Long) {
+                                    waitRemaining = ((millisUntilFinished + 999L) / 1000L).toInt()
+                                    tvCountdown.text = getString(R.string.friction_wait_seconds, waitRemaining)
+                                    pbCountdown.progress = waitRemaining
+                                }
+                                override fun onFinish() {
+                                    waitRemaining = 0
+                                    tvCountdown.text = getString(R.string.friction_wait_done)
+                                    pbCountdown.progress = 0
+                                    positiveBtn.isEnabled = true
+                                }
+                            }.start()
+                        } else {
+                            tvCountdown.text = getString(R.string.friction_wait_done)
+                            pbCountdown.progress = 0
+                            positiveBtn.isEnabled = true
+                        }
+                    }
+                    "reason" -> {
+                        positiveBtn.text = getString(
+                            if (currentStepIndex < steps.lastIndex) R.string.btn_friction_next
+                            else R.string.btn_confirm_unlock
+                        )
+                        positiveBtn.isEnabled = true
+                    }
+                    "confirm" -> {
+                        positiveBtn.text = getString(R.string.btn_friction_confirm_final)
+                        tvConfirmReasonQuote.text = "“$capturedReason”"
+                        if (confirmRemaining > 0) {
+                            positiveBtn.isEnabled = false
+                            tvConfirmCountdown.text = getString(R.string.friction_confirm_wait_seconds, confirmRemaining)
+                            activeFrictionTimer = object : CountDownTimer(confirmRemaining * 1000L, 1000L) {
+                                override fun onTick(millisUntilFinished: Long) {
+                                    confirmRemaining = ((millisUntilFinished + 999L) / 1000L).toInt()
+                                    tvConfirmCountdown.text = getString(R.string.friction_confirm_wait_seconds, confirmRemaining)
+                                }
+                                override fun onFinish() {
+                                    confirmRemaining = 0
+                                    tvConfirmCountdown.text = getString(R.string.friction_confirm_ready)
+                                    positiveBtn.isEnabled = true
+                                }
+                            }.start()
+                        } else {
+                            tvConfirmCountdown.text = getString(R.string.friction_confirm_ready)
+                            positiveBtn.isEnabled = true
+                        }
+                    }
+                }
+            }
+
+            renderStep()
+
+            positiveBtn.setOnClickListener {
+                when (steps[currentStepIndex]) {
+                    "wait" -> {
+                        val err = FrictionLogic.validateWaitAndChallenge(
+                            challenge = challenge,
+                            waitRemainingSeconds = waitRemaining,
+                            mathInput = etMath.text.toString(),
+                            phraseInput = etPhrase.text.toString()
+                        )
+                        if (err != null) {
+                            tvError.visibility = View.VISIBLE
+                            tvError.text = err
+                            return@setOnClickListener
+                        }
+                    }
+                    "reason" -> {
+                        val err = FrictionLogic.validateReason(etReason.text.toString(), challenge.minReasonLength)
+                        if (err != null) {
+                            tvError.visibility = View.VISIBLE
+                            tvError.text = err
+                            return@setOnClickListener
+                        }
+                        capturedReason = etReason.text.toString().trim().replace(Regex("\\s+"), " ")
+                    }
+                    "confirm" -> {
+                        if (confirmRemaining > 0) return@setOnClickListener
+                    }
+                }
+
+                if (currentStepIndex < steps.lastIndex) {
+                    currentStepIndex++
+                    renderStep()
+                } else {
+                    activeFrictionTimer?.cancel()
+                    dialog.dismiss()
+                    onApproved(capturedReason)
+                }
+            }
+        }
+
+        dialog.setOnDismissListener { activeFrictionTimer?.cancel() }
+        dialog.show()
+    }
+
     private fun refreshPermissionStatuses() {
-        applyPermissionRow(
-            isAccessibilityServiceEnabled(),
-            tvAccessibilityStatus,
-            btnGrantAccessibility,
-            R.string.status_granted,
-            R.string.status_missing
-        )
-        applyPermissionRow(
-            Settings.canDrawOverlays(this),
-            tvOverlayStatus,
-            btnGrantOverlay,
-            R.string.status_granted,
-            R.string.status_missing
-        )
-        applyPermissionRow(
-            ColorOSIntents.isIgnoringBatteryOptimizations(this),
-            tvBatteryStatus,
-            btnGrantBattery,
-            R.string.status_battery_ok,
-            R.string.status_battery_restricted
-        )
+        val accOk = isAccessibilityServiceEnabled()
+        val overlayOk = Settings.canDrawOverlays(this)
+        val batteryOk = ColorOSIntents.isIgnoringBatteryOptimizations(this)
+
+        cardPermissionsWarning.visibility = if (accOk && overlayOk) View.GONE else View.VISIBLE
+
+        applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
+        applyPermissionRow(overlayOk, tvOverlayStatus, btnGrantOverlay, R.string.status_granted, R.string.status_missing)
+        applyPermissionRow(batteryOk, tvBatteryStatus, btnGrantBattery, R.string.status_battery_ok, R.string.status_battery_restricted)
     }
 
     private fun applyPermissionRow(
@@ -442,74 +1149,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // --- Apps Tab ---
-    private fun setupAppsTab() {
-        adapter = AppListAdapter(
-            isBlockedProvider = { pkg -> prefs.isPackageBlocked(pkg) },
-            usageMetaProvider = { pkg ->
-                val rules = prefs.getScreenZenRules()
-                val opens = prefs.getDailyOpens(pkg)
-                val mins = prefs.getDailyMinutesUsed(pkg)
-                val openPart = if (rules.maxDailyOpensPerApp > 0) "$opens/${rules.maxDailyOpensPerApp} lần" else "$opens lần"
-                val minPart = if (rules.maxDailyMinutesPerApp > 0) "$mins/${rules.maxDailyMinutesPerApp}p" else "${mins}p"
-                "Hôm nay: $openPart · $minPart"
-            },
-            onToggleBlocked = { pkg, shouldBlock ->
-                prefs.setPackageBlocked(pkg, shouldBlock)
-                updateSelectedCount()
-                if (showBlockedOnly && !shouldBlock) filterApps()
-            }
-        )
-        rvApps.layoutManager = LinearLayoutManager(this)
-        rvApps.adapter = adapter
-
-        updateFilterButtons()
-        btnFilterAll.setOnClickListener {
-            showBlockedOnly = false
-            updateFilterButtons()
-            filterApps()
-        }
-        btnFilterBlocked.setOnClickListener {
-            showBlockedOnly = true
-            updateFilterButtons()
-            filterApps()
-        }
-        btnClearAllApps.setOnClickListener {
-            if (prefs.getBlockedPackages().isEmpty()) return@setOnClickListener
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.dialog_clear_all_title)
-                .setMessage(R.string.dialog_clear_all_message)
-                .setNegativeButton(R.string.btn_cancel, null)
-                .setPositiveButton(R.string.btn_clear_all) { _, _ ->
-                    prefs.clearAllBlockedPackages()
-                    updateSelectedCount()
-                    filterApps()
-                    adapter.notifyDataSetChanged()
-                }
-                .show()
-        }
-        etSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                currentQuery = s?.toString()?.trim().orEmpty()
-                filterApps()
-            }
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
-    }
-
-    private fun updateFilterButtons() {
-        btnFilterAll.isEnabled = showBlockedOnly
-        btnFilterBlocked.isEnabled = !showBlockedOnly
-        btnFilterAll.alpha = if (!showBlockedOnly) 1f else 0.65f
-        btnFilterBlocked.alpha = if (showBlockedOnly) 1f else 0.65f
-    }
-
     private fun loadInstalledApps() {
-        progressBar.visibility = View.VISIBLE
-        rvApps.visibility = View.GONE
-        tvEmptyState.visibility = View.GONE
-
         executor.execute {
             val pm = packageManager
             val launchIntent = Intent(Intent.ACTION_MAIN, null).apply {
@@ -532,122 +1172,14 @@ class MainActivity : AppCompatActivity() {
                 val icon = try { info.loadIcon(pm) } catch (_: Exception) { null }
                 unique[pkg] = AppEntry(pkg, label, icon)
             }
-            val blocked = prefs.getBlockedPackages()
-            val sorted = unique.values.sortedWith(
-                compareByDescending<AppEntry> { blocked.contains(it.packageName) }
-                    .thenBy { it.label.lowercase() }
-            )
+            val sorted = unique.values.sortedBy { it.label.lowercase() }
+            val labels = sorted.associate { it.packageName to it.label }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 allInstalledApps = sorted
-                progressBar.visibility = View.GONE
-                filterApps()
-                updateSelectedCount()
+                appLabelsByPackage = labels
+                refreshGroupsLists()
             }
-        }
-    }
-
-    private fun filterApps() {
-        val blocked = prefs.getBlockedPackages()
-        val filtered = allInstalledApps.filter { app ->
-            val matchBlock = !showBlockedOnly || blocked.contains(app.packageName)
-            val matchQuery = currentQuery.isEmpty() ||
-                app.label.contains(currentQuery, true) ||
-                app.packageName.contains(currentQuery, true)
-            matchBlock && matchQuery
-        }
-        adapter.submitList(filtered)
-        val has = filtered.isNotEmpty()
-        rvApps.visibility = if (has) View.VISIBLE else View.GONE
-        tvEmptyState.visibility = if (has) View.GONE else View.VISIBLE
-        tvEmptyState.text = getString(
-            if (showBlockedOnly && currentQuery.isEmpty()) R.string.empty_blocked_filter else R.string.empty_search_result
-        )
-    }
-
-    private fun updateSelectedCount() {
-        val count = prefs.getBlockedPackages().size
-        tvSelectedCount.text = getString(R.string.selected_apps_count, count)
-        btnClearAllApps.visibility = if (count > 0) View.VISIBLE else View.GONE
-    }
-
-    // --- Rules Tab ---
-    private fun setupRulesTab() {
-        loadRulesIntoForm()
-        btnPickStartTime.setOnClickListener {
-            TimePickerDialog(this, { _, h, m ->
-                editStartHour = h
-                editStartMinute = m
-                btnPickStartTime.text = ScheduleHelper.formatTime(h, m)
-            }, editStartHour, editStartMinute, true).show()
-        }
-        btnPickEndTime.setOnClickListener {
-            TimePickerDialog(this, { _, h, m ->
-                editEndHour = h
-                editEndMinute = m
-                btnPickEndTime.text = ScheduleHelper.formatTime(h, m)
-            }, editEndHour, editEndMinute, true).show()
-        }
-        btnSaveRules.setOnClickListener {
-            val mode = if (rbModeStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL
-            val rules = ScreenZenRules(
-                mode = mode,
-                basePauseSeconds = etBasePause.text.toString().toIntOrNull() ?: 5,
-                extraPausePerOpenSeconds = etExtraPause.text.toString().toIntOrNull() ?: 3,
-                maxSessionMinutes = etMaxSessionMinutes.text.toString().toIntOrNull() ?: 30,
-                maxDailyOpensPerApp = etMaxDailyOpens.text.toString().toIntOrNull() ?: 5,
-                maxDailyMinutesPerApp = etMaxDailyMinutes.text.toString().toIntOrNull() ?: 30
-            )
-            prefs.saveScreenZenRules(rules)
-
-            val selectedDays = dayChecks.filterValues { it.isChecked }.keys.toSet()
-            prefs.saveScheduleConfig(
-                ScheduleConfig(
-                    enabled = switchScheduleEnabled.isChecked,
-                    strictDuringSchedule = switchScheduleStrict.isChecked,
-                    startHour = editStartHour,
-                    startMinute = editStartMinute,
-                    endHour = editEndHour,
-                    endMinute = editEndMinute,
-                    activeDays = selectedDays.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
-                )
-            )
-            updateMasterStateLabel()
-            Toast.makeText(this, R.string.toast_rules_saved, Toast.LENGTH_SHORT).show()
-        }
-        btnResetTodayStats.setOnClickListener {
-            prefs.resetTodayStats()
-            updateKpiStats()
-            adapter.notifyDataSetChanged()
-            Toast.makeText(this, R.string.toast_stats_reset, Toast.LENGTH_SHORT).show()
-        }
-        btnClearHistory.setOnClickListener {
-            prefs.clearBlockHistory()
-            refreshHistoryList()
-            Toast.makeText(this, R.string.toast_history_cleared, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun loadRulesIntoForm() {
-        val rules = prefs.getScreenZenRules()
-        if (rules.mode == BlockMode.STRICT) rbModeStrict.isChecked = true else rbModeMindful.isChecked = true
-        etBasePause.setText(rules.basePauseSeconds.toString())
-        etExtraPause.setText(rules.extraPausePerOpenSeconds.toString())
-        etMaxSessionMinutes.setText(rules.maxSessionMinutes.toString())
-        etMaxDailyOpens.setText(rules.maxDailyOpensPerApp.toString())
-        etMaxDailyMinutes.setText(rules.maxDailyMinutesPerApp.toString())
-
-        val schedule = prefs.getScheduleConfig()
-        switchScheduleEnabled.isChecked = schedule.enabled
-        switchScheduleStrict.isChecked = schedule.strictDuringSchedule
-        editStartHour = schedule.startHour
-        editStartMinute = schedule.startMinute
-        editEndHour = schedule.endHour
-        editEndMinute = schedule.endMinute
-        btnPickStartTime.text = ScheduleHelper.formatTime(editStartHour, editStartMinute)
-        btnPickEndTime.text = ScheduleHelper.formatTime(editEndHour, editEndMinute)
-        for ((day, cb) in dayChecks) {
-            cb.isChecked = schedule.activeDays.contains(day)
         }
     }
 
@@ -660,17 +1192,18 @@ class MainActivity : AppCompatActivity() {
         }
         tvHistoryEmpty.visibility = View.GONE
         val fmt = SimpleDateFormat("HH:mm · dd/MM", Locale.getDefault())
-        for (item in entries.take(25)) {
+        for (item in entries.take(20)) {
             val actionText = when (item.type) {
                 "UNLOCK" -> "Mở tạm ${item.minutes}p"
                 "TURN_BACK" -> "Tự chủ quay lại"
+                "FRICTION" -> if (item.reason.isNotBlank()) "Qua 3 bước · Lý do: ${item.reason}" else "Qua Khóa ma sát"
                 else -> "Đã chặn"
             }
             val row = TextView(this).apply {
                 text = "${item.label} — $actionText\n${item.packageName} · ${fmt.format(Date(item.timestampMs))}"
                 textSize = 12f
                 setTextColor(getColor(R.color.text_primary))
-                setPadding(0, 12, 0, 12)
+                setPadding(0, 10, 0, 10)
             }
             historyContainer.addView(row)
             historyContainer.addView(
@@ -680,5 +1213,9 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_FRICTION_PAUSE = "extra_open_friction_pause"
     }
 }

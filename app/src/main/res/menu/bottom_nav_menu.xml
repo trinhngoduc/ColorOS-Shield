@@ -5,11 +5,11 @@
         android:icon="@drawable/ic_nav_overview"
         android:title="@string/nav_overview_title" />
     <item
-        android:id="@+id/nav_apps"
+        android:id="@+id/nav_groups"
         android:icon="@drawable/ic_nav_apps"
-        android:title="@string/nav_apps_title" />
+        android:title="@string/nav_groups_title" />
     <item
-        android:id="@+id/nav_rules"
+        android:id="@+id/nav_protection"
         android:icon="@drawable/ic_nav_rules"
-        android:title="@string/nav_rules_title" />
+        android:title="@string/nav_protection_title" />
 </menu>

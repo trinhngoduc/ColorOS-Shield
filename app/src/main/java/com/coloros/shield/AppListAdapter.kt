@@ -20,6 +20,7 @@ data class AppEntry(
 class AppListAdapter(
     private val isBlockedProvider: (String) -> Boolean,
     private val usageMetaProvider: (String) -> String,
+    private val groupBadgeProvider: (String) -> String,
     private val onToggleBlocked: (String, Boolean) -> Unit
 ) : ListAdapter<AppEntry, AppListAdapter.AppViewHolder>(DiffCallback) {
 
@@ -37,12 +38,14 @@ class AppListAdapter(
         private val tvLabel: TextView = itemView.findViewById(R.id.tvAppLabel)
         private val tvPackage: TextView = itemView.findViewById(R.id.tvAppPackage)
         private val tvUsage: TextView = itemView.findViewById(R.id.tvAppUsageMeta)
+        private val tvGroupBadge: TextView = itemView.findViewById(R.id.tvAppGroupBadge)
         private val checkBox: MaterialCheckBox = itemView.findViewById(R.id.cbBlocked)
 
         fun bind(entry: AppEntry) {
             tvLabel.text = entry.label
             tvPackage.text = entry.packageName
             tvUsage.text = usageMetaProvider(entry.packageName)
+            tvGroupBadge.text = groupBadgeProvider(entry.packageName)
 
             if (entry.icon != null) {
                 ivIcon.setImageDrawable(entry.icon)
@@ -54,6 +57,7 @@ class AppListAdapter(
             checkBox.isChecked = isBlockedProvider(entry.packageName)
             checkBox.setOnCheckedChangeListener { _, isChecked ->
                 onToggleBlocked(entry.packageName, isChecked)
+                tvGroupBadge.text = groupBadgeProvider(entry.packageName)
             }
 
             itemView.setOnClickListener { checkBox.isChecked = !checkBox.isChecked }

@@ -40,7 +40,8 @@ data class AppGroup(
     val enabled: Boolean,
     val packages: Set<String>,
     val rules: ScreenZenRules,
-    val schedule: ScheduleConfig
+    val schedule: ScheduleConfig,
+    val friction: GroupFrictionConfig = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM)
 )
 
 data class OverlayLaunchData(
@@ -73,11 +74,12 @@ data class ActiveSessionInfo(
 )
 
 data class BlockLogEntry(
-    val type: String, // "BLOCK" | "UNLOCK" | "TURN_BACK"
+    val type: String, // "BLOCK" | "UNLOCK" | "TURN_BACK" | "FRICTION"
     val packageName: String,
     val label: String,
     val minutes: Int,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val reason: String = ""
 )
 
 object ScheduleHelper {
@@ -196,5 +198,186 @@ object ScreenZenLogic {
         val minutes = totalSeconds / 60L
         val seconds = totalSeconds % 60L
         return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
+// --- Khóa ma sát nhiều bước theo TỪNG NHÓM (Đợi -> Nhập lý do -> Hỏi chắc chắn lần cuối) ---
+enum class FrictionLevel(
+    val key: String,
+    val label: String,
+    val waitSeconds: Int,
+    val requireMath: Boolean,
+    val requirePhrase: Boolean,
+    val minReasonLength: Int,
+    val finalConfirmWaitSeconds: Int
+) {
+    GENTLE("gentle", "Nhẹ (6s → Lý do → Hỏi lại)", 6, false, false, 8, 3),
+    MEDIUM("medium", "Vừa (10s + Toán → Lý do → Hỏi lại)", 10, true, false, 10, 3),
+    HARD("hard", "Khó (15s + Cam kết → Lý do → Hỏi lại)", 15, false, true, 12, 5),
+    EXTREME("extreme", "Cực gắt (30s + Cả hai → Lý do → Hỏi lại)", 30, true, true, 15, 5);
+
+    val severity: Int
+        get() = when (this) {
+            GENTLE -> 1
+            MEDIUM -> 2
+            HARD -> 3
+            EXTREME -> 4
+        }
+
+    companion object {
+        fun fromKey(raw: String?): FrictionLevel {
+            return values().firstOrNull { it.key == raw } ?: MEDIUM
+        }
+    }
+}
+
+data class GroupFrictionConfig(
+    val level: FrictionLevel,
+    val waitSeconds: Int,
+    val requireMath: Boolean,
+    val requirePhrase: Boolean,
+    val requireReason: Boolean,
+    val minReasonLength: Int,
+    val requireFinalConfirm: Boolean,
+    val finalConfirmWaitSeconds: Int,
+    val lockDuringStrictSchedule: Boolean
+) {
+    companion object {
+        fun defaultFor(level: FrictionLevel, lockDuringStrict: Boolean = true): GroupFrictionConfig {
+            return GroupFrictionConfig(
+                level = level,
+                waitSeconds = level.waitSeconds,
+                requireMath = level.requireMath,
+                requirePhrase = level.requirePhrase,
+                requireReason = true,
+                minReasonLength = level.minReasonLength,
+                requireFinalConfirm = true,
+                finalConfirmWaitSeconds = level.finalConfirmWaitSeconds,
+                lockDuringStrictSchedule = lockDuringStrict
+            )
+        }
+    }
+}
+
+data class FrictionChallenge(
+    val level: FrictionLevel,
+    val waitSeconds: Int,
+    val mathPrompt: String?,
+    val mathAnswer: Int?,
+    val phrasePrompt: String?,
+    val requireReason: Boolean,
+    val minReasonLength: Int,
+    val requireFinalConfirm: Boolean,
+    val finalConfirmWaitSeconds: Int
+)
+
+object FrictionLogic {
+
+    private val PHRASES = listOf(
+        "toi chu dong chon tam dung",
+        "toi chiu trach nhiem ve gio giac",
+        "dung lai de tap trung tot hon",
+        "het tam nghi toi se khoa lai"
+    )
+
+    fun normalizePhrase(input: String): String {
+        return input.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    }
+
+    fun computeScore(cfg: GroupFrictionConfig): Int {
+        var score = cfg.waitSeconds
+        if (cfg.requireMath) score += 20
+        if (cfg.requirePhrase) score += 30
+        if (cfg.requireReason) score += 15 + cfg.minReasonLength
+        if (cfg.requireFinalConfirm) score += 10 + cfg.finalConfirmWaitSeconds
+        if (cfg.lockDuringStrictSchedule) score += 15
+        return score
+    }
+
+    fun pickStrictestConfig(groups: List<AppGroup>): Pair<GroupFrictionConfig, String?> {
+        val active = groups.filter { it.enabled }
+        if (active.isEmpty()) {
+            return Pair(GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM), null)
+        }
+        val best = active.maxByOrNull { computeScore(it.friction) } ?: active.first()
+        return Pair(best.friction, best.name)
+    }
+
+    fun createChallenge(cfg: GroupFrictionConfig, seed: Long = System.currentTimeMillis()): FrictionChallenge {
+        val s = kotlin.math.abs((seed % 100_000L).toInt())
+        val a = 12 + (s % 14)
+        val b = 4 + ((s ushr 3) % 7)
+        val c = 7 + ((s ushr 6) % 19)
+        return FrictionChallenge(
+            level = cfg.level,
+            waitSeconds = cfg.waitSeconds.coerceIn(0, 120),
+            mathPrompt = if (cfg.requireMath) "$a × $b + $c = ?" else null,
+            mathAnswer = if (cfg.requireMath) a * b + c else null,
+            phrasePrompt = if (cfg.requirePhrase) PHRASES[s % PHRASES.size] else null,
+            requireReason = cfg.requireReason,
+            minReasonLength = cfg.minReasonLength.coerceIn(5, 80),
+            requireFinalConfirm = cfg.requireFinalConfirm,
+            finalConfirmWaitSeconds = cfg.finalConfirmWaitSeconds.coerceIn(0, 30)
+        )
+    }
+
+    fun validateWaitAndChallenge(
+        challenge: FrictionChallenge,
+        waitRemainingSeconds: Int,
+        mathInput: String,
+        phraseInput: String
+    ): String? {
+        if (waitRemainingSeconds > 0) {
+            return "Vui lòng chờ thêm $waitRemainingSeconds giây."
+        }
+        if (challenge.mathAnswer != null) {
+            val parsed = mathInput.trim().toIntOrNull()
+            if (parsed == null || parsed != challenge.mathAnswer) {
+                return "Kết quả phép tính chưa chính xác."
+            }
+        }
+        if (challenge.phrasePrompt != null) {
+            if (normalizePhrase(phraseInput) != normalizePhrase(challenge.phrasePrompt)) {
+                return "Hãy gõ đúng câu cam kết (không dấu)."
+            }
+        }
+        return null
+    }
+
+    fun validateReason(rawReason: String, minLength: Int): String? {
+        val cleaned = rawReason.trim().replace(Regex("\\s+"), " ")
+        val safeMin = minLength.coerceIn(5, 80)
+        if (cleaned.isEmpty()) {
+            return "Hãy nhập lý do rõ ràng để tiếp tục."
+        }
+        if (cleaned.length < safeMin) {
+            return "Lý do cần ít nhất $safeMin ký tự (hiện có ${cleaned.length}/$safeMin)."
+        }
+        val uniqueChars = cleaned.lowercase(Locale.ROOT).replace(" ", "").toSet().size
+        if (uniqueChars < 3) {
+            return "Đừng gõ lặp 1 ký tự nha — viết lý do thật lòng nhé."
+        }
+        return null
+    }
+
+    fun summarizeFriction(cfg: GroupFrictionConfig): String {
+        val parts = mutableListOf("Đợi ${cfg.waitSeconds}s")
+        if (cfg.requireMath) parts.add("Toán")
+        if (cfg.requirePhrase) parts.add("Cam kết")
+        if (cfg.requireReason) parts.add("Lý do")
+        if (cfg.requireFinalConfirm) parts.add("Hỏi lại")
+        return parts.joinToString(" → ")
+    }
+
+    fun findActiveStrictGroup(
+        groups: List<AppGroup>,
+        calendar: Calendar = Calendar.getInstance()
+    ): AppGroup? {
+        return groups.firstOrNull { g ->
+            g.enabled &&
+                g.friction.lockDuringStrictSchedule &&
+                ScheduleHelper.isWithinSchedule(g.schedule, calendar) &&
+                (g.rules.mode == BlockMode.STRICT || (g.schedule.enabled && g.schedule.strictDuringSchedule))
+        }
     }
 }
