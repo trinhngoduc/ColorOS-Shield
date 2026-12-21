@@ -221,6 +221,8 @@
     <!-- Per-group custom Pause & Detox -->
     <string name="group_pause_section_title">Tạm dừng nhóm (tự chọn thời gian)</string>
     <string name="group_pause_section_desc">Gõ số ngày/giờ/phút bất kỳ. Hết giờ nhóm tự bật bảo vệ trở lại.</string>
+    <string name="group_danger_zone_title">Khu vực nhạy cảm (Tạm dừng · Tắt · Xóa)</string>
+    <string name="group_danger_zone_desc">Các thao tác nới lỏng được đặt riêng ở cuối trang và luôn cần qua Khóa ma sát.</string>
     <string name="group_paused_active_hint">Nhóm đang tạm dừng — tự bật lại sau %1$s.</string>
     <string name="label_duration_days">Ngày</string>
     <string name="label_duration_hours">Giờ</string>
