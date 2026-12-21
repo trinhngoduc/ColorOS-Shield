@@ -263,7 +263,7 @@ class AppBlockerService : AccessibilityService() {
         val pauseSeconds = if (eligibility.allowed) {
             ScreenZenLogic.computePauseSeconds(
                 basePauseSeconds = rules.basePauseSeconds,
-                extraPausePerOpenSeconds = rules.extraPausePerOpenSeconds,
+                extraPerOpenSeconds = rules.extraPausePerOpenSeconds,
                 opensToday = opensToday
             )
         } else {
