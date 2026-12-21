@@ -1,33 +1,22 @@
-# ColorOS Shield — Hướng dẫn Build APK & Cài đặt trên Oppo (ColorOS 16)
+# ColorOS Shield v3.0 (ScreenZen Edition)
 
-## 1. Xuất file app-debug.apk
+Ứng dụng Android Native (Kotlin, minSdk 26, targetSdk 34, compileSdk 35) chặn ứng dụng gây xao nhãng trên Oppo / ColorOS 16 — không cần ADB, Device Owner hay Shizuku.
 
-### Cách 1: Android Studio (Khuyên dùng)
-1. Giải nén thư mục dự án và mở bằng **Android Studio** (**File -> Open**).
-2. Chờ Gradle Sync hoàn tất (JDK 17).
-3. Vào **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-4. Lấy file tại: `app/build/outputs/apk/debug/app-debug.apk`.
+## Tính năng chính
+- **Bắt đa cửa sổ ColorOS 16**: Toàn màn hình, Flexible Window, Mini Window, Smart Sidebar, chia đôi màn hình, Dual Apps và PiP (fallback khi `window.root == null`).
+- **Chống chớp tắt Overlay**: Bỏ qua sự kiện từ chính `com.coloros.shield`, không tự ẩn Overlay khi quét thiếu, chỉ gọi `GLOBAL_ACTION_HOME` rồi mới ẩn sau 400ms, debounce 180ms.
+- **Tạm dừng tỉnh thức kiểu ScreenZen**: Đếm ngược hít thở tăng dần theo số lần mở trong ngày (tối đa 60 giây) kèm câu nhắc tự chủ.
+- **Đặt số phút mỗi lần mở (tự khóa lại khi hết giờ)**: Chọn nhanh `1p / 3p / 5p / 10p / 15p` hoặc nhập tay số phút; khi hết giờ `AppBlockerService` tự bật lại lớp phủ ngay lập tức.
+- **Giới hạn & chế độ nghiêm ngặt**: Giới hạn số lần mở/ngày, tổng phút/app/ngày, Chế độ chặn cứng, Lịch tập trung (hỗ trợ qua đêm `22:00–06:00`) có tùy chọn khóa cứng trong khung giờ.
+- **Thống kê & điều khiển nhanh**: Số lần tự chủ (turn-back), chuỗi kỷ luật (streak), thẻ phiên mở tạm kèm nút **Khóa ngay**, Tạm nghỉ 15 phút và **Quick Settings Tile**.
 
-### Cách 2: Dòng lệnh (khi đã có Gradle Wrapper hoặc Gradle 8.7+)
-```bash
-gradle assembleDebug
-```
+## Build APK bằng Android Studio
+1. Mở thư mục dự án đã giải nén trong Android Studio (JDK 17).
+2. Chờ Gradle Sync hoàn tất.
+3. Chọn **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+4. Lấy file tại `app/build/outputs/apk/debug/app-debug.apk` và cài lên máy Oppo.
 
-## 2. Cài đặt và cấp quyền trên Oppo ColorOS 16
-
-1. Cài file `app-debug.apk` trực tiếp trên điện thoại Oppo.
-2. **Mở khóa Cài đặt bị hạn chế (Allow restricted settings)** — bắt buộc với APK cài ngoài từ Android 13+:
-   - Vào **Cài đặt -> Ứng dụng -> Quản lý ứng dụng -> ColorOS Shield**.
-   - Nhấn dấu **⋮** (góc trên bên phải) -> chọn **Cho phép cài đặt bị hạn chế (Allow restricted settings)** và xác nhận vân tay / mật khẩu máy.
-3. Mở **ColorOS Shield** và cấp 2 quyền:
-   - **Trợ năng (Accessibility)** -> chọn **Ứng dụng đã tải xuống -> ColorOS Shield -> Bật**.
-   - **Hiển thị trên ứng dụng khác (Display over other apps)** -> tìm **ColorOS Shield -> Cho phép**.
-4. **Tối ưu chạy nền trên ColorOS 16**:
-   - Dùng nút **Cấp quyền** ở dòng **Không tối ưu pin** và nút **Tự khởi chạy** ngay trong màn hình chính của ứng dụng (hoặc vào **Cài đặt -> Ứng dụng -> Quản lý ứng dụng -> ColorOS Shield -> Mức sử dụng pin**).
-   - Mở màn hình Đa nhiệm (Recents), nhấn dấu **⋮** trên thẻ **ColorOS Shield** -> chọn **Khóa (Lock)**.
-5. **Các tính năng bổ sung sẵn có**:
-   - **Tạm nghỉ 15 phút (Snooze)** tự bật lại khi hết giờ.
-   - **Lịch chặn theo khung giờ** (hỗ trợ cả khung giờ qua đêm như 22:00 – 06:00).
-   - **Nhật ký chặn & bộ đếm hôm nay** (tối đa 50 lần gần nhất, lưu bằng SharedPreferences JSON).
-   - **Ô bật/tắt nhanh (Quick Settings Tile)** trong Trung tâm điều khiển ColorOS.
-   - **Nút Thử lớp phủ** để xác nhận ngay quyền Overlay mà không cần mở ứng dụng bị cấm.
+## Cấp quyền trên ColorOS 16
+1. Cài đặt → Ứng dụng → Quản lý ứng dụng → **ColorOS Shield** → menu 3 chấm → **Cho phép cài đặt bị hạn chế (Allow restricted settings)**.
+2. Mở app → tab **Tổng quan** → cấp **Dịch vụ Trợ năng** và **Hiển thị trên ứng dụng khác**.
+3. Bật **Không tối ưu pin** và **Tự khởi chạy (Auto-Launch)** để ColorOS không đóng nền khi hết giờ phiên mở tạm.

@@ -19,6 +19,7 @@ data class AppEntry(
 
 class AppListAdapter(
     private val isBlockedProvider: (String) -> Boolean,
+    private val usageMetaProvider: (String) -> String,
     private val onToggleBlocked: (String, Boolean) -> Unit
 ) : ListAdapter<AppEntry, AppListAdapter.AppViewHolder>(DiffCallback) {
 
@@ -35,38 +36,35 @@ class AppListAdapter(
         private val ivIcon: ImageView = itemView.findViewById(R.id.ivAppIcon)
         private val tvLabel: TextView = itemView.findViewById(R.id.tvAppLabel)
         private val tvPackage: TextView = itemView.findViewById(R.id.tvAppPackage)
+        private val tvUsage: TextView = itemView.findViewById(R.id.tvAppUsageMeta)
         private val checkBox: MaterialCheckBox = itemView.findViewById(R.id.cbBlocked)
 
         fun bind(entry: AppEntry) {
             tvLabel.text = entry.label
             tvPackage.text = entry.packageName
+            tvUsage.text = usageMetaProvider(entry.packageName)
+
             if (entry.icon != null) {
                 ivIcon.setImageDrawable(entry.icon)
             } else {
                 ivIcon.setImageResource(android.R.drawable.sym_def_app_icon)
             }
 
-            // Gỡ listener cũ trước khi cập nhật trạng thái tránh gọi ngược khi tái sử dụng ViewHolder.
             checkBox.setOnCheckedChangeListener(null)
             checkBox.isChecked = isBlockedProvider(entry.packageName)
-
             checkBox.setOnCheckedChangeListener { _, isChecked ->
                 onToggleBlocked(entry.packageName, isChecked)
             }
 
-            itemView.setOnClickListener {
-                checkBox.isChecked = !checkBox.isChecked
-            }
+            itemView.setOnClickListener { checkBox.isChecked = !checkBox.isChecked }
         }
     }
 
     private object DiffCallback : DiffUtil.ItemCallback<AppEntry>() {
-        override fun areItemsTheSame(oldItem: AppEntry, newItem: AppEntry): Boolean {
-            return oldItem.packageName == newItem.packageName
-        }
+        override fun areItemsTheSame(oldItem: AppEntry, newItem: AppEntry): Boolean =
+            oldItem.packageName == newItem.packageName
 
-        override fun areContentsTheSame(oldItem: AppEntry, newItem: AppEntry): Boolean {
-            return oldItem.packageName == newItem.packageName && oldItem.label == newItem.label
-        }
+        override fun areContentsTheSame(oldItem: AppEntry, newItem: AppEntry): Boolean =
+            oldItem.packageName == newItem.packageName && oldItem.label == newItem.label
     }
 }

@@ -4,9 +4,6 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
-/**
- * Quick Settings Tile giúp bật/tắt ColorOS Shield trực tiếp trên Trung tâm điều khiển.
- */
 class ShieldTileService : TileService() {
 
     override fun onStartListening() {
@@ -31,7 +28,6 @@ class ShieldTileService : TileService() {
 
         tile.label = getString(R.string.tile_label)
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
                 !enabled -> getString(R.string.tile_subtitle_off)

@@ -1,81 +1,112 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ColorOS Shield</string>
-    <string name="home_subtitle">Chặn cửa sổ nổi, Mini Window, Smart Sidebar, Chia đôi màn hình, Dual Apps và PiP</string>
+    <string name="overview_subtitle">Giảm xao nhãng trên ColorOS 16 · Cửa sổ nổi, Dual Apps &amp; PiP</string>
+    <string name="accessibility_service_description">Quét cửa sổ ứng dụng (toàn màn hình, cửa sổ nổi, chia đôi, Dual Apps, PiP) để nhắc nhở tỉnh thức và tự khóa lại khi hết số phút mở tạm.</string>
 
-    <string name="master_switch_title">Chế độ chặn chung</string>
-    <string name="master_state_on">Đang bật bảo vệ</string>
-    <string name="master_state_on_scheduled">Đang chặn theo lịch (%1$s – %2$s)</string>
-    <string name="master_state_outside_schedule">Ngoài khung giờ (%1$s – %2$s)</string>
-    <string name="master_state_snoozed">Đang tạm nghỉ (~%1$d phút)</string>
-    <string name="master_state_off">Đang tạm tắt</string>
-    <string name="today_blocked_count">Hôm nay: %1$d lần</string>
+    <!-- Bottom navigation -->
+    <string name="nav_overview_title">Tổng quan</string>
+    <string name="nav_apps_title">Ứng dụng</string>
+    <string name="nav_rules_title">Quy tắc</string>
 
-    <string name="btn_snooze_15m">Nghỉ 15p</string>
-    <string name="btn_resume_now">Bật lại</string>
-    <string name="toast_snoozed_15m">Đã tạm nghỉ bảo vệ trong 15 phút.</string>
-    <string name="toast_resumed">Đã bật lại bảo vệ ngay.</string>
+    <!-- Master switch & KPI -->
+    <string name="master_title">Chế độ bảo vệ</string>
+    <string name="master_state_off">Đang tắt</string>
+    <string name="master_state_on_mode">Đang bật · %1$s</string>
+    <string name="master_state_snoozed">Đang tạm nghỉ · còn %1$s</string>
+    <string name="master_state_outside_schedule">Ngoài khung giờ chặn (%1$s – %2$s)</string>
+    <string name="mode_mindful_short">Nhắc nhở</string>
+    <string name="mode_strict_short">Chặn cứng</string>
+    <string name="btn_snooze_15m">Tạm nghỉ 15 phút</string>
+    <string name="btn_resume_now">Bật lại ngay</string>
 
-    <string name="perm_accessibility_title">Quyền Trợ năng (Accessibility)</string>
-    <string name="perm_overlay_title">Hiển thị trên ứng dụng khác (Overlay)</string>
-    <string name="perm_battery_title">Không tối ưu pin (Chạy nền)</string>
+    <string name="stat_turn_backs_label">Lần tự chủ</string>
+    <string name="stat_streak_label">Chuỗi kỷ luật</string>
+    <string name="stat_minutes_label">Phút đã mở</string>
+    <string name="stat_days_value">%1$d ngày</string>
+    <string name="stat_minutes_value">%1$dp</string>
+
+    <string name="active_sessions_title">Phiên mở tạm đang chạy</string>
+    <string name="active_session_row">%1$s · còn %2$s</string>
+    <string name="btn_lock_now">Khóa ngay</string>
+
+    <!-- Permissions -->
+    <string name="permissions_section_title">Quyền &amp; tối ưu ColorOS</string>
+    <string name="perm_accessibility_title">Dịch vụ Trợ năng</string>
+    <string name="perm_overlay_title">Hiển thị trên ứng dụng khác</string>
+    <string name="perm_battery_title">Chạy nền không tối ưu pin</string>
     <string name="status_granted">Đã cấp quyền</string>
     <string name="status_missing">Chưa cấp quyền</string>
-    <string name="status_battery_ok">Đã cho phép chạy nền</string>
-    <string name="status_battery_restricted">Đang bị tối ưu pin</string>
+    <string name="status_battery_ok">Đã bỏ tối ưu pin</string>
+    <string name="status_battery_restricted">Có thể bị ColorOS đóng nền</string>
     <string name="btn_grant_permission">Cấp quyền</string>
     <string name="btn_open_settings">Mở cài đặt</string>
-
-    <string name="btn_schedule">Lịch chặn</string>
-    <string name="btn_history">Nhật ký</string>
     <string name="btn_autolaunch">Tự khởi chạy</string>
-    <string name="btn_test_overlay">Thử lớp phủ</string>
-    <string name="toast_need_overlay_first">Cần cấp quyền Hiển thị trên ứng dụng khác trước.</string>
+    <string name="btn_test_overlay">Xem thử lớp phủ</string>
 
-    <string name="app_list_heading">Ứng dụng cần chặn</string>
-    <string name="selected_apps_count">Đã chọn: %1$d</string>
-    <string name="btn_clear_all">Bỏ chọn hết</string>
+    <!-- Apps tab -->
+    <string name="selected_apps_count">Đang chặn %1$d ứng dụng</string>
+    <string name="hint_search_apps">Tìm theo tên hoặc package…</string>
     <string name="filter_all">Tất cả</string>
     <string name="filter_blocked">Đã chặn</string>
-    <string name="search_hint">Tìm theo tên hoặc package…</string>
-    <string name="empty_search_result">Không tìm thấy ứng dụng phù hợp.</string>
-    <string name="empty_blocked_filter">Chưa có ứng dụng nào được chọn chặn.</string>
-    <string name="app_icon_desc">Biểu tượng ứng dụng</string>
-
-    <string name="dialog_clear_all_title">Bỏ chọn tất cả?</string>
-    <string name="dialog_clear_all_message">Toàn bộ danh sách ứng dụng đang chặn sẽ được xóa sạch.</string>
-
-    <string name="schedule_dialog_title">Lịch chặn theo khung giờ</string>
-    <string name="schedule_enable_label">Bật lịch chặn tự động</string>
-    <string name="schedule_start_label">Giờ bắt đầu</string>
-    <string name="schedule_end_label">Giờ kết thúc</string>
-    <string name="schedule_days_label">Áp dụng vào các ngày</string>
-    <string name="schedule_overnight_hint">Hỗ trợ khung giờ qua đêm (ví dụ 22:00 – 06:00). Đặt 2 mốc bằng nhau để áp dụng cả ngày.</string>
-    <string name="toast_schedule_saved">Đã lưu lịch chặn.</string>
-
-    <string name="history_dialog_title">Nhật ký chặn (Hôm nay: %1$d)</string>
-    <string name="history_empty">Chưa có lần chặn nào được ghi lại.</string>
-    <string name="btn_clear_history">Xóa lịch sử</string>
-    <string name="toast_history_cleared">Đã xóa nhật ký chặn.</string>
-
-    <string name="btn_save">Lưu</string>
+    <string name="btn_clear_all">Bỏ chọn hết</string>
     <string name="btn_cancel">Hủy</string>
-    <string name="btn_close">Đóng</string>
+    <string name="dialog_clear_all_title">Bỏ chọn tất cả?</string>
+    <string name="dialog_clear_all_message">Danh sách ứng dụng bị chặn sẽ được xóa sạch.</string>
+    <string name="empty_search_result">Không tìm thấy ứng dụng phù hợp.</string>
+    <string name="empty_blocked_filter">Bạn chưa chọn chặn ứng dụng nào.</string>
 
-    <string name="accessibility_service_label">ColorOS Shield — Chặn ứng dụng</string>
-    <string name="accessibility_service_description">Quét danh sách cửa sổ ứng dụng đang hiển thị (kể cả cửa sổ nổi, Mini Window, Smart Sidebar, chia đôi màn hình, Dual Apps và PiP) để hiển thị lớp phủ chặn toàn màn hình.</string>
+    <!-- Rules tab -->
+    <string name="rules_title">Quy tắc &amp; Nhật ký</string>
+    <string name="rules_mode_label">Chế độ xử lý khi mở app bị chặn</string>
+    <string name="mode_mindful_desc">Nhắc nhở ScreenZen (hít thở + nhập số phút mở tạm)</string>
+    <string name="mode_strict_desc">Chặn cứng (không cho phép mở tạm thời)</string>
+    <string name="label_base_pause">Chờ ban đầu (giây)</string>
+    <string name="label_extra_pause">Cộng thêm/lần (giây)</string>
+    <string name="label_max_session_min">Tối đa/phiên (phút)</string>
+    <string name="label_max_daily_opens">Giới hạn lần mở/ngày (0=tự do)</string>
+    <string name="label_max_daily_minutes">Ngân sách phút/app/ngày (0=không giới hạn)</string>
+    <string name="schedule_enable_label">Bật lịch tập trung</string>
+    <string name="schedule_strict_label">Khóa cứng trong khung giờ lịch</string>
+    <string name="btn_save_rules">Lưu quy tắc</string>
+    <string name="history_title">Nhật ký gần đây</string>
+    <string name="history_empty">Chưa có sự kiện nào.</string>
+    <string name="btn_reset_stats">Đặt lại hôm nay</string>
+    <string name="btn_clear_history">Xóa nhật ký</string>
 
-    <string name="tile_label">ColorOS Shield</string>
-    <string name="tile_subtitle_on">Đang chặn</string>
-    <string name="tile_subtitle_off">Đang tắt</string>
-    <string name="tile_subtitle_paused">Tạm nghỉ</string>
-    <string name="tile_subtitle_schedule_wait">Chờ giờ lịch</string>
-
-    <string name="overlay_title">Ứng dụng này đang bị chặn</string>
-    <string name="overlay_message">ColorOS Shield đã khóa quyền truy cập vào ứng dụng trên tất cả chế độ hiển thị (toàn màn hình, cửa sổ nổi, chia đôi và PiP).</string>
-    <string name="overlay_button_home">Đóng &amp; Về màn hình chính</string>
-
+    <!-- OverlayBlocker -->
+    <string name="overlay_title_mindful">Tạm dừng tỉnh thức</string>
+    <string name="overlay_title_strict">Đang khóa nghiêm ngặt</string>
     <string name="overlay_preview_title">Bản xem thử lớp phủ</string>
-    <string name="overlay_preview_message">Quyền Hiển thị trên ứng dụng khác đã hoạt động tốt. Khi mở ứng dụng bị cấm, màn hình này sẽ che kín toàn bộ màn hình.</string>
-    <string name="overlay_preview_button">Đóng bản xem thử</string>
+    <string name="overlay_preview_message">Lớp phủ đang chặn chạm toàn màn hình và hỗ trợ gõ trực tiếp số phút mở tạm.</string>
+    <string name="overlay_preview_hint">Bấm nút bên dưới để đóng bản xem thử.</string>
+    <string name="overlay_preview_button">Đóng xem thử</string>
+    <string name="overlay_pick_minutes_label">Chọn nhanh hoặc nhập số phút muốn dùng</string>
+    <string name="overlay_hint_custom_minutes">Nhập số phút (ví dụ: 5)</string>
+    <string name="overlay_minutes_hint">Tối đa %1$d phút cho lần mở này. Hết giờ sẽ tự khóa lại.</string>
+    <string name="overlay_pause_seconds">Hít thở sâu… còn %1$d giây</string>
+    <string name="overlay_button_turn_back">Quay lại (Không mở)</string>
+    <string name="overlay_button_home">Về màn hình chính</string>
+    <string name="overlay_button_unlock_minutes">Mở %1$d phút</string>
+    <string name="overlay_button_enter_minutes">Nhập số phút hợp lệ</string>
+    <string name="overlay_meta_opens_capped">Lần mở: %1$d/%2$d</string>
+    <string name="overlay_meta_opens_free">Lần mở hôm nay: %1$d</string>
+    <string name="overlay_meta_minutes_capped">Đã dùng: %1$d/%2$dp</string>
+    <string name="overlay_meta_minutes_free">Đã dùng hôm nay: %1$dp</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="tile_label">ColorOS Shield</string>
+    <string name="tile_subtitle_on">Đang bảo vệ</string>
+    <string name="tile_subtitle_off">Đang tắt</string>
+    <string name="tile_subtitle_paused">Đang tạm nghỉ</string>
+    <string name="tile_subtitle_schedule_wait">Chờ đến giờ lịch</string>
+
+    <!-- Toasts -->
+    <string name="toast_rules_saved">Đã lưu quy tắc mới.</string>
+    <string name="toast_snoozed_15m">Đã tạm nghỉ bảo vệ trong 15 phút.</string>
+    <string name="toast_resumed">Đã bật lại bảo vệ ngay.</string>
+    <string name="toast_locked_now">Đã khóa lại phiên mở tạm.</string>
+    <string name="toast_stats_reset">Đã đặt lại thống kê hôm nay.</string>
+    <string name="toast_history_cleared">Đã xóa nhật ký.</string>
+    <string name="toast_need_overlay_first">Cần cấp quyền Hiển thị trên ứng dụng khác trước.</string>
 </resources>

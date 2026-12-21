@@ -13,16 +13,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
 /**
- * Dịch vụ Trợ năng chuyên biệt cho ColorOS 16 (Oppo) — phiên bản chống chớp tắt Overlay.
- *
- * 3 nguyên tắc cốt lõi:
- * 1. Chống vòng lặp vô hạn: bỏ qua ngay mọi sự kiện phát sinh từ chính packageName
- *    của ứng dụng này; khi Overlay đang mở thì KHÔNG tự ẩn ở lần quét kế tiếp.
- *    Chỉ ẩn Overlay khi người dùng chủ động bấm nút "Về màn hình chính / Đóng"
- *    (gọi GLOBAL_ACTION_HOME trước rồi mới ẩn Overlay sau 400ms).
- * 2. Không gọi addView()/updateViewLayout() đè lên khi Overlay đã đang hiển thị.
- * 3. Debounce tối thiểu 180ms cho typeWindowStateChanged | typeWindowsChanged và
- *    xử lý an toàn khi window.root == null (PiP, game, video toàn màn hình).
+ * Dịch vụ Trợ năng cho ColorOS 16 (Oppo) kết hợp:
+ * - Chống chớp tắt Overlay tuyệt đối (3 nguyên tắc cốt lõi).
+ * - Tính năng kiểu ScreenZen: tạm dừng hít thở tăng dần, chọn/nhập số phút mỗi lần mở,
+ *   giới hạn số lần & tổng phút mỗi ngày, tự khóa lại đúng lúc hết giờ.
  */
 class AppBlockerService : AccessibilityService() {
 
@@ -54,11 +48,38 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
+    private val hideOverlayAfterUnlockRunnable = Runnable {
+        try {
+            if (::overlayBlocker.isInitialized) {
+                overlayBlocker.hide()
+            }
+        } finally {
+            isDismissingOverlay = false
+            scheduleNextWakeupTimers()
+        }
+    }
+
+    private val sessionExpiryRunnable = Runnable {
+        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
+            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
+        }
+        scheduleNextWakeupTimers()
+    }
+
+    private val resumeAfterPauseRunnable = Runnable {
+        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
+            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
+        }
+        scheduleNextWakeupTimers()
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == PrefsManager.KEY_BLOCKING_ENABLED ||
             key == PrefsManager.KEY_BLOCKED_PACKAGES ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
+            key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
             key == PrefsManager.KEY_SCHEDULE_ENABLED ||
+            key == PrefsManager.KEY_SCHEDULE_STRICT ||
             key == PrefsManager.KEY_SCHEDULE_START_HOUR ||
             key == PrefsManager.KEY_SCHEDULE_START_MINUTE ||
             key == PrefsManager.KEY_SCHEDULE_END_HOUR ||
@@ -66,9 +87,8 @@ class AppBlockerService : AccessibilityService() {
             key == PrefsManager.KEY_SCHEDULE_DAYS
         ) {
             mainHandler.post {
-                schedulePauseExpirationIfNeeded()
+                scheduleNextWakeupTimers()
                 if (!prefs.isBlockingActiveNow()) {
-                    // Người dùng tắt chế độ chặn chung, bật tạm nghỉ hoặc đang ngoài khung giờ.
                     cancelPendingScan()
                     cancelPendingHide()
                     isDismissingOverlay = false
@@ -80,12 +100,6 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
-    private val resumeAfterPauseRunnable = Runnable {
-        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
-            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
-        }
-    }
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = PrefsManager.getInstance(applicationContext)
@@ -93,10 +107,14 @@ class AppBlockerService : AccessibilityService() {
 
         overlayBlocker = OverlayBlocker(
             context = this,
-            onGoHomeRequested = { handleOverlayGoHome() }
+            onTurnBackHomeRequested = { pkg, label, isTurnBack ->
+                handleOverlayGoHome(pkg, label, isTurnBack)
+            },
+            onUnlockMinutesRequested = { pkg, label, minutes ->
+                handleOverlayUnlockSession(pkg, label, minutes)
+            }
         )
 
-        // Củng cố cờ trực tiếp trong code phòng ROM ghi đè hoặc cache XML cũ.
         val info = serviceInfo ?: AccessibilityServiceInfo()
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -107,9 +125,9 @@ class AppBlockerService : AccessibilityService() {
         serviceInfo = info
 
         isServiceConnected = true
-        Log.i(TAG, "AppBlockerService đã kết nối (debounce=${EVENT_DEBOUNCE_MS}ms).")
+        Log.i(TAG, "AppBlockerService đã kết nối (ScreenZen + anti-flicker).")
 
-        schedulePauseExpirationIfNeeded()
+        scheduleNextWakeupTimers()
         if (prefs.isBlockingActiveNow()) {
             scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
         }
@@ -125,8 +143,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        // Nguyên tắc 1: Bỏ qua ngay sự kiện phát sinh từ chính ColorOS Shield
-        // để tránh vòng lặp vô hạn (addView() của Overlay tự kích hoạt sự kiện).
+        // Nguyên tắc 1: Bỏ qua ngay sự kiện phát sinh từ chính ColorOS Shield.
         val eventPkg = event.packageName?.toString()
         if (eventPkg == packageName) {
             return
@@ -136,8 +153,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        // Nguyên tắc 1 & 2: Khi Overlay đang mở hoặc đang chờ ẩn sau HOME,
-        // tuyệt đối không quét đè và không tự động ẩn Overlay.
+        // Nguyên tắc 1 & 2: Khi Overlay đang hiển thị hoặc đang chờ ẩn, không quét đè và không tự ẩn.
         if (overlayBlocker.isShowing() || isDismissingOverlay) {
             return
         }
@@ -146,19 +162,10 @@ class AppBlockerService : AccessibilityService() {
             lastEventPackage = eventPkg
         }
 
-        // Nguyên tắc 3: Debounce tối thiểu 180ms để gom các sự kiện bắn dày trên ColorOS.
+        // Nguyên tắc 3: Coalescing debounce tối thiểu 180ms.
         scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
     }
 
-    /**
-     * Quét toàn bộ danh sách windows để phát hiện mọi cửa sổ TYPE_APPLICATION bị cấm
-     * (toàn màn hình, Flexible Window không focus, Mini Window, Smart Sidebar,
-     * chia đôi màn hình, Dual Apps và fallback cho PiP/game/video khi root == null).
-     *
-     * Lưu ý chống chớp tắt:
-     * - KHÔNG bao giờ gọi overlayBlocker.hide() bên trong hàm này.
-     * - Chỉ gọi overlayBlocker.show() khi chưa hiển thị.
-     */
     private fun scanAndEnforce(eventPackage: String?) {
         if (!prefs.isBlockingActiveNow() || overlayBlocker.isShowing() || isDismissingOverlay) {
             return
@@ -169,6 +176,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
+        val nowMs = System.currentTimeMillis()
         val currentWindows: List<AccessibilityWindowInfo> = try {
             windows ?: emptyList()
         } catch (t: Throwable) {
@@ -190,28 +198,32 @@ class AppBlockerService : AccessibilityService() {
             try {
                 rootNode = window.root
                 if (rootNode == null) {
-                    // Thường gặp ở PiP, game, video SurfaceView/DRM — xử lý an toàn, không crash.
                     sawNullRootAppWindow = true
                 } else {
                     val pkg = rootNode.packageName?.toString()
-                    if (!pkg.isNullOrBlank() && pkg != packageName && blockedPackages.contains(pkg)) {
+                    if (!pkg.isNullOrBlank() &&
+                        pkg != packageName &&
+                        blockedPackages.contains(pkg) &&
+                        !prefs.isTemporarilyUnlocked(pkg, nowMs)
+                    ) {
                         matchedPackage = pkg
                         break
                     }
                 }
             } catch (t: Throwable) {
                 sawNullRootAppWindow = true
-                Log.w(TAG, "Bỏ qua lỗi đọc root của window id=${window.id}: ${t.message}")
+                Log.w(TAG, "Bỏ qua lỗi đọc root window id=${window.id}: ${t.message}")
             } finally {
                 recycleNodeSafely(rootNode)
             }
         }
 
-        // Fallback: khi window.root == null hoặc windows tạm rỗng, kiểm tra event.packageName.
+        // Fallback an toàn cho PiP / game / video khi window.root == null.
         if (matchedPackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() &&
                 eventPackage != packageName &&
-                blockedPackages.contains(eventPackage)
+                blockedPackages.contains(eventPackage) &&
+                !prefs.isTemporarilyUnlocked(eventPackage, nowMs)
             ) {
                 matchedPackage = eventPackage
             }
@@ -219,23 +231,77 @@ class AppBlockerService : AccessibilityService() {
 
         if (matchedPackage != null) {
             val label = resolveAppLabel(matchedPackage)
-            val shown = overlayBlocker.show(matchedPackage, label)
+            val launchData = buildOverlayLaunchData(matchedPackage, label, nowMs)
+            val shown = overlayBlocker.show(launchData)
             if (shown) {
-                prefs.recordBlockEvent(matchedPackage, label)
+                prefs.recordLogEvent(
+                    type = "BLOCK",
+                    packageName = matchedPackage,
+                    label = label,
+                    minutes = 0,
+                    nowMs = nowMs
+                )
             }
         }
-        // Không thấy app bị cấm ở 1 lần quét -> giữ nguyên trạng thái (KHÔNG tự ẩn Overlay).
+    }
+
+    private fun buildOverlayLaunchData(pkg: String, label: String, nowMs: Long): OverlayLaunchData {
+        val rules = prefs.getScreenZenRules()
+        val schedule = prefs.getScheduleConfig()
+        val opensToday = prefs.getDailyOpens(pkg, nowMs)
+        val minutesUsedToday = prefs.getDailyMinutesUsed(pkg, nowMs)
+        val inStrictSchedule = schedule.enabled &&
+            schedule.strictDuringSchedule &&
+            ScheduleHelper.isWithinSchedule(schedule)
+
+        val eligibility = ScreenZenLogic.evaluateUnlockEligibility(
+            rules = rules,
+            inStrictScheduleWindow = inStrictSchedule,
+            dailyOpensUsed = opensToday,
+            dailyMinutesUsed = minutesUsedToday
+        )
+        val pauseSeconds = if (eligibility.allowed) {
+            ScreenZenLogic.computePauseSeconds(
+                basePauseSeconds = rules.basePauseSeconds,
+                extraPausePerOpenSeconds = rules.extraPausePerOpenSeconds,
+                opensToday = opensToday
+            )
+        } else {
+            0
+        }
+        val prompts = ScreenZenLogic.MINDFUL_PROMPTS
+        val promptText = prompts[(opensToday + prefs.getTodayTurnBacks(nowMs)) % prompts.size]
+
+        return OverlayLaunchData(
+            packageName = pkg,
+            appLabel = label,
+            pauseSeconds = pauseSeconds,
+            opensToday = opensToday,
+            maxDailyOpens = rules.maxDailyOpensPerApp,
+            minutesUsedToday = minutesUsedToday,
+            maxDailyMinutes = rules.maxDailyMinutesPerApp,
+            maxGrantableMinutes = eligibility.maxGrantableMinutes,
+            unlockAllowed = eligibility.allowed,
+            statusMessage = eligibility.reason,
+            promptText = promptText,
+            turnBacksToday = prefs.getTodayTurnBacks(nowMs),
+            isPreviewMode = false
+        )
     }
 
     /**
-     * Nguyên tắc 1: Điểm DUY NHẤT ẩn Overlay khi đang bật chế độ chặn.
-     * 1. Gọi performGlobalAction(GLOBAL_ACTION_HOME) trước để đẩy app bị cấm xuống nền.
-     * 2. Chờ 400ms (trong khoảng 300–500ms) cho hiệu ứng về màn hình chính ổn định.
-     * 3. Sau đó mới ẩn Overlay.
+     * Điểm ẩn khi bấm "Quay lại / Về màn hình chính":
+     * 1. Ghi nhận 1 lần tự chủ (turn-back) nếu ở chế độ có thể mở.
+     * 2. Gọi GLOBAL_ACTION_HOME trước.
+     * 3. Chờ 400ms rồi mới ẩn Overlay để chống nháy màn hình.
      */
-    private fun handleOverlayGoHome() {
+    private fun handleOverlayGoHome(pkg: String, label: String, countAsTurnBack: Boolean) {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
+
+        if (countAsTurnBack) {
+            prefs.recordTurnBack(pkg, label)
+        }
 
         cancelPendingScan()
         cancelPendingHide()
@@ -246,9 +312,24 @@ class AppBlockerService : AccessibilityService() {
     }
 
     /**
-     * Coalescing debounce: nếu đã có lịch quét trong 180ms tới thì giữ nguyên
-     * để tránh tình trạng sự kiện bắn liên tục làm reset timer và bỏ lọt app bị cấm.
+     * Điểm ẩn khi người dùng chọn/nhập số phút và bấm "Mở X phút":
+     * Lưu token mở tạm -> hẹn giờ tự khóa lại khi hết phút -> gỡ Overlay nhẹ nhàng (không về HOME).
      */
+    private fun handleOverlayUnlockSession(pkg: String, label: String, minutes: Int) {
+        if (isDismissingOverlay) return
+        isDismissingOverlay = true
+
+        val rules = prefs.getScreenZenRules()
+        val safeMinutes = ScreenZenLogic.clampSessionMinutes(minutes, rules.maxSessionMinutes) ?: 1
+        prefs.grantTimedSession(pkg, label, safeMinutes)
+
+        cancelPendingScan()
+        cancelPendingHide()
+        lastEventPackage = null
+
+        mainHandler.postDelayed(hideOverlayAfterUnlockRunnable, HIDE_AFTER_UNLOCK_DELAY_MS)
+    }
+
     private fun scheduleDebouncedScan(delayMs: Long) {
         if (scanPending) return
         scanPending = true
@@ -264,13 +345,23 @@ class AppBlockerService : AccessibilityService() {
 
     private fun cancelPendingHide() {
         mainHandler.removeCallbacks(hideOverlayAfterHomeRunnable)
+        mainHandler.removeCallbacks(hideOverlayAfterUnlockRunnable)
     }
 
-    private fun schedulePauseExpirationIfNeeded() {
+    private fun scheduleNextWakeupTimers() {
         mainHandler.removeCallbacks(resumeAfterPauseRunnable)
-        val remainingMs = prefs.getPausedUntilMs() - System.currentTimeMillis()
-        if (remainingMs > 0L) {
-            mainHandler.postDelayed(resumeAfterPauseRunnable, remainingMs + 150L)
+        mainHandler.removeCallbacks(sessionExpiryRunnable)
+
+        val nowMs = System.currentTimeMillis()
+        val pauseRemaining = prefs.getPausedUntilMs() - nowMs
+        if (pauseRemaining > 0L) {
+            mainHandler.postDelayed(resumeAfterPauseRunnable, pauseRemaining + 150L)
+        }
+
+        val nextExpiryMs = prefs.getNextSessionExpiryMs(nowMs)
+        if (nextExpiryMs != null) {
+            val delay = (nextExpiryMs - nowMs).coerceAtLeast(100L) + 120L
+            mainHandler.postDelayed(sessionExpiryRunnable, delay)
         }
     }
 
@@ -331,6 +422,7 @@ class AppBlockerService : AccessibilityService() {
         private const val NOTIFICATION_TIMEOUT_MS = 100L
         private const val EVENT_DEBOUNCE_MS = 180L
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L
+        private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
 
         @Volatile
         var isServiceConnected: Boolean = false

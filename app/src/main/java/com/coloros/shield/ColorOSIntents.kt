@@ -10,22 +10,10 @@ import android.provider.Settings
 object ColorOSIntents {
 
     private val AUTO_LAUNCH_COMPONENTS = listOf(
-        ComponentName(
-            "com.coloros.safecenter",
-            "com.coloros.safecenter.permission.startup.StartupAppListActivity"
-        ),
-        ComponentName(
-            "com.coloros.safecenter",
-            "com.coloros.safecenter.startupapp.StartupAppListActivity"
-        ),
-        ComponentName(
-            "com.oplus.safecenter",
-            "com.oplus.safecenter.permission.startup.StartupAppListActivity"
-        ),
-        ComponentName(
-            "com.oppo.safe",
-            "com.oppo.safe.permission.startup.StartupAppListActivity"
-        )
+        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
+        ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+        ComponentName("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity")
     )
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
@@ -41,7 +29,6 @@ object ColorOSIntents {
         val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-
         if (!tryStart(context, requestIntent) && !tryStart(context, listIntent)) {
             openAppDetailsSettings(context)
         }
@@ -53,21 +40,18 @@ object ColorOSIntents {
                 this.component = component
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
-            if (tryStart(context, intent)) {
-                return
-            }
+            if (tryStart(context, intent)) return
         }
         openAppDetailsSettings(context)
     }
 
     fun openAppDetailsSettings(context: Context) {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
-        ).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        tryStart(context, intent)
+        tryStart(
+            context,
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+        )
     }
 
     private fun tryStart(context: Context, intent: Intent): Boolean {
