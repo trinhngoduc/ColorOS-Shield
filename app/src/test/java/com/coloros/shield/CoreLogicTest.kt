@@ -432,4 +432,39 @@ class CoreLogicTest {
             )
         )
     }
+
+    @Test
+    fun systemGuardPackages_mapsColorOsCompanionsAndFlagsSensitiveWindows() {
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.android.settings"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.oplus.appdetail"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.coloros.safecenter"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.google.android.permissioncontroller"))
+        assertFalse(SystemGuardPackages.isHideOverlaySensitive("com.zhiliaoapp.musically"))
+
+        // Khi người dùng thêm Cài đặt vào nhóm chặn -> gói phụ App Info của ColorOS tự dùng luật của Cài đặt
+        val blockedOnlySettings: (String) -> Boolean = { it == "com.android.settings" }
+        assertEquals(
+            "com.android.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.android.settings", blockedOnlySettings)
+        )
+        assertEquals(
+            "com.android.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.oplus.appdetail", blockedOnlySettings)
+        )
+        assertEquals(
+            "com.android.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.coloros.safecenter", blockedOnlySettings)
+        )
+
+        // Không chặn nhầm khi người dùng KHÔNG thêm Cài đặt
+        assertNull(
+            SystemGuardPackages.resolveEffectiveRulePackage("com.oplus.appdetail") { false }
+        )
+
+        // Ứng dụng thường vẫn trả đúng package của nó nếu bị chặn
+        assertEquals(
+            "com.facebook.katana",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.facebook.katana") { it == "com.facebook.katana" }
+        )
+    }
 }

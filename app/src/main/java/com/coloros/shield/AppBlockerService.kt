@@ -39,6 +39,8 @@ class AppBlockerService : AccessibilityService() {
 
     private var scanPending = false
     private var isDismissingOverlay = false
+    private var lastActivityBlockPkg: String? = null
+    private var lastActivityBlockLogMs: Long = 0L
 
     private val debouncedScanRunnable = Runnable {
         scanPending = false
@@ -222,6 +224,7 @@ class AppBlockerService : AccessibilityService() {
         if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
             !prefs.isBlockingActiveNow() ||
             overlayBlocker.isShowing() ||
+            BlockerActivity.isActive ||
             isDismissingOverlay
         ) {
             return
@@ -242,7 +245,8 @@ class AppBlockerService : AccessibilityService() {
 
         val smartExclude = prefs.isSmartExcludeSubAppsEnabled()
         val isCompanionBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
-        var matchedPackage: String? = null
+        var matchedRulePackage: String? = null
+        var matchedObservedPackage: String? = null
         var appWindowCount = 0
         var sawNullRootAppWindow = false
         var sawGoogleHostWindow = false
@@ -263,16 +267,18 @@ class AppBlockerService : AccessibilityService() {
                     if (pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
                         sawGoogleHostWindow = true
                     }
-                    val candidateGroup = if (!pkg.isNullOrBlank() && pkg != packageName) {
-                        prefs.findActiveGroupForPackage(pkg, nowMs)
+                    val rulePkg = if (!pkg.isNullOrBlank() && pkg != packageName) {
+                        SystemGuardPackages.resolveEffectiveRulePackage(pkg, isCompanionBlocked)
                     } else null
+                    val candidateGroup = rulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
                     val inDetox = candidateGroup != null && GroupTimerHelper.isDetoxActiveNow(candidateGroup, nowMs)
-                    if (candidateGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(pkg!!, nowMs))) {
+                    if (rulePkg != null && candidateGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(rulePkg, nowMs))) {
                         val exemptSharedHost = smartExclude &&
-                            pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                            rulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
                             sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
                         if (!exemptSharedHost) {
-                            matchedPackage = pkg
+                            matchedRulePackage = rulePkg
+                            matchedObservedPackage = pkg
                             break
                         }
                     }
@@ -285,19 +291,21 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        if (matchedPackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
+        if (matchedRulePackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
                 if (eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
                     sawGoogleHostWindow = true
                 }
-                val fallbackGroup = prefs.findActiveGroupForPackage(eventPackage, nowMs)
+                val fallbackRulePkg = SystemGuardPackages.resolveEffectiveRulePackage(eventPackage, isCompanionBlocked)
+                val fallbackGroup = fallbackRulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
                 val inDetox = fallbackGroup != null && GroupTimerHelper.isDetoxActiveNow(fallbackGroup, nowMs)
-                if (fallbackGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(eventPackage, nowMs))) {
+                if (fallbackRulePkg != null && fallbackGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(fallbackRulePkg, nowMs))) {
                     val exemptSharedHost = smartExclude &&
-                        eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                        fallbackRulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
                         sharedHostTracker.shouldExemptGoogleHost(null, nowMs, isCompanionBlocked)
                     if (!exemptSharedHost) {
-                        matchedPackage = eventPackage
+                        matchedRulePackage = fallbackRulePkg
+                        matchedObservedPackage = eventPackage
                     }
                 }
             }
@@ -305,15 +313,40 @@ class AppBlockerService : AccessibilityService() {
 
         sharedHostTracker.clearIfHostNotVisible(sawGoogleHostWindow, nowMs)
 
-        if (matchedPackage != null) {
-            val activeGroup = prefs.findActiveGroupForPackage(matchedPackage, nowMs)
-            val label = OverlayDataFactory.resolveAppLabel(this, matchedPackage)
-            val launchData = OverlayDataFactory.buildLaunchData(prefs, matchedPackage, label, nowMs, activeGroup)
+        if (matchedRulePackage != null) {
+            val activeGroup = prefs.findActiveGroupForPackage(matchedRulePackage, nowMs)
+            val label = OverlayDataFactory.resolveAppLabel(this, matchedRulePackage)
+            val launchData = OverlayDataFactory.buildLaunchData(prefs, matchedRulePackage, label, nowMs, activeGroup)
+            val useFullScreenActivity =
+                SystemGuardPackages.isHideOverlaySensitive(matchedObservedPackage) ||
+                    SystemGuardPackages.isHideOverlaySensitive(matchedRulePackage)
+
+            if (useFullScreenActivity) {
+                if (!launchData.unlockAllowed) {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+                val launched = BlockerActivity.launch(this, matchedRulePackage)
+                if (launched) {
+                    if (lastActivityBlockPkg != matchedRulePackage || nowMs - lastActivityBlockLogMs >= BLOCK_LOG_DEDUPE_MS) {
+                        lastActivityBlockPkg = matchedRulePackage
+                        lastActivityBlockLogMs = nowMs
+                        prefs.recordLogEvent(
+                            type = "BLOCK",
+                            packageName = matchedRulePackage,
+                            label = label,
+                            minutes = 0,
+                            nowMs = nowMs
+                        )
+                    }
+                    return
+                }
+            }
+
             val shown = overlayBlocker.show(launchData)
             if (shown) {
                 prefs.recordLogEvent(
                     type = "BLOCK",
-                    packageName = matchedPackage,
+                    packageName = matchedRulePackage,
                     label = label,
                     minutes = 0,
                     nowMs = nowMs
@@ -500,6 +533,7 @@ class AppBlockerService : AccessibilityService() {
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
+        private const val BLOCK_LOG_DEDUPE_MS = 1500L
 
         @Volatile
         var isServiceConnected: Boolean = false

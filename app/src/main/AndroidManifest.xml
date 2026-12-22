@@ -41,6 +41,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Màn hình chặn Activity thực: không bị Android 12+ HIDE_OVERLAY_WINDOWS ẩn trên Cài đặt -->
+        <activity
+            android:name=".BlockerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ColorOSShield.Blocker"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Dịch vụ Trợ năng quét cửa sổ đa nhiệm & tự khóa lại khi hết giờ -->
         <service
             android:name=".AppBlockerService"

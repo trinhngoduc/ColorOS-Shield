@@ -43,6 +43,8 @@ class UsageStatsBlockerService : Service() {
     private var lastQueryEndMs = 0L
     private val windowTracker = ForegroundWindowTracker()
     private var screenInteractive = true
+    private var lastActivityBlockPkg: String? = null
+    private var lastActivityBlockLogMs: Long = 0L
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -223,7 +225,7 @@ class UsageStatsBlockerService : Service() {
         ingestUsageEvents(queryStart, nowMs)
         lastQueryEndMs = nowMs
 
-        if (overlayBlocker.isShowing() || isDismissingOverlay) return
+        if (overlayBlocker.isShowing() || BlockerActivity.isActive || isDismissingOverlay) return
 
         // Cho phép người dùng thao tác trong chính màn hình cấu hình của ColorOS Shield
         if (windowTracker.getLastResumedPackage() == packageName) return
@@ -231,26 +233,52 @@ class UsageStatsBlockerService : Service() {
         val visiblePackages = windowTracker.getVisiblePackages(excludePackage = packageName)
         if (visiblePackages.isEmpty()) return
 
-        var matchedPkg: String? = null
+        val isPackageBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
+        var matchedRulePkg: String? = null
+        var matchedObservedPkg: String? = null
         var matchedGroup: AppGroup? = null
         for (candidatePkg in visiblePackages) {
-            val activeGroup = prefs.findActiveGroupForPackage(candidatePkg, nowMs) ?: continue
+            val rulePkg = SystemGuardPackages.resolveEffectiveRulePackage(candidatePkg, isPackageBlocked) ?: continue
+            val activeGroup = prefs.findActiveGroupForPackage(rulePkg, nowMs) ?: continue
             val inDetox = GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
-            if (inDetox || !prefs.isTemporarilyUnlocked(candidatePkg, nowMs)) {
-                matchedPkg = candidatePkg
+            if (inDetox || !prefs.isTemporarilyUnlocked(rulePkg, nowMs)) {
+                matchedRulePkg = rulePkg
+                matchedObservedPkg = candidatePkg
                 matchedGroup = activeGroup
                 break
             }
         }
-        val currentPkg = matchedPkg ?: return
-        val label = OverlayDataFactory.resolveAppLabel(this, currentPkg)
-        val launchData = OverlayDataFactory.buildLaunchData(prefs, currentPkg, label, nowMs, matchedGroup)
+        val currentRulePkg = matchedRulePkg ?: return
+        val label = OverlayDataFactory.resolveAppLabel(this, currentRulePkg)
+        val launchData = OverlayDataFactory.buildLaunchData(prefs, currentRulePkg, label, nowMs, matchedGroup)
+        val useFullScreenActivity =
+            SystemGuardPackages.isHideOverlaySensitive(matchedObservedPkg) ||
+                SystemGuardPackages.isHideOverlaySensitive(currentRulePkg)
+
+        if (useFullScreenActivity) {
+            val launched = BlockerActivity.launch(this, currentRulePkg)
+            if (launched) {
+                if (lastActivityBlockPkg != currentRulePkg || nowMs - lastActivityBlockLogMs >= BLOCK_LOG_DEDUPE_MS) {
+                    lastActivityBlockPkg = currentRulePkg
+                    lastActivityBlockLogMs = nowMs
+                    prefs.recordLogEvent(
+                        type = "BLOCK",
+                        packageName = currentRulePkg,
+                        label = label,
+                        minutes = 0,
+                        nowMs = nowMs
+                    )
+                }
+                return
+            }
+        }
+
         val shown = overlayBlocker.show(launchData)
         if (shown) {
             stopPolling()
             prefs.recordLogEvent(
                 type = "BLOCK",
-                packageName = currentPkg,
+                packageName = currentRulePkg,
                 label = label,
                 minutes = 0,
                 nowMs = nowMs
@@ -478,6 +506,7 @@ class UsageStatsBlockerService : Service() {
         private const val MAX_LOOKBACK_MS = 120_000L
         private const val HIDE_AFTER_HOME_DELAY_MS = 450L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
+        private const val BLOCK_LOG_DEDUPE_MS = 1500L
 
         @Volatile
         var isServiceRunning: Boolean = false
