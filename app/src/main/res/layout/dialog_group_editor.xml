@@ -57,15 +57,13 @@
             android:textColor="#FFFFFF"
             android:textSize="14sp"
             android:textStyle="bold"
-            app:cornerRadius="12dp"
-            app:strokeColor="@color/divider_color"
-            app:strokeWidth="2dp" />
+            app:cornerRadius="20dp" />
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="2dp"
-        android:background="@color/divider_color" />
+        android:layout_height="1dp"
+        android:background="@color/divider_soft" />
 
     <ScrollView
         android:id="@+id/scrollGroupEditor"
@@ -644,22 +642,20 @@
 
             <CheckBox
                 android:id="@+id/cbGroupRequireMath"
+                style="@style/Widget.ColorOSShield.CheckBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:button="@drawable/checkbox_button"
                 android:text="@string/label_fric_require_math"
-                android:textColor="@color/text_primary"
-                android:textSize="12.5sp" />
+                android:textSize="13sp" />
 
             <CheckBox
                 android:id="@+id/cbGroupRequirePhrase"
+                style="@style/Widget.ColorOSShield.CheckBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:button="@drawable/checkbox_button"
                 android:text="@string/label_fric_require_phrase"
-                android:textColor="@color/text_primary"
-                android:textSize="12.5sp" />
+                android:textSize="13sp" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchGroupRequireReason"
@@ -724,11 +720,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 app:cardBackgroundColor="@color/surface_bg"
-                app:cardCornerRadius="12dp"
+                app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
                 app:cardPreventCornerOverlap="true"
-                app:strokeColor="@color/divider_color"
-                app:strokeWidth="1.5dp">
+                app:strokeColor="@color/divider_soft"
+                app:strokeWidth="1dp">
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvGroupApps"
@@ -864,9 +860,7 @@
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/divider_color"
-                app:strokeWidth="2dp" />
+                app:cornerRadius="16dp" />
         </LinearLayout>
 
         <!-- THẺ 7: KHU VỰC NHẠY CẢM (ĐẨY XUỐNG ĐÁY: TẠM DỪNG · TẠM TẮT · XÓA) -->
@@ -910,7 +904,7 @@
                 android:layout_marginTop="6dp"
                 android:background="@drawable/bg_card_cream"
                 android:padding="10dp"
-                android:textColor="@color/status_warning"
+                android:textColor="@color/accent_dark"
                 android:textSize="12.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
@@ -1030,12 +1024,12 @@
                 android:minHeight="44dp"
                 android:text="@string/btn_pause_group_custom"
                 android:textAllCaps="false"
-                android:textColor="@color/warning_dark"
+                android:textColor="@color/accent_dark"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/divider_color"
-                app:strokeWidth="1.5dp" />
+                app:cornerRadius="14dp"
+                app:strokeColor="@color/divider_soft"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnResumeGroupNow"
@@ -1068,12 +1062,12 @@
                 android:minHeight="44dp"
                 android:text="@string/btn_disable_group_friction"
                 android:textAllCaps="false"
-                android:textColor="@color/warning_dark"
+                android:textColor="@color/accent_dark"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:cornerRadius="12dp"
-                app:strokeColor="@color/divider_color"
-                app:strokeWidth="1.5dp" />
+                app:cornerRadius="14dp"
+                app:strokeColor="@color/divider_soft"
+                app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDeleteGroup"

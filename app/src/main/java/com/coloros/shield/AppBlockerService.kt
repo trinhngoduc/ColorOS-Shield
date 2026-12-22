@@ -2,9 +2,15 @@ package com.coloros.shield
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,16 +20,17 @@ import android.view.accessibility.AccessibilityWindowInfo
 import java.util.Calendar
 
 /**
- * Dịch vụ Trợ năng cho ColorOS 16 (Oppo) kết hợp:
+ * Dịch vụ Trợ năng cho ColorOS 16 (Oppo):
  * - Chống chớp tắt Overlay tuyệt đối (3 nguyên tắc cốt lõi).
- * - Tính năng kiểu ScreenZen: tạm dừng hít thở tăng dần, chọn/nhập số phút mỗi lần mở,
- *   giới hạn số lần & tổng phút mỗi ngày, tự khóa lại đúng lúc hết giờ.
+ * - Kết hợp Handler + AlarmManager (setAndAllowWhileIdle) + ACTION_SCREEN_ON để tự khóa lại đúng giờ kể cả sau Doze.
  */
 class AppBlockerService : AccessibilityService() {
 
     private lateinit var prefs: PrefsManager
     private lateinit var overlayBlocker: OverlayBlocker
+    private lateinit var alarmManager: AlarmManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var receiverRegistered = false
 
     @Volatile
     private var lastEventPackage: String? = null
@@ -61,25 +68,25 @@ class AppBlockerService : AccessibilityService() {
     }
 
     private val nextWakeupRunnable = Runnable {
-        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
-            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
+        handleWakeupCheck()
+    }
+
+    private val wakeupReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!::prefs.isInitialized || !::overlayBlocker.isInitialized) return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_USER_PRESENT,
+                ACTION_WAKEUP_CHECK -> handleWakeupCheck()
+            }
         }
-        scheduleNextWakeupTimers()
     }
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == PrefsManager.KEY_BLOCKING_ENABLED ||
-            key == PrefsManager.KEY_BLOCKED_PACKAGES ||
             key == PrefsManager.KEY_APP_GROUPS_JSON ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
-            key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
-            key == PrefsManager.KEY_SCHEDULE_ENABLED ||
-            key == PrefsManager.KEY_SCHEDULE_STRICT ||
-            key == PrefsManager.KEY_SCHEDULE_START_HOUR ||
-            key == PrefsManager.KEY_SCHEDULE_START_MINUTE ||
-            key == PrefsManager.KEY_SCHEDULE_END_HOUR ||
-            key == PrefsManager.KEY_SCHEDULE_END_MINUTE ||
-            key == PrefsManager.KEY_SCHEDULE_DAYS
+            key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON
         ) {
             mainHandler.post {
                 scheduleNextWakeupTimers()
@@ -99,6 +106,7 @@ class AppBlockerService : AccessibilityService() {
         super.onServiceConnected()
         prefs = PrefsManager.getInstance(applicationContext)
         prefs.registerChangeListener(prefsListener)
+        alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
         overlayBlocker = OverlayBlocker(
             context = this,
@@ -110,6 +118,8 @@ class AppBlockerService : AccessibilityService() {
             }
         )
 
+        registerWakeupReceiver()
+
         val info = serviceInfo ?: AccessibilityServiceInfo()
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOWS_CHANGED
@@ -120,12 +130,42 @@ class AppBlockerService : AccessibilityService() {
         serviceInfo = info
 
         isServiceConnected = true
-        Log.i(TAG, "AppBlockerService đã kết nối (ScreenZen + anti-flicker).")
+        Log.i(TAG, "AppBlockerService đã kết nối (ScreenZen + Doze wakeup + anti-flicker).")
 
+        prefs.pruneExpiredSessions()
         scheduleNextWakeupTimers()
         if (prefs.isBlockingActiveNow()) {
             scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
         }
+    }
+
+    private fun registerWakeupReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(ACTION_WAKEUP_CHECK)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(wakeupReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(wakeupReceiver, filter)
+            }
+            receiverRegistered = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể đăng ký wakeupReceiver: ${t.message}")
+        }
+    }
+
+    private fun handleWakeupCheck() {
+        if (!::prefs.isInitialized || !::overlayBlocker.isInitialized) return
+        prefs.pruneExpiredSessions()
+        if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
+            scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
+        }
+        scheduleNextWakeupTimers()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -138,7 +178,6 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        // Nguyên tắc 1: Bỏ qua ngay sự kiện phát sinh từ chính ColorOS Shield.
         val eventPkg = event.packageName?.toString()
         if (eventPkg == packageName) {
             return
@@ -148,7 +187,6 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        // Nguyên tắc 1 & 2: Khi Overlay đang hiển thị hoặc đang chờ ẩn, không quét đè và không tự ẩn.
         if (overlayBlocker.isShowing() || isDismissingOverlay) {
             return
         }
@@ -157,7 +195,6 @@ class AppBlockerService : AccessibilityService() {
             lastEventPackage = eventPkg
         }
 
-        // Nguyên tắc 3: Coalescing debounce tối thiểu 180ms.
         scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
     }
 
@@ -166,9 +203,8 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        val blockedPackages = prefs.getBlockedPackages()
         val appGroups = prefs.getAppGroups()
-        if (blockedPackages.isEmpty() && appGroups.isEmpty()) {
+        if (appGroups.isEmpty() && prefs.getBlockedPackages().isEmpty()) {
             return
         }
 
@@ -214,7 +250,6 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        // Fallback an toàn cho PiP / game / video khi window.root == null.
         if (matchedPackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
                 val fallbackGroup = prefs.findActiveGroupForPackage(eventPackage, nowMs)
@@ -276,7 +311,7 @@ class AppBlockerService : AccessibilityService() {
         } else {
             0
         }
-        val prompts = ScreenZenLogic.MINDFUL_PROMPTS
+        val prompts = prefs.getCustomMindfulPrompts()
         val promptText = prompts[(opensToday + prefs.getTodayTurnBacks(nowMs)) % prompts.size]
 
         return OverlayLaunchData(
@@ -297,12 +332,6 @@ class AppBlockerService : AccessibilityService() {
         )
     }
 
-    /**
-     * Điểm ẩn khi bấm "Quay lại / Về màn hình chính":
-     * 1. Ghi nhận 1 lần tự chủ (turn-back) nếu ở chế độ có thể mở.
-     * 2. Gọi GLOBAL_ACTION_HOME trước.
-     * 3. Chờ 400ms rồi mới ẩn Overlay để chống nháy màn hình.
-     */
     private fun handleOverlayGoHome(pkg: String, label: String, countAsTurnBack: Boolean) {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
@@ -319,10 +348,6 @@ class AppBlockerService : AccessibilityService() {
         mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
     }
 
-    /**
-     * Điểm ẩn khi người dùng chọn/nhập số phút và bấm "Mở X phút":
-     * Lưu token mở tạm -> hẹn giờ tự khóa lại khi hết phút -> gỡ Overlay nhẹ nhàng (không về HOME).
-     */
     private fun handleOverlayUnlockSession(pkg: String, label: String, minutes: Int) {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
@@ -381,6 +406,16 @@ class AppBlockerService : AccessibilityService() {
         mainHandler.removeCallbacks(hideOverlayAfterUnlockRunnable)
     }
 
+    private fun wakeupPendingIntent(): PendingIntent {
+        val intent = Intent(ACTION_WAKEUP_CHECK).setPackage(packageName)
+        return PendingIntent.getBroadcast(
+            this,
+            ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     private fun scheduleNextWakeupTimers() {
         mainHandler.removeCallbacks(nextWakeupRunnable)
 
@@ -393,6 +428,29 @@ class AppBlockerService : AccessibilityService() {
         }
         val safeDelay = rawDelay.coerceAtMost(MAX_WAKEUP_DELAY_MS)
         mainHandler.postDelayed(nextWakeupRunnable, safeDelay)
+
+        if (::alarmManager.isInitialized) {
+            try {
+                val triggerAtMs = nowMs + safeDelay
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMs,
+                    wakeupPendingIntent()
+                )
+            } catch (t: Throwable) {
+                Log.w(TAG, "Không thể đặt AlarmManager wakeup: ${t.message}")
+            }
+        }
+    }
+
+    private fun cancelWakeupAlarm() {
+        if (::alarmManager.isInitialized) {
+            try {
+                alarmManager.cancel(wakeupPendingIntent())
+            } catch (_: Throwable) {
+                // Ignore if already canceled.
+            }
+        }
     }
 
     private fun resolveAppLabel(pkg: String): String {
@@ -438,6 +496,15 @@ class AppBlockerService : AccessibilityService() {
         isDismissingOverlay = false
         cancelPendingScan()
         cancelPendingHide()
+        cancelWakeupAlarm()
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(wakeupReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Already unregistered.
+            }
+            receiverRegistered = false
+        }
         mainHandler.removeCallbacksAndMessages(null)
         if (::prefs.isInitialized) {
             prefs.unregisterChangeListener(prefsListener)
@@ -449,6 +516,8 @@ class AppBlockerService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AppBlockerService"
+        private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_WAKEUP_CHECK"
+        private const val ALARM_REQUEST_CODE = 2048
         private const val NOTIFICATION_TIMEOUT_MS = 100L
         private const val EVENT_DEBOUNCE_MS = 180L
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L

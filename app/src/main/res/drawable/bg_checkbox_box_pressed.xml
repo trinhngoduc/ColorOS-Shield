@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Pressed state with soft mint tint -->
+    <path
+        android:fillColor="@color/accent_soft"
+        android:pathData="M7,2.75H17A4.25,4.25 0,0 1,21.25 7V17A4.25,4.25 0,0 1,17 21.25H7A4.25,4.25 0,0 1,2.75 17V7A4.25,4.25 0,0 1,7 2.75Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="@color/accent_dark" />
+</vector>

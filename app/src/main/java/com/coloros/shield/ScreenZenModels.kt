@@ -95,6 +95,14 @@ data class BlockLogEntry(
     val reason: String = ""
 )
 
+data class DailyStatPoint(
+    val dateKey: String,
+    val label: String,
+    val turnBacks: Int,
+    val minutesUsed: Int,
+    val blocks: Int
+)
+
 object ScheduleHelper {
 
     val DAY_ORDER: List<Int> = listOf(
@@ -490,7 +498,11 @@ object ScreenZenLogic {
         "Hít thở sâu một nhịp. Bạn có thật sự cần mở ứng dụng này lúc này?",
         "Mở vì có việc cụ thể hay chỉ vì thói quen lướt vô thức?",
         "Hãy đặt rõ số phút cần dùng — hết giờ hệ thống sẽ tự khóa lại ngay.",
-        "Đóng ngay lúc này để cộng thêm 1 lần tự chủ cho chuỗi ngày kỷ luật."
+        "Đóng ngay lúc này để cộng thêm 1 lần tự chủ cho chuỗi ngày kỷ luật.",
+        "5 phút nữa nhìn lại, bạn có tiếc vì đã mở ứng dụng này không?",
+        "Tâm trí đang cần nghỉ ngơi hay đang tìm cách né việc quan trọng?",
+        "Hãy làm xong một việc nhỏ trước, phần thưởng sẽ ngon hơn nhiều.",
+        "Cất điện thoại xuống 30 giây và nhìn ra xa để mắt được thư giãn."
     )
 
     fun computePauseSeconds(basePauseSeconds: Int, extraPerOpenSeconds: Int, opensToday: Int): Int {
@@ -652,11 +664,15 @@ data class FrictionChallenge(
 
 object FrictionLogic {
 
-    private val PHRASES = listOf(
+    val DEFAULT_PHRASES = listOf(
         "toi chu dong chon tam dung",
         "toi chiu trach nhiem ve gio giac",
         "dung lai de tap trung tot hon",
-        "het tam nghi toi se khoa lai"
+        "het tam nghi toi se khoa lai",
+        "toi khong mo theo thoi quen nua",
+        "giu ky luat vi muc tieu cua minh",
+        "chi mo khi that su can thiet",
+        "bao ve thoi gian va su tap trung"
     )
 
     fun normalizePhrase(input: String): String {
@@ -682,17 +698,22 @@ object FrictionLogic {
         return Pair(best.friction, best.name)
     }
 
-    fun createChallenge(cfg: GroupFrictionConfig, seed: Long = System.currentTimeMillis()): FrictionChallenge {
+    fun createChallenge(
+        cfg: GroupFrictionConfig,
+        seed: Long = System.currentTimeMillis(),
+        customPhrases: List<String> = emptyList()
+    ): FrictionChallenge {
         val s = kotlin.math.abs((seed % 100_000L).toInt())
         val a = 12 + (s % 14)
         val b = 4 + ((s ushr 3) % 7)
         val c = 7 + ((s ushr 6) % 19)
+        val phrasePool = customPhrases.map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { DEFAULT_PHRASES }
         return FrictionChallenge(
             level = cfg.level,
             waitSeconds = cfg.waitSeconds.coerceIn(0, 120),
             mathPrompt = if (cfg.requireMath) "$a × $b + $c = ?" else null,
             mathAnswer = if (cfg.requireMath) a * b + c else null,
-            phrasePrompt = if (cfg.requirePhrase) PHRASES[s % PHRASES.size] else null,
+            phrasePrompt = if (cfg.requirePhrase) phrasePool[s % phrasePool.size] else null,
             requireReason = cfg.requireReason,
             minReasonLength = cfg.minReasonLength.coerceIn(5, 80),
             requireFinalConfirm = cfg.requireFinalConfirm,
@@ -748,19 +769,31 @@ object FrictionLogic {
         return parts.joinToString(" → ")
     }
 
+    fun isGroupLockedByStrictOrDetox(
+        group: AppGroup,
+        calendar: Calendar = Calendar.getInstance(),
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        return GroupTimerHelper.isDetoxActiveNow(group, nowMs) || (
+            group.enabled &&
+                !GroupTimerHelper.isPausedNow(group, nowMs) &&
+                group.friction.lockDuringStrictSchedule &&
+                ScheduleHelper.isWithinSchedule(group.schedule, calendar) &&
+                (group.rules.mode == BlockMode.STRICT || ScheduleHelper.isStrictNow(group.schedule, calendar))
+            )
+    }
+
     fun findActiveStrictGroup(
         groups: List<AppGroup>,
         calendar: Calendar = Calendar.getInstance(),
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        scopedGroupId: String? = null
     ): AppGroup? {
-        return groups.firstOrNull { g ->
-            GroupTimerHelper.isDetoxActiveNow(g, nowMs) || (
-                g.enabled &&
-                    !GroupTimerHelper.isPausedNow(g, nowMs) &&
-                    g.friction.lockDuringStrictSchedule &&
-                    ScheduleHelper.isWithinSchedule(g.schedule, calendar) &&
-                    (g.rules.mode == BlockMode.STRICT || ScheduleHelper.isStrictNow(g.schedule, calendar))
-                )
+        val candidates = if (scopedGroupId != null) {
+            groups.filter { it.id == scopedGroupId }
+        } else {
+            groups
         }
+        return candidates.firstOrNull { isGroupLockedByStrictOrDetox(it, calendar, nowMs) }
     }
 }

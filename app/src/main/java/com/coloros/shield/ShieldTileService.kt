@@ -1,5 +1,8 @@
 package com.coloros.shield
 
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -29,11 +32,11 @@ class ShieldTileService : TileService() {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startActivityAndCollapse(
-                    android.app.PendingIntent.getActivity(
+                    PendingIntent.getActivity(
                         this,
                         101,
                         openApp,
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                 )
             } else {
@@ -60,5 +63,18 @@ class ShieldTileService : TileService() {
             }
         }
         tile.updateTile()
+    }
+
+    companion object {
+        fun requestTileRefresh(context: Context) {
+            try {
+                requestListeningState(
+                    context.applicationContext,
+                    ComponentName(context.applicationContext, ShieldTileService::class.java)
+                )
+            } catch (_: Exception) {
+                // Thiết bị/hệ thống có thể từ chối khi Tile chưa được ghim.
+            }
+        }
     }
 }

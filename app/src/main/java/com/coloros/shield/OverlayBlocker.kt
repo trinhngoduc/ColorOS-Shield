@@ -1,6 +1,11 @@
 package com.coloros.shield
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.CountDownTimer
@@ -16,10 +21,13 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 
 /**
@@ -44,6 +52,7 @@ class OverlayBlocker(
     private var currentlyShowing = false
 
     private var pauseTimer: CountDownTimer? = null
+    private var breathingAnimator: ObjectAnimator? = null
 
     fun isShowing(): Boolean = currentlyShowing && overlayView != null
 
@@ -64,22 +73,35 @@ class OverlayBlocker(
         }
 
         val themedContext = ContextThemeWrapper(context, R.style.Theme_ColorOSShield)
-        val view = LayoutInflater.from(themedContext).inflate(R.layout.overlay_blocker, null)
+        val contentView = LayoutInflater.from(themedContext).inflate(R.layout.overlay_blocker, null)
 
-        view.isClickable = true
-        view.isFocusable = true
-        view.isFocusableInTouchMode = true
-        view.setOnTouchListener { _, _ -> true }
-        view.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                onTurnBackHomeRequested(data.packageName, data.appLabel, data.unlockAllowed && !data.isPreviewMode)
-                true
-            } else {
-                false
-            }
+        val handleBackAction: () -> Unit = {
+            onTurnBackHomeRequested(data.packageName, data.appLabel, data.unlockAllowed && !data.isPreviewMode)
         }
 
-        bindOverlayContent(themedContext, view, data)
+        val view = object : android.widget.FrameLayout(themedContext) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    handleBackAction()
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            addView(
+                contentView,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            isClickable = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnTouchListener { _, _ -> true }
+        }
+
+        bindOverlayContent(themedContext, contentView, data)
 
         return try {
             windowManager.addView(view, createOverlayLayoutParams())
@@ -96,6 +118,7 @@ class OverlayBlocker(
     }
 
     private fun bindOverlayContent(themedContext: Context, view: View, data: OverlayLaunchData) {
+        val ivOrb = view.findViewById<ImageView?>(R.id.ivOverlayOrb)
         val tvTitle = view.findViewById<TextView>(R.id.tvOverlayTitle)
         val tvAppName = view.findViewById<TextView>(R.id.tvBlockedAppName)
         val tvContextMeta = view.findViewById<TextView>(R.id.tvOverlayContextMeta)
@@ -108,6 +131,8 @@ class OverlayBlocker(
         val tvBudgetHint = view.findViewById<TextView>(R.id.tvSessionBudgetHint)
         val btnUnlock = view.findViewById<MaterialButton>(R.id.btnOverlayUnlock)
         val btnTurnBack = view.findViewById<MaterialButton>(R.id.btnOverlayGoHome)
+
+        startBreathingOrb(ivOrb)
 
         val presetButtons = listOf(
             view.findViewById<MaterialButton>(R.id.btnPreset1) to 1,
@@ -165,6 +190,22 @@ class OverlayBlocker(
             data.maxGrantableMinutes
         )
 
+        val selectedBg = ColorStateList.valueOf(ContextCompat.getColor(themedContext, R.color.overlay_accent))
+        val selectedStroke = ColorStateList.valueOf(ContextCompat.getColor(themedContext, R.color.overlay_accent_bright))
+        val unselectedBg = ColorStateList.valueOf(ContextCompat.getColor(themedContext, R.color.overlay_card_bg))
+        val unselectedStroke = ColorStateList.valueOf(Color.parseColor("#34416E"))
+
+        fun updatePresetChipHighlight(selectedMins: Int?) {
+            for ((button, mins) in presetButtons) {
+                val active = selectedMins != null && mins == selectedMins && button.isEnabled
+                button.backgroundTintList = if (active) selectedBg else unselectedBg
+                button.strokeColor = if (active) selectedStroke else unselectedStroke
+                button.setTextColor(
+                    if (active) Color.WHITE else ContextCompat.getColor(themedContext, R.color.overlay_text_primary)
+                )
+            }
+        }
+
         fun updateUnlockButtonLabel(): Int? {
             val valid = ScreenZenLogic.clampSessionMinutes(
                 etMinutes.text?.toString().orEmpty(),
@@ -173,22 +214,26 @@ class OverlayBlocker(
             if (valid != null) {
                 btnUnlock.text = themedContext.getString(R.string.overlay_button_unlock_minutes, valid)
                 btnUnlock.isEnabled = true
+                btnUnlock.alpha = 1f
             } else {
                 btnUnlock.text = themedContext.getString(R.string.overlay_button_enter_minutes)
                 btnUnlock.isEnabled = false
+                btnUnlock.alpha = 0.55f
             }
+            updatePresetChipHighlight(valid)
             return valid
         }
 
         for ((button, mins) in presetButtons) {
             button.isEnabled = mins <= data.maxGrantableMinutes
-            button.alpha = if (button.isEnabled) 1f else 0.4f
+            button.alpha = if (button.isEnabled) 1f else 0.35f
             button.setOnClickListener {
                 etMinutes.setText(mins.toString())
                 etMinutes.setSelection(etMinutes.text.length)
                 updateUnlockButtonLabel()
             }
         }
+        updatePresetChipHighlight(defaultMinutes)
 
         etMinutes.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -277,9 +322,32 @@ class OverlayBlocker(
         }
     }
 
+    private fun startBreathingOrb(orb: ImageView?) {
+        stopBreathingOrb()
+        orb ?: return
+        breathingAnimator = ObjectAnimator.ofPropertyValuesHolder(
+            orb,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 0.94f, 1.05f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.94f, 1.05f),
+            PropertyValuesHolder.ofFloat(View.ALPHA, 0.88f, 1f)
+        ).apply {
+            duration = 2600L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+    }
+
+    private fun stopBreathingOrb() {
+        breathingAnimator?.cancel()
+        breathingAnimator = null
+    }
+
     private fun cancelPauseTimer() {
         pauseTimer?.cancel()
         pauseTimer = null
+        stopBreathingOrb()
     }
 
     private fun createOverlayLayoutParams(): WindowManager.LayoutParams {
@@ -287,8 +355,7 @@ class OverlayBlocker(
         // và KHÔNG đặt FLAG_NOT_FOCUSABLE (cho phép nhập số phút trực tiếp vào EditText).
         val flags = (WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) and
+            WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) and
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
 
         return WindowManager.LayoutParams(

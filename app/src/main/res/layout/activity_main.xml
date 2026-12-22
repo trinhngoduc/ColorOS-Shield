@@ -43,67 +43,106 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
 
-                <!-- Thẻ trạng thái bảo vệ chỉ đọc -->
+                <!-- Thẻ trạng thái hero gradient kèm hình minh họa khiên kính -->
                 <LinearLayout
+                    android:id="@+id/cardHeroStatus"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="16dp"
                     android:background="@drawable/bg_card_mint"
+                    android:elevation="2dp"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="18dp">
 
-                    <TextView
-                        android:id="@+id/tvStatusBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/status_badge_active"
-                        android:textColor="@color/status_ok"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvStatusTitle"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="@string/status_title_active"
-                        android:textColor="@color/text_primary"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvStatusBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_badge_frosted"
+                                android:letterSpacing="0.06"
+                                android:paddingHorizontal="10dp"
+                                android:paddingVertical="4dp"
+                                android:text="@string/status_badge_active"
+                                android:textColor="#FFFFFF"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvStatusTitle"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:lineSpacingExtra="2dp"
+                                android:text="@string/status_title_active"
+                                android:textColor="#FFFFFF"
+                                android:textSize="19sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <com.google.android.material.imageview.ShapeableImageView
+                            android:layout_width="78dp"
+                            android:layout_height="78dp"
+                            android:layout_marginStart="12dp"
+                            android:contentDescription="@string/app_name"
+                            android:padding="2dp"
+                            android:scaleType="centerCrop"
+                            android:src="@drawable/ic_shield_logo_1797935348390"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.ColorOSShield.HeroImage"
+                            app:strokeColor="#40FFFFFF"
+                            app:strokeWidth="1dp" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/tvStatusSubtitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="10dp"
+                        android:lineSpacingExtra="2dp"
                         android:text="@string/status_subtitle_friction_hint"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
+                        android:textColor="#E6FFFFFF"
+                        android:textSize="12.5sp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnQuickEnableProtection"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="12dp"
+                        android:layout_height="46dp"
+                        android:layout_marginTop="14dp"
                         android:text="@string/btn_resume_now"
                         android:textAllCaps="false"
+                        android:textColor="@color/accent_dark"
+                        android:textStyle="bold"
                         android:visibility="gone"
-                        app:backgroundTint="@color/accent_primary"
-                        app:cornerRadius="12dp" />
+                        app:backgroundTint="#FFFFFF"
+                        app:cornerRadius="14dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnGoToProtectionTab"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="36dp"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="8dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:paddingHorizontal="0dp"
+                        android:paddingHorizontal="12dp"
                         android:text="@string/link_open_protection_settings"
                         android:textAllCaps="false"
-                        android:textColor="@color/accent_primary"
-                        android:textSize="13sp" />
+                        android:textColor="#FFFFFF"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="#24FFFFFF"
+                        app:cornerRadius="999dp" />
                 </LinearLayout>
 
                 <!-- Cảnh báo thiếu quyền (ẩn khi đủ 2 quyền bắt buộc) -->
@@ -112,7 +151,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_card_surface"
+                    android:background="@drawable/bg_card_rose"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:padding="14dp"
@@ -133,6 +172,7 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/tvPermWarningSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
@@ -143,7 +183,6 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnFixPermissions"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="36dp"
                         android:layout_marginStart="8dp"
@@ -151,26 +190,30 @@
                         android:insetBottom="0dp"
                         android:text="@string/btn_grant_permission"
                         android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
                         android:textSize="12sp"
-                        app:cornerRadius="10dp" />
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/status_missing"
+                        app:cornerRadius="18dp" />
                 </LinearLayout>
 
                 <!-- Hàng 3 KPI tự chủ -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:baselineAligned="false"
                     android:orientation="horizontal">
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
+                        android:layout_marginEnd="5dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_card_surface"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="14dp">
 
                         <TextView
                             android:id="@+id/tvStatTurnBacks"
@@ -178,13 +221,13 @@
                             android:layout_height="wrap_content"
                             android:text="0"
                             android:textColor="@color/accent_primary"
-                            android:textSize="20sp"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
+                            android:layout_marginTop="3dp"
                             android:text="@string/stat_turn_backs_label"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
@@ -193,25 +236,26 @@
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="3dp"
+                        android:layout_marginHorizontal="4dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_card_surface"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="14dp">
 
                         <TextView
                             android:id="@+id/tvStatStreak"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="0 ngày"
-                            android:textColor="@color/text_primary"
-                            android:textSize="18sp"
+                            android:textColor="@color/group_violet"
+                            android:textSize="19sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
+                            android:layout_marginTop="3dp"
                             android:text="@string/stat_streak_label"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
@@ -220,29 +264,105 @@
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="5dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_card_surface"
                         android:orientation="vertical"
-                        android:padding="12dp">
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="14dp">
 
                         <TextView
                             android:id="@+id/tvStatMinutes"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="0p"
-                            android:textColor="@color/text_primary"
-                            android:textSize="20sp"
+                            android:textColor="@color/group_amber"
+                            android:textSize="22sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
+                            android:layout_marginTop="3dp"
                             android:text="@string/stat_minutes_label"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
+                </LinearLayout>
+
+                <!-- Thống kê 7 ngày gần nhất -->
+                <LinearLayout
+                    android:id="@+id/cardWeeklyStats"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/weekly_stats_title"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14.5sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnWeeklyTurnBacks"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:layout_marginEnd="4dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="@string/weekly_tab_turnbacks"
+                            android:textAllCaps="false"
+                            android:textSize="11sp"
+                            app:cornerRadius="10dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnWeeklyMinutes"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="32dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp"
+                            android:paddingHorizontal="10dp"
+                            android:text="@string/weekly_tab_minutes"
+                            android:textAllCaps="false"
+                            android:textSize="11sp"
+                            app:cornerRadius="10dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvWeeklySummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
+
+                    <LinearLayout
+                        android:id="@+id/weeklyChartContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="bottom"
+                        android:minHeight="108dp"
+                        android:orientation="horizontal" />
                 </LinearLayout>
 
                 <!-- Phiên mở tạm đang chạy (chỉ hiện khi có phiên) -->
@@ -717,9 +837,51 @@
                             android:textColor="@color/text_primary"
                             android:textSize="12sp"
                             android:textStyle="bold"
-                            app:cornerRadius="10dp"
-                            app:strokeColor="@color/divider_color" />
+                            app:cornerRadius="12dp"
+                            app:strokeColor="@color/divider_soft" />
                     </LinearLayout>
+                </LinearLayout>
+
+                <!-- Câu nhắc tỉnh thức & câu cam kết riêng -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_card_surface"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/custom_prompts_section_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="@string/custom_prompts_section_desc"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnEditCustomPrompts"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="38dp"
+                        android:layout_marginTop="10dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="@string/btn_edit_custom_prompts"
+                        android:textAllCaps="false"
+                        android:textColor="@color/accent_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/accent_primary" />
                 </LinearLayout>
 
                 <!-- Nhật ký gần đây -->
@@ -884,7 +1046,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_card_cream"
+                    android:background="@drawable/bg_card_rose"
                     android:orientation="vertical"
                     android:padding="14dp">
 
@@ -892,7 +1054,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/danger_zone_title"
-                        android:textColor="@color/status_warning"
+                        android:textColor="@color/status_missing"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -940,15 +1102,15 @@
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="2dp"
-        android:background="@color/divider_color" />
+        android:layout_height="1dp"
+        android:background="@color/divider_soft" />
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/card_bg"
-        app:itemActiveIndicatorStyle="@null"
+        app:itemActiveIndicatorStyle="@style/Widget.ColorOSShield.BottomNavIndicator"
         app:itemIconTint="@color/bottom_nav_selector"
         app:itemTextColor="@color/bottom_nav_selector"
         app:labelVisibilityMode="labeled"

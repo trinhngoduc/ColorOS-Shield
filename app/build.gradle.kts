@@ -29,6 +29,12 @@ android {
     }
 
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasFixedSigning) {
             create("fixed") {
                 storeFile = fixedKeystoreFile
@@ -51,9 +57,7 @@ android {
             }
         }
         debug {
-            if (hasFixedSigning) {
-                signingConfig = signingConfigs.getByName("fixed")
-            }
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
     }
 
@@ -72,4 +76,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    testImplementation("junit:junit:4.13.2")
 }

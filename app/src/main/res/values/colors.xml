@@ -1,37 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="surface_bg">#FFF9EE</color>
+    <!-- Obsidian Indigo & Cool Alabaster Palette (Opal × Apple Focus) -->
+    <color name="surface_bg">#F4F5FA</color>
     <color name="card_bg">#FFFFFF</color>
-    <color name="card_cream">#FFF4D9</color>
-    <color name="card_mint">#E2F7F2</color>
-    <color name="card_rose">#FFF0F2</color>
-    <color name="card_violet">#F5F0FF</color>
-    <color name="divider_color">#1D3236</color>
-    <color name="divider_soft">#E5D9C3</color>
-    <color name="text_primary">#1D3236</color>
-    <color name="text_secondary">#526B70</color>
-    <color name="accent_primary">#129A8B</color>
-    <color name="accent_dark">#0B5E56</color>
-    <color name="accent_soft">#E2F7F2</color>
+    <color name="card_cream">#EEF0FF</color>
+    <color name="card_mint">#E8EAFF</color>
+    <color name="card_rose">#FFF1F4</color>
+    <color name="card_violet">#F4F0FF</color>
+    <color name="divider_color">#C7CDE0</color>
+    <color name="divider_soft">#E4E7F2</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#5B647A</color>
+    <color name="accent_primary">#4F46E5</color>
+    <color name="accent_dark">#3730A3</color>
+    <color name="accent_soft">#E8EAFF</color>
 
-    <color name="status_ok">#129A8B</color>
-    <color name="status_warning">#D07A06</color>
-    <color name="warning_dark">#9A5B04</color>
-    <color name="status_missing">#D13F54</color>
+    <color name="hero_start">#0E1528</color>
+    <color name="hero_center">#1E1B4B</color>
+    <color name="hero_end">#3730A3</color>
 
-    <color name="group_coral">#E85B70</color>
-    <color name="group_violet">#8361CC</color>
-    <color name="violet_dark">#53398A</color>
-    <color name="violet_btn">#7A4FD1</color>
-    <color name="group_amber">#DC8B12</color>
-    <color name="group_blue">#3483CC</color>
-    <color name="group_teal">#129A8B</color>
+    <color name="status_ok">#4F46E5</color>
+    <color name="status_warning">#C26B06</color>
+    <color name="warning_dark">#8A4B04</color>
+    <color name="status_missing">#E11D48</color>
 
-    <color name="overlay_scrim">#F2182930</color>
-    <color name="overlay_card_bg">#FFF9EE</color>
-    <color name="overlay_card_stroke">#1D3236</color>
-    <color name="overlay_text_primary">#1D3236</color>
-    <color name="overlay_text_secondary">#526B70</color>
-    <color name="overlay_accent">#129A8B</color>
-    <color name="overlay_accent_soft">#E2F7F2</color>
+    <color name="group_coral">#E11D48</color>
+    <color name="group_violet">#7C3AED</color>
+    <color name="violet_dark">#4C1D95</color>
+    <color name="violet_btn">#6D28D9</color>
+    <color name="group_amber">#D97706</color>
+    <color name="group_blue">#2563EB</color>
+    <color name="group_teal">#0284C7</color>
+
+    <!-- Atmospheric Dark Glass Blocking Overlay -->
+    <color name="overlay_scrim">#F0070B16</color>
+    <color name="overlay_card_bg">#12192C</color>
+    <color name="overlay_card_stroke">#2E3A63</color>
+    <color name="overlay_surface_glass">#1A223B</color>
+    <color name="overlay_text_primary">#F8FAFC</color>
+    <color name="overlay_text_secondary">#9AA6C1</color>
+    <color name="overlay_accent">#6366F1</color>
+    <color name="overlay_accent_bright">#818CF8</color>
+    <color name="overlay_accent_soft">#232C50</color>
+    <color name="overlay_pill_text">#C7D2FE</color>
+    <color name="overlay_warning_text">#FCD34D</color>
 </resources>

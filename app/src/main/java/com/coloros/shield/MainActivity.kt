@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabProtection: View
 
     // Tab 1: Overview (no casual OFF / Snooze buttons!)
+    private lateinit var cardHeroStatus: View
     private lateinit var tvStatusBadge: TextView
     private lateinit var tvStatusTitle: TextView
     private lateinit var tvStatusSubtitle: TextView
@@ -68,7 +69,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatStreak: TextView
     private lateinit var tvStatMinutes: TextView
     private lateinit var cardPermissionsWarning: View
+    private lateinit var tvPermWarningSubtitle: TextView
     private lateinit var btnFixPermissions: MaterialButton
+    private lateinit var btnWeeklyTurnBacks: MaterialButton
+    private lateinit var btnWeeklyMinutes: MaterialButton
+    private lateinit var tvWeeklySummary: TextView
+    private lateinit var weeklyChartContainer: LinearLayout
     private lateinit var cardActiveSessions: View
     private lateinit var activeSessionsContainer: LinearLayout
     private lateinit var overviewGroupsContainer: LinearLayout
@@ -91,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestOverlay: MaterialButton
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
+    private lateinit var btnEditCustomPrompts: MaterialButton
     private lateinit var btnFilterAll: MaterialButton
     private lateinit var btnFilterBlock: MaterialButton
     private lateinit var btnFilterUnlock: MaterialButton
@@ -109,6 +116,7 @@ class MainActivity : AppCompatActivity() {
     private var appLabelsByPackage: Map<String, String> = emptyMap()
     private var activeFrictionTimer: CountDownTimer? = null
     private var selectedHistoryFilter: String = "ALL"
+    private var showWeeklyTurnBacks: Boolean = true
 
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -199,6 +207,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleLaunchIntent(launchIntent: Intent?) {
         if (launchIntent?.getBooleanExtra(EXTRA_OPEN_FRICTION_PAUSE, false) == true) {
+            // Xóa extra ngay để khi xoay màn hình / recreate Activity không tự bật lại hộp thoại.
+            launchIntent.removeExtra(EXTRA_OPEN_FRICTION_PAUSE)
             bottomNav.selectedItemId = R.id.nav_protection
             uiHandler.postDelayed({
                 val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
@@ -259,6 +269,7 @@ class MainActivity : AppCompatActivity() {
         tabGroups = findViewById(R.id.tabGroups)
         tabProtection = findViewById(R.id.tabProtection)
 
+        cardHeroStatus = findViewById(R.id.cardHeroStatus)
         tvStatusBadge = findViewById(R.id.tvStatusBadge)
         tvStatusTitle = findViewById(R.id.tvStatusTitle)
         tvStatusSubtitle = findViewById(R.id.tvStatusSubtitle)
@@ -268,7 +279,12 @@ class MainActivity : AppCompatActivity() {
         tvStatStreak = findViewById(R.id.tvStatStreak)
         tvStatMinutes = findViewById(R.id.tvStatMinutes)
         cardPermissionsWarning = findViewById(R.id.cardPermissionsWarning)
+        tvPermWarningSubtitle = findViewById(R.id.tvPermWarningSubtitle)
         btnFixPermissions = findViewById(R.id.btnFixPermissions)
+        btnWeeklyTurnBacks = findViewById(R.id.btnWeeklyTurnBacks)
+        btnWeeklyMinutes = findViewById(R.id.btnWeeklyMinutes)
+        tvWeeklySummary = findViewById(R.id.tvWeeklySummary)
+        weeklyChartContainer = findViewById(R.id.weeklyChartContainer)
         cardActiveSessions = findViewById(R.id.cardActiveSessions)
         activeSessionsContainer = findViewById(R.id.activeSessionsContainer)
         overviewGroupsContainer = findViewById(R.id.overviewGroupsContainer)
@@ -289,6 +305,7 @@ class MainActivity : AppCompatActivity() {
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
+        btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
         btnFilterAll = findViewById(R.id.btnFilterAll)
         btnFilterBlock = findViewById(R.id.btnFilterBlock)
         btnFilterUnlock = findViewById(R.id.btnFilterUnlock)
@@ -339,6 +356,42 @@ class MainActivity : AppCompatActivity() {
         btnOverviewManageGroups.setOnClickListener {
             bottomNav.selectedItemId = R.id.nav_groups
         }
+        btnWeeklyTurnBacks.setOnClickListener {
+            showWeeklyTurnBacks = true
+            updateWeeklyChartButtons()
+            refreshWeeklyChart()
+        }
+        btnWeeklyMinutes.setOnClickListener {
+            showWeeklyTurnBacks = false
+            updateWeeklyChartButtons()
+            refreshWeeklyChart()
+        }
+        updateWeeklyChartButtons()
+    }
+
+    private fun updateWeeklyChartButtons() {
+        val pairs = listOf(true to btnWeeklyTurnBacks, false to btnWeeklyMinutes)
+        for ((isTurnBackBtn, btn) in pairs) {
+            val selected = isTurnBackBtn == showWeeklyTurnBacks
+            val activeColor = if (isTurnBackBtn) R.color.accent_primary else R.color.group_amber
+            btn.backgroundTintList = ColorStateList.valueOf(
+                getColor(if (selected) activeColor else R.color.card_bg)
+            )
+            btn.setTextColor(getColor(if (selected) R.color.card_bg else R.color.text_primary))
+            btn.strokeColor = ColorStateList.valueOf(
+                getColor(if (selected) activeColor else R.color.divider_soft)
+            )
+        }
+    }
+
+    private fun refreshWeeklyChart() {
+        WeeklyStatsChartHelper.render(
+            context = this,
+            chartContainer = weeklyChartContainer,
+            summaryTextView = tvWeeklySummary,
+            points = prefs.getLast7DaysStats(),
+            showTurnBacks = showWeeklyTurnBacks
+        )
     }
 
     private fun refreshOverviewStatus() {
@@ -352,8 +405,9 @@ class MainActivity : AppCompatActivity() {
 
         when {
             !enabled -> {
+                cardHeroStatus.setBackgroundResource(R.drawable.bg_hero_off)
                 tvStatusBadge.text = getString(R.string.status_badge_off)
-                tvStatusBadge.setTextColor(getColor(R.color.status_missing))
+                tvStatusBadge.setTextColor(Color.WHITE)
                 tvStatusTitle.text = getString(R.string.master_state_off)
                 tvStatusSubtitle.text = getString(R.string.status_subtitle_off)
                 btnQuickEnableProtection.visibility = View.VISIBLE
@@ -361,20 +415,24 @@ class MainActivity : AppCompatActivity() {
             }
             pausedUntil > now -> {
                 val left = ScreenZenLogic.formatCountdown(pausedUntil - now)
+                cardHeroStatus.setBackgroundResource(R.drawable.bg_hero_paused)
                 tvStatusBadge.text = getString(R.string.status_badge_snoozed)
-                tvStatusBadge.setTextColor(getColor(R.color.status_warning))
+                tvStatusBadge.setTextColor(Color.WHITE)
                 tvStatusTitle.text = getString(R.string.master_state_snoozed, left)
                 tvStatusSubtitle.text = getString(R.string.status_subtitle_snoozed)
                 btnQuickEnableProtection.visibility = View.VISIBLE
                 btnGoToProtectionTab.visibility = View.GONE
             }
             else -> {
+                cardHeroStatus.setBackgroundResource(
+                    if (strictNow != null) R.drawable.bg_hero_strict else R.drawable.bg_card_mint
+                )
                 tvStatusBadge.text = if (strictNow != null) {
                     getString(R.string.status_badge_strict)
                 } else {
                     getString(R.string.status_badge_active)
                 }
-                tvStatusBadge.setTextColor(getColor(R.color.status_ok))
+                tvStatusBadge.setTextColor(Color.WHITE)
                 tvStatusTitle.text = getString(R.string.status_title_active, activeGroups, totalApps)
                 tvStatusSubtitle.text = if (strictNow != null) {
                     getString(R.string.status_subtitle_strict, strictNow.name)
@@ -391,6 +449,7 @@ class MainActivity : AppCompatActivity() {
         tvStatTurnBacks.text = prefs.getTodayTurnBacks().toString()
         tvStatStreak.text = getString(R.string.stat_days_value, prefs.getCurrentStreakDays())
         tvStatMinutes.text = getString(R.string.stat_minutes_value, prefs.getTotalMinutesUsedToday())
+        refreshWeeklyChart()
     }
 
     private fun refreshActiveSessions() {
@@ -521,18 +580,24 @@ class MainActivity : AppCompatActivity() {
         onClick: () -> Unit
     ): View {
         val view = inflater.inflate(R.layout.item_group, groupsListContainer, false)
+        val iconBg = view.findViewById<View>(R.id.viewGroupIconBg)
         val dot = view.findViewById<View>(R.id.viewGroupDot)
         val tvName = view.findViewById<TextView>(R.id.tvGroupName)
         val tvBadge = view.findViewById<TextView>(R.id.tvGroupStatusBadge)
         val tvMeta = view.findViewById<TextView>(R.id.tvGroupMeta)
         val tvApps = view.findViewById<TextView>(R.id.tvGroupAppsPreview)
 
-        val dotBg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(resolveGroupColor(group.colorKey))
-            setStroke((2 * resources.displayMetrics.density).toInt(), getColor(R.color.divider_color))
+        val groupColor = resolveGroupColor(group.colorKey)
+        val softGroupBg = Color.argb(32, Color.red(groupColor), Color.green(groupColor), Color.blue(groupColor))
+        iconBg.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 14 * resources.displayMetrics.density
+            setColor(softGroupBg)
         }
-        dot.background = dotBg
+        dot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(groupColor)
+        }
         tvName.text = group.name
 
         val nowMs = System.currentTimeMillis()
@@ -548,15 +613,20 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.group_status_strict)
             else -> getString(R.string.group_status_mindful)
         }
+        val badgeTextColor = when {
+            inDetox -> getColor(R.color.group_violet)
+            inPause -> getColor(R.color.status_warning)
+            group.enabled && inSchedule -> groupColor
+            else -> getColor(R.color.text_secondary)
+        }
+        val badgeFillColor = Color.argb(26, Color.red(badgeTextColor), Color.green(badgeTextColor), Color.blue(badgeTextColor))
         tvBadge.text = statusText
-        tvBadge.setTextColor(
-            when {
-                inDetox -> getColor(R.color.group_violet)
-                inPause -> getColor(R.color.status_warning)
-                group.enabled && inSchedule -> resolveGroupColor(group.colorKey)
-                else -> getColor(R.color.text_secondary)
-            }
-        )
+        tvBadge.setTextColor(badgeTextColor)
+        tvBadge.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999 * resources.displayMetrics.density
+            setColor(badgeFillColor)
+        }
 
         val modeText = if (group.rules.mode == BlockMode.STRICT) {
             "Chặn cứng"
@@ -764,10 +834,10 @@ class MainActivity : AppCompatActivity() {
                     getColor(if (editEnabled) R.color.card_cream else R.color.accent_primary)
                 )
                 btnToggleEnabled.setTextColor(
-                    getColor(if (editEnabled) R.color.warning_dark else R.color.card_bg)
+                    getColor(if (editEnabled) R.color.accent_dark else R.color.card_bg)
                 )
                 btnToggleEnabled.strokeColor = ColorStateList.valueOf(
-                    getColor(R.color.divider_color)
+                    getColor(R.color.divider_soft)
                 )
             }
 
@@ -818,7 +888,8 @@ class MainActivity : AppCompatActivity() {
                 requestSensitiveAction(
                     title = getString(R.string.friction_title_disable_group, savedGroupSnapshot.name),
                     subtitle = getString(R.string.friction_subtitle_disable_group),
-                    frictionConfig = savedGroupSnapshot.friction
+                    frictionConfig = savedGroupSnapshot.friction,
+                    scopedGroupId = groupId
                 ) { reason ->
                     persistGroupTimers(false, editPausedUntilMs, editDetoxUntilMs)
                     prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${savedGroupSnapshot.name}", 0, reason = reason)
@@ -845,7 +916,8 @@ class MainActivity : AppCompatActivity() {
             requestSensitiveAction(
                 title = getString(R.string.friction_title_pause_group, initialGroup.name, label),
                 subtitle = getString(R.string.friction_subtitle_pause_group, label),
-                frictionConfig = initialFric
+                frictionConfig = initialFric,
+                scopedGroupId = groupId
             ) { reason ->
                 val until = System.currentTimeMillis() + durationMs
                 persistGroupTimers(editEnabled, until, editDetoxUntilMs)
@@ -1233,7 +1305,8 @@ class MainActivity : AppCompatActivity() {
                     requestSensitiveAction(
                         title = getString(R.string.friction_title_weaken_group, savedGroupSnapshot.name),
                         subtitle = "Các thay đổi nới lỏng cần qua Khóa ma sát:\n$bulletList",
-                        frictionConfig = requiredFriction
+                        frictionConfig = requiredFriction,
+                        scopedGroupId = groupId
                     ) { reason ->
                         performSave()
                         prefs.recordLogEvent("FRICTION", groupId, "Nới lỏng ${savedGroupSnapshot.name}", 0, reason = reason)
@@ -1261,7 +1334,8 @@ class MainActivity : AppCompatActivity() {
                 requestSensitiveAction(
                     title = getString(R.string.friction_title_delete_group, initialGroup.name),
                     subtitle = getString(R.string.friction_subtitle_delete_group),
-                    frictionConfig = initialFric
+                    frictionConfig = initialFric,
+                    scopedGroupId = groupId
                 ) { reason ->
                     prefs.recordLogEvent("FRICTION", groupId, "Xóa nhóm ${initialGroup.name}", 0, reason = reason)
                     doDelete()
@@ -1326,6 +1400,9 @@ class MainActivity : AppCompatActivity() {
         }
         btnImportBackup.setOnClickListener {
             importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }
+        btnEditCustomPrompts.setOnClickListener {
+            CustomPromptsDialogHelper.show(this, prefs)
         }
 
         val filterButtons = listOf(
@@ -1466,9 +1543,13 @@ class MainActivity : AppCompatActivity() {
         title: String,
         subtitle: String,
         frictionConfig: GroupFrictionConfig,
+        scopedGroupId: String? = null,
         onApproved: (reason: String) -> Unit
     ) {
-        val strictGroup = FrictionLogic.findActiveStrictGroup(prefs.getAppGroups())
+        val strictGroup = FrictionLogic.findActiveStrictGroup(
+            groups = prefs.getAppGroups(),
+            scopedGroupId = scopedGroupId
+        )
         if (strictGroup != null) {
             MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.strict_lock_refused_title)
@@ -1478,7 +1559,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val challenge = FrictionLogic.createChallenge(frictionConfig)
+        val challenge = FrictionLogic.createChallenge(
+            cfg = frictionConfig,
+            customPhrases = prefs.getCustomPhrases()
+        )
         val steps = buildList {
             add("wait")
             if (challenge.requireReason) add("reason")
@@ -1666,13 +1750,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPermissionStatuses() {
-        val accOk = isAccessibilityServiceEnabled()
+        val accSettingOn = isAccessibilityServiceEnabled()
+        val accAlive = AppBlockerService.isServiceConnected
+        val accOk = accSettingOn && accAlive
         val overlayOk = Settings.canDrawOverlays(this)
         val batteryOk = ColorOSIntents.isIgnoringBatteryOptimizations(this)
 
         cardPermissionsWarning.visibility = if (accOk && overlayOk) View.GONE else View.VISIBLE
+        if (accSettingOn && !accAlive) {
+            tvPermWarningSubtitle.setText(R.string.perm_warning_killed_subtitle)
+            tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
+            tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
+            btnGrantAccessibility.setText(R.string.btn_open_settings)
+        } else {
+            tvPermWarningSubtitle.setText(R.string.perm_warning_subtitle)
+            applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
+        }
 
-        applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
         applyPermissionRow(overlayOk, tvOverlayStatus, btnGrantOverlay, R.string.status_granted, R.string.status_missing)
         applyPermissionRow(batteryOk, tvBatteryStatus, btnGrantBattery, R.string.status_battery_ok, R.string.status_battery_restricted)
     }

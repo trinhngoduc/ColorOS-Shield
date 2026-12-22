@@ -249,4 +249,27 @@
     <string name="toast_group_paused">Đã tạm dừng nhóm trong %1$s.</string>
     <string name="toast_group_resumed">Đã bật lại bảo vệ cho nhóm.</string>
     <string name="toast_detox_started">Đã bật Detox khóa cứng (%1$s).</string>
+
+    <!-- Accessibility killed warning -->
+    <string name="status_accessibility_killed">Bị dừng nền — tắt rồi bật lại Trợ năng</string>
+    <string name="perm_warning_killed_subtitle">Dịch vụ Trợ năng đang bị ColorOS tạm dừng. Hãy vào Cài đặt tắt rồi bật lại.</string>
+
+    <!-- Weekly 7-day stats -->
+    <string name="weekly_stats_title">Thống kê 7 ngày gần nhất</string>
+    <string name="weekly_stats_summary">%1$d lần tự chủ · %2$dp đã mở · %3$d lần chặn</string>
+    <string name="weekly_tab_turnbacks">Tự chủ</string>
+    <string name="weekly_tab_minutes">Phút mở</string>
+
+    <!-- Custom mindful prompts & commitment phrases -->
+    <string name="custom_prompts_section_title">Câu nhắc &amp; câu cam kết</string>
+    <string name="custom_prompts_section_desc">Tự viết câu nhắc khi mở app và câu cam kết không dấu cho Bước 1.</string>
+    <string name="btn_edit_custom_prompts">Chỉnh câu nhắc &amp; cam kết</string>
+    <string name="custom_prompts_dialog_title">Câu nhắc &amp; câu cam kết riêng</string>
+    <string name="custom_prompts_label">Câu nhắc tỉnh thức (mỗi dòng 1 câu):</string>
+    <string name="custom_prompts_hint">Nhập mỗi câu nhắc trên một dòng…</string>
+    <string name="custom_phrases_label">Câu cam kết không dấu (mỗi dòng 1 câu, từ 8 ký tự):</string>
+    <string name="custom_phrases_hint">Ví dụ: toi khong luot dien thoai vo thuc</string>
+    <string name="btn_reset_defaults">Mặc định</string>
+    <string name="toast_custom_prompts_saved">Đã lưu câu nhắc &amp; câu cam kết riêng.</string>
+    <string name="toast_custom_prompts_reset">Đã khôi phục danh sách mặc định.</string>
 </resources>
