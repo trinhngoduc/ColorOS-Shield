@@ -1,0 +1,455 @@
+package com.coloros.shield
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+
+/**
+ * Dịch vụ nền chặn ứng dụng KHÔNG CẦN QUYỀN TRỢ NĂNG:
+ * - Dùng UsageStatsManager.queryEvents() đọc app đang mở ở foreground.
+ * - Tối ưu pin: TỰ DỪNG vòng quét hoàn toàn khi tắt màn hình (ACTION_SCREEN_OFF)
+ *   và tạm ngưng khi lớp phủ đang hiển thị.
+ */
+class UsageStatsBlockerService : Service() {
+
+    private lateinit var prefs: PrefsManager
+    private lateinit var overlayBlocker: OverlayBlocker
+    private lateinit var usageStatsManager: UsageStatsManager
+    private lateinit var powerManager: PowerManager
+    private lateinit var alarmManager: AlarmManager
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var receiverRegistered = false
+    private var isDismissingOverlay = false
+    private var lastQueryEndMs = 0L
+    private var lastForegroundPackage: String? = null
+    private var screenInteractive = true
+
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            if (!isServiceRunning) return
+            if (!shouldPollNow()) return
+            checkForegroundAndEnforce()
+            if (shouldPollNow()) {
+                mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private val hideOverlayAfterHomeRunnable = Runnable {
+        try {
+            if (::overlayBlocker.isInitialized) overlayBlocker.hide()
+        } finally {
+            lastForegroundPackage = null
+            isDismissingOverlay = false
+            restartPollingIfNeeded(RESUME_POLL_DELAY_MS)
+        }
+    }
+
+    private val hideOverlayAfterUnlockRunnable = Runnable {
+        try {
+            if (::overlayBlocker.isInitialized) overlayBlocker.hide()
+        } finally {
+            isDismissingOverlay = false
+            scheduleNextWakeupTimers()
+            restartPollingIfNeeded(POLL_INTERVAL_MS)
+        }
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!::prefs.isInitialized || !::overlayBlocker.isInitialized) return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenInteractive = false
+                    stopPolling()
+                }
+                Intent.ACTION_SCREEN_ON,
+                Intent.ACTION_USER_PRESENT,
+                ACTION_WAKEUP_CHECK -> {
+                    screenInteractive = powerManager.isInteractive
+                    prefs.pruneExpiredSessions()
+                    if (screenInteractive && !overlayBlocker.isShowing() && !isDismissingOverlay) {
+                        checkForegroundAndEnforce()
+                        restartPollingIfNeeded(POLL_INTERVAL_MS)
+                    }
+                    scheduleNextWakeupTimers()
+                }
+            }
+        }
+    }
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == PrefsManager.KEY_MONITORING_MODE ||
+            key == PrefsManager.KEY_BLOCKING_ENABLED ||
+            key == PrefsManager.KEY_APP_GROUPS_JSON ||
+            key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
+            key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON
+        ) {
+            mainHandler.post {
+                if (prefs.getMonitoringMode() != MonitoringMode.USAGE_STATS) {
+                    stopSelf()
+                    return@post
+                }
+                scheduleNextWakeupTimers()
+                if (!prefs.isBlockingActiveNow()) {
+                    stopPolling()
+                    overlayBlocker.hide()
+                    isDismissingOverlay = false
+                } else {
+                    restartPollingIfNeeded(200L)
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = PrefsManager.getInstance(applicationContext)
+        usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        screenInteractive = powerManager.isInteractive
+        lastQueryEndMs = System.currentTimeMillis() - INITIAL_LOOKBACK_MS
+
+        overlayBlocker = OverlayBlocker(
+            context = this,
+            onTurnBackHomeRequested = { pkg, label, countAsTurnBack ->
+                handleOverlayGoHome(pkg, label, countAsTurnBack)
+            },
+            onUnlockMinutesRequested = { pkg, label, minutes ->
+                handleOverlayUnlockSession(pkg, label, minutes)
+            }
+        )
+
+        ensureNotificationChannel()
+        val notification = buildNotification()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Không thể chạy ForegroundService: ${t.message}")
+            stopSelf()
+            return
+        }
+
+        prefs.registerChangeListener(prefsListener)
+        registerScreenReceiver()
+        isServiceRunning = true
+        scheduleNextWakeupTimers()
+        restartPollingIfNeeded(250L)
+        Log.i(TAG, "UsageStatsBlockerService đã khởi chạy (chế độ không cần Trợ năng).")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!::prefs.isInitialized) return START_NOT_STICKY
+        if (prefs.getMonitoringMode() != MonitoringMode.USAGE_STATS ||
+            !ColorOSIntents.hasUsageStatsPermission(this)
+        ) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        screenInteractive = powerManager.isInteractive
+        restartPollingIfNeeded(200L)
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun shouldPollNow(): Boolean {
+        return isServiceRunning &&
+            screenInteractive &&
+            !isDismissingOverlay &&
+            ::overlayBlocker.isInitialized &&
+            !overlayBlocker.isShowing() &&
+            ::prefs.isInitialized &&
+            prefs.getMonitoringMode() == MonitoringMode.USAGE_STATS &&
+            prefs.isBlockingActiveNow() &&
+            ColorOSIntents.hasUsageStatsPermission(this)
+    }
+
+    private fun restartPollingIfNeeded(delayMs: Long) {
+        stopPolling()
+        if (shouldPollNow()) {
+            mainHandler.postDelayed(pollRunnable, delayMs)
+        }
+    }
+
+    private fun stopPolling() {
+        mainHandler.removeCallbacks(pollRunnable)
+    }
+
+    private fun checkForegroundAndEnforce() {
+        val nowMs = System.currentTimeMillis()
+        val queryStart = lastQueryEndMs.coerceAtLeast(nowMs - MAX_LOOKBACK_MS)
+        val latestPkg = queryLatestForegroundPackage(queryStart, nowMs)
+        lastQueryEndMs = nowMs
+        if (!latestPkg.isNullOrBlank()) {
+            lastForegroundPackage = latestPkg
+        }
+
+        val currentPkg = lastForegroundPackage ?: return
+        if (currentPkg == packageName) return
+        if (overlayBlocker.isShowing() || isDismissingOverlay) return
+
+        val activeGroup = prefs.findActiveGroupForPackage(currentPkg, nowMs) ?: return
+        val inDetox = GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
+        if (!inDetox && prefs.isTemporarilyUnlocked(currentPkg, nowMs)) return
+
+        val label = OverlayDataFactory.resolveAppLabel(this, currentPkg)
+        val launchData = OverlayDataFactory.buildLaunchData(prefs, currentPkg, label, nowMs, activeGroup)
+        val shown = overlayBlocker.show(launchData)
+        if (shown) {
+            stopPolling()
+            prefs.recordLogEvent(
+                type = "BLOCK",
+                packageName = currentPkg,
+                label = label,
+                minutes = 0,
+                nowMs = nowMs
+            )
+        }
+    }
+
+    private fun queryLatestForegroundPackage(startMs: Long, endMs: Long): String? {
+        if (endMs <= startMs) return null
+        return try {
+            val events = usageStatsManager.queryEvents(startMs, endMs) ?: return null
+            val event = UsageEvents.Event()
+            var latestPkg: String? = null
+            var latestTime = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val isForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+                } else {
+                    @Suppress("DEPRECATION")
+                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                }
+                if (isForeground && event.timeStamp >= latestTime && !event.packageName.isNullOrBlank()) {
+                    latestTime = event.timeStamp
+                    latestPkg = event.packageName
+                }
+            }
+            latestPkg
+        } catch (t: Throwable) {
+            Log.w(TAG, "Lỗi đọc UsageEvents: ${t.message}")
+            null
+        }
+    }
+
+    private fun handleOverlayGoHome(pkg: String, label: String, countAsTurnBack: Boolean) {
+        if (isDismissingOverlay) return
+        isDismissingOverlay = true
+        stopPolling()
+        if (countAsTurnBack) {
+            prefs.recordTurnBack(pkg, label)
+        }
+        lastForegroundPackage = null
+        try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            startActivity(homeIntent)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể mở Home intent: ${t.message}")
+        }
+        mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
+    }
+
+    private fun handleOverlayUnlockSession(pkg: String, label: String, minutes: Int) {
+        if (isDismissingOverlay) return
+        isDismissingOverlay = true
+        stopPolling()
+
+        val nowMs = System.currentTimeMillis()
+        val eligibility = OverlayDataFactory.evaluateUnlock(prefs, pkg, nowMs)
+        if (!eligibility.allowed) {
+            lastForegroundPackage = null
+            try {
+                startActivity(Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                })
+            } catch (_: Throwable) {
+                // Ignore.
+            }
+            mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
+            return
+        }
+
+        val safeMinutes = ScreenZenLogic.clampSessionMinutes(minutes, eligibility.maxGrantableMinutes) ?: 1
+        prefs.grantTimedSession(pkg, label, safeMinutes, nowMs)
+        mainHandler.postDelayed(hideOverlayAfterUnlockRunnable, HIDE_AFTER_UNLOCK_DELAY_MS)
+    }
+
+    private fun registerScreenReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(ACTION_WAKEUP_CHECK)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenReceiver, filter)
+            }
+            receiverRegistered = true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể đăng ký screenReceiver: ${t.message}")
+        }
+    }
+
+    private fun wakeupPendingIntent(): PendingIntent {
+        val intent = Intent(ACTION_WAKEUP_CHECK).setPackage(packageName)
+        return PendingIntent.getBroadcast(
+            this,
+            ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun scheduleNextWakeupTimers() {
+        val nowMs = System.currentTimeMillis()
+        val nextWakeupMs = prefs.getNextWakeupMs(nowMs) ?: return
+        if (nextWakeupMs <= nowMs) return
+        try {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                nextWakeupMs + 150L,
+                wakeupPendingIntent()
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể đặt AlarmManager wakeup: ${t.message}")
+        }
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.usage_service_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.usage_service_channel_desc)
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_nav_overview)
+            .setContentTitle(getString(R.string.usage_service_notif_title))
+            .setContentText(getString(R.string.usage_service_notif_text))
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openApp)
+            .build()
+    }
+
+    override fun onDestroy() {
+        isServiceRunning = false
+        isDismissingOverlay = false
+        stopPolling()
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            alarmManager.cancel(wakeupPendingIntent())
+        } catch (_: Throwable) {
+            // Ignore.
+        }
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(screenReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Ignore.
+            }
+            receiverRegistered = false
+        }
+        if (::prefs.isInitialized) {
+            prefs.unregisterChangeListener(prefsListener)
+        }
+        if (::overlayBlocker.isInitialized) {
+            overlayBlocker.hide()
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "UsageStatsBlocker"
+        private const val CHANNEL_ID = "coloros_shield_monitor"
+        private const val NOTIFICATION_ID = 3042
+        private const val ALARM_REQUEST_CODE = 3048
+        private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_USAGE_WAKEUP_CHECK"
+        private const val POLL_INTERVAL_MS = 650L
+        private const val RESUME_POLL_DELAY_MS = 550L
+        private const val INITIAL_LOOKBACK_MS = 15_000L
+        private const val MAX_LOOKBACK_MS = 60_000L
+        private const val HIDE_AFTER_HOME_DELAY_MS = 450L
+        private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
+
+        @Volatile
+        var isServiceRunning: Boolean = false
+            private set
+
+        fun syncState(context: Context) {
+            val appCtx = context.applicationContext
+            val prefs = PrefsManager.getInstance(appCtx)
+            val shouldRun = prefs.getMonitoringMode() == MonitoringMode.USAGE_STATS &&
+                prefs.isBlockingEnabled() &&
+                ColorOSIntents.hasUsageStatsPermission(appCtx)
+            val intent = Intent(appCtx, UsageStatsBlockerService::class.java)
+            if (shouldRun) {
+                try {
+                    ContextCompat.startForegroundService(appCtx, intent)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Không thể khởi động UsageStatsBlockerService: ${t.message}")
+                }
+            } else if (isServiceRunning) {
+                appCtx.stopService(intent)
+            }
+        }
+    }
+}

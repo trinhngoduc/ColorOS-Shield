@@ -87,6 +87,22 @@ class PrefsManager private constructor(context: Context) {
         return if (stored == null) emptySet() else HashSet(stored)
     }
 
+    fun isSmartExcludeSubAppsEnabled(): Boolean {
+        return prefs.getBoolean(KEY_SMART_EXCLUDE_SUB_APPS, true)
+    }
+
+    fun setSmartExcludeSubAppsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SMART_EXCLUDE_SUB_APPS, enabled).apply()
+    }
+
+    fun getMonitoringMode(): MonitoringMode {
+        return MonitoringMode.fromKey(prefs.getString(KEY_MONITORING_MODE, MonitoringMode.ACCESSIBILITY.key))
+    }
+
+    fun setMonitoringMode(mode: MonitoringMode) {
+        prefs.edit().putString(KEY_MONITORING_MODE, mode.key).apply()
+    }
+
     // --- Câu nhắc tỉnh thức & Câu cam kết tùy chỉnh ---
     fun getCustomMindfulPrompts(): List<String> {
         return readStringListJson(KEY_CUSTOM_PROMPTS_JSON).ifEmpty { ScreenZenLogic.MINDFUL_PROMPTS }
@@ -718,6 +734,8 @@ class PrefsManager private constructor(context: Context) {
             put("backupVersion", 2)
             put("exportedAtMs", nowMs)
             put("blockingEnabled", isBlockingEnabled())
+            put("smartExcludeSubApps", isSmartExcludeSubAppsEnabled())
+            put("monitoringMode", getMonitoringMode().key)
             put("appGroupsJson", groupsJson)
             put("statsDate", prefs.getString(KEY_STATS_DATE, ""))
             put("dailyOpensJson", prefs.getString(KEY_DAILY_OPENS_JSON, "{}"))
@@ -758,6 +776,8 @@ class PrefsManager private constructor(context: Context) {
             val editor = prefs.edit()
                 .putString(KEY_APP_GROUPS_JSON, serializeAppGroups(parsedGroups).toString())
                 .putBoolean(KEY_BLOCKING_ENABLED, root.optBoolean("blockingEnabled", true))
+                .putBoolean(KEY_SMART_EXCLUDE_SUB_APPS, root.optBoolean("smartExcludeSubApps", true))
+                .putString(KEY_MONITORING_MODE, MonitoringMode.fromKey(root.optString("monitoringMode", null)).key)
                 .putLong(KEY_PAUSED_UNTIL_MS, 0L)
                 .putString(KEY_BLOCK_HISTORY_JSON, serializeHistory(sanitizedHistory).toString())
                 .putInt(KEY_STREAK_DAYS, root.optInt("streakDays", 0).coerceAtLeast(0))
@@ -1092,6 +1112,8 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_CUSTOM_PROMPTS_JSON = "custom_prompts_json"
         const val KEY_CUSTOM_PHRASES_JSON = "custom_phrases_json"
         const val KEY_BLOCK_HISTORY_JSON = "block_history_json"
+        const val KEY_SMART_EXCLUDE_SUB_APPS = "smart_exclude_sub_apps"
+        const val KEY_MONITORING_MODE = "monitoring_mode"
 
         private const val MAX_HISTORY_ITEMS = 200
 

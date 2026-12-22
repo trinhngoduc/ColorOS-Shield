@@ -256,4 +256,86 @@ class CoreLogicTest {
         )
         assertTrue(allowed.allowed)
     }
+
+    @Test
+    fun sharedHostAppFilter_exemptsGeminiAndLensWithoutExemptingSearchHome() {
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.GEMINI,
+            SharedHostAppFilter.classifyGoogleClassName(
+                "com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity"
+            )
+        )
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.CIRCLE_TO_SEARCH,
+            SharedHostAppFilter.classifyGoogleClassName(
+                "com.google.android.apps.search.omnient.host.activity.OmnientActivity"
+            )
+        )
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.LENS,
+            SharedHostAppFilter.classifyGoogleClassName(
+                "com.google.android.apps.search.lens.LensActivity"
+            )
+        )
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.SEARCH_MAIN,
+            SharedHostAppFilter.classifyGoogleClassName(
+                "com.google.android.apps.search.googleapp.activity.GoogleAppActivity"
+            )
+        )
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.UNKNOWN,
+            SharedHostAppFilter.classifyGoogleClassName("android.widget.FrameLayout")
+        )
+
+        // View ID nút mic/lens đơn lẻ trên thanh tìm kiếm KHÔNG được miễn trừ nhầm Google Search
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.SEARCH_MAIN,
+            SharedHostAppFilter.classifyViewIds(
+                listOf("com.google.android.googlequicksearchbox:id/search_plate", "lens_icon")
+            )
+        )
+        assertEquals(
+            SharedHostAppFilter.GoogleSubApp.GEMINI,
+            SharedHostAppFilter.classifyViewIds(
+                listOf("com.google.android.googlequicksearchbox:id/assistant_robin_chat_input")
+            )
+        )
+
+        // SessionTracker: mở từ icon Gemini -> chuyển vào googlequicksearchbox -> miễn trừ
+        val tracker = SharedHostAppFilter.SessionTracker()
+        val t0 = 1_000_000L
+        tracker.onWindowStateEvent(
+            SharedHostAppFilter.COMPANION_GEMINI_PACKAGE,
+            "com.google.android.apps.bard.shellapp.BardEntryPointActivity",
+            t0,
+            isCompanionBlocked = { false }
+        )
+        tracker.onWindowStateEvent(
+            SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+            "com.google.android.apps.search.assistant.surfaces.voice.robin.main.MainActivity",
+            t0 + 200L,
+            isCompanionBlocked = { false }
+        )
+        assertTrue(tracker.shouldExemptGoogleHost(null, t0 + 300L, isCompanionBlocked = { false }))
+        // Nếu người dùng TỰ THÊM Gemini vào nhóm chặn -> không miễn trừ nữa
+        assertFalse(tracker.shouldExemptGoogleHost(null, t0 + 300L, isCompanionBlocked = { it == SharedHostAppFilter.COMPANION_GEMINI_PACKAGE }))
+        // Nếu thoát ra Home -> xóa phiên miễn trừ, lần sau mở Google Search sẽ chặn lại
+        tracker.clearIfHostNotVisible(hostVisible = false, nowMs = t0 + 10_000L)
+        tracker.onWindowStateEvent(
+            SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+            "com.google.android.apps.search.googleapp.activity.GoogleAppActivity",
+            t0 + 11_000L,
+            isCompanionBlocked = { false }
+        )
+        assertFalse(tracker.shouldExemptGoogleHost(null, t0 + 11_100L, isCompanionBlocked = { false }))
+    }
+
+    @Test
+    fun monitoringMode_parsesKeysSafely() {
+        assertEquals(MonitoringMode.USAGE_STATS, MonitoringMode.fromKey("usage_stats"))
+        assertEquals(MonitoringMode.ACCESSIBILITY, MonitoringMode.fromKey("accessibility"))
+        assertEquals(MonitoringMode.ACCESSIBILITY, MonitoringMode.fromKey(null))
+        assertEquals(MonitoringMode.ACCESSIBILITY, MonitoringMode.fromKey("unknown"))
+    }
 }

@@ -87,6 +87,13 @@ class MainActivity : AppCompatActivity() {
 
     // Tab 3: Per-group Friction Overview, Permissions & ColorOS Setup
     private lateinit var protectionGroupsFrictionContainer: LinearLayout
+    private lateinit var btnModeAccessibility: MaterialButton
+    private lateinit var btnModeUsageStats: MaterialButton
+    private lateinit var tvMonitoringModeHint: TextView
+    private lateinit var rowPermissionUsageAccess: View
+    private lateinit var tvUsageAccessStatus: TextView
+    private lateinit var btnGrantUsageAccess: MaterialButton
+    private lateinit var rowPermissionAccessibility: View
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnGrantAccessibility: MaterialButton
     private lateinit var tvOverlayStatus: TextView
@@ -95,6 +102,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnGrantBattery: MaterialButton
     private lateinit var btnAutoLaunch: MaterialButton
     private lateinit var btnTestOverlay: MaterialButton
+    private lateinit var cardSmartExcludeSubApps: View
+    private lateinit var switchSmartExcludeSubApps: MaterialSwitch
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
     private lateinit var btnEditCustomPrompts: MaterialButton
@@ -117,6 +126,13 @@ class MainActivity : AppCompatActivity() {
     private var activeFrictionTimer: CountDownTimer? = null
     private var selectedHistoryFilter: String = "ALL"
     private var showWeeklyTurnBacks: Boolean = true
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        UsageStatsBlockerService.syncState(this)
+        refreshPermissionStatuses()
+    }
 
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -230,6 +246,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        UsageStatsBlockerService.syncState(this)
         refreshPermissionStatuses()
         refreshProtectionFrictionOverview()
         refreshOverviewStatus()
@@ -295,6 +312,13 @@ class MainActivity : AppCompatActivity() {
         tvFreeAppsSummary = findViewById(R.id.tvFreeAppsSummary)
 
         protectionGroupsFrictionContainer = findViewById(R.id.protectionGroupsFrictionContainer)
+        btnModeAccessibility = findViewById(R.id.btnModeAccessibility)
+        btnModeUsageStats = findViewById(R.id.btnModeUsageStats)
+        tvMonitoringModeHint = findViewById(R.id.tvMonitoringModeHint)
+        rowPermissionUsageAccess = findViewById(R.id.rowPermissionUsageAccess)
+        tvUsageAccessStatus = findViewById(R.id.tvUsageAccessStatus)
+        btnGrantUsageAccess = findViewById(R.id.btnGrantUsageAccess)
+        rowPermissionAccessibility = findViewById(R.id.rowPermissionAccessibility)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         btnGrantAccessibility = findViewById(R.id.btnGrantAccessibility)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
@@ -303,6 +327,8 @@ class MainActivity : AppCompatActivity() {
         btnGrantBattery = findViewById(R.id.btnGrantBattery)
         btnAutoLaunch = findViewById(R.id.btnAutoLaunch)
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
+        cardSmartExcludeSubApps = findViewById(R.id.cardSmartExcludeSubApps)
+        switchSmartExcludeSubApps = findViewById(R.id.switchSmartExcludeSubApps)
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
         btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
@@ -1536,6 +1562,32 @@ class MainActivity : AppCompatActivity() {
     private fun setupProtectionTab() {
         refreshProtectionFrictionOverview()
 
+        fun applyMonitoringMode(mode: MonitoringMode) {
+            prefs.setMonitoringMode(mode)
+            if (mode == MonitoringMode.USAGE_STATS) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                UsageStatsBlockerService.syncState(this)
+                if (!ColorOSIntents.hasUsageStatsPermission(this)) {
+                    Toast.makeText(
+                        this,
+                        "Hãy cấp quyền Truy cập dữ liệu sử dụng để chạy không cần Trợ năng.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            } else {
+                UsageStatsBlockerService.syncState(this)
+            }
+            refreshPermissionStatuses()
+        }
+
+        btnModeAccessibility.setOnClickListener { applyMonitoringMode(MonitoringMode.ACCESSIBILITY) }
+        btnModeUsageStats.setOnClickListener { applyMonitoringMode(MonitoringMode.USAGE_STATS) }
+        btnGrantUsageAccess.setOnClickListener { ColorOSIntents.openUsageAccessSettings(this) }
+
         btnGrantAccessibility.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1574,6 +1626,11 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
             }
+        }
+
+        switchSmartExcludeSubApps.isChecked = prefs.isSmartExcludeSubAppsEnabled()
+        switchSmartExcludeSubApps.setOnCheckedChangeListener { _, isChecked ->
+            prefs.setSmartExcludeSubAppsEnabled(isChecked)
         }
 
         btnExportBackup.setOnClickListener {
@@ -1679,6 +1736,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshProtectionFrictionOverview() {
+        val desiredSmartExclude = prefs.isSmartExcludeSubAppsEnabled()
+        if (::switchSmartExcludeSubApps.isInitialized && switchSmartExcludeSubApps.isChecked != desiredSmartExclude) {
+            switchSmartExcludeSubApps.isChecked = desiredSmartExclude
+        }
         val groups = prefs.getAppGroups()
         protectionGroupsFrictionContainer.removeAllViews()
         for (group in groups) {
@@ -1932,21 +1993,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPermissionStatuses() {
+        val mode = prefs.getMonitoringMode()
+        val isUsageMode = mode == MonitoringMode.USAGE_STATS
         val accSettingOn = isAccessibilityServiceEnabled()
         val accAlive = AppBlockerService.isServiceConnected
         val accOk = accSettingOn && accAlive
+        val usagePermOk = ColorOSIntents.hasUsageStatsPermission(this)
+        val usageAlive = UsageStatsBlockerService.isServiceRunning
+        val usageOk = usagePermOk && (!prefs.isBlockingEnabled() || usageAlive)
         val overlayOk = Settings.canDrawOverlays(this)
         val batteryOk = ColorOSIntents.isIgnoringBatteryOptimizations(this)
 
-        cardPermissionsWarning.visibility = if (accOk && overlayOk) View.GONE else View.VISIBLE
-        if (accSettingOn && !accAlive) {
-            tvPermWarningSubtitle.setText(R.string.perm_warning_killed_subtitle)
-            tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
-            tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
-            btnGrantAccessibility.setText(R.string.btn_open_settings)
+        // Cập nhật giao diện nút chọn cơ chế phát hiện app
+        fun styleModeBtn(btn: MaterialButton, selected: Boolean) {
+            if (selected) {
+                btn.backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent_primary))
+                btn.strokeColor = ColorStateList.valueOf(getColor(R.color.accent_primary))
+                btn.setTextColor(Color.WHITE)
+            } else {
+                btn.backgroundTintList = ColorStateList.valueOf(getColor(R.color.card_bg))
+                btn.strokeColor = ColorStateList.valueOf(getColor(R.color.divider_soft))
+                btn.setTextColor(getColor(R.color.text_secondary))
+            }
+        }
+        styleModeBtn(btnModeAccessibility, !isUsageMode)
+        styleModeBtn(btnModeUsageStats, isUsageMode)
+        tvMonitoringModeHint.setText(
+            if (isUsageMode) R.string.monitoring_mode_hint_usage else R.string.monitoring_mode_hint_acc
+        )
+        rowPermissionUsageAccess.visibility = if (isUsageMode) View.VISIBLE else View.GONE
+        rowPermissionAccessibility.visibility = if (isUsageMode) View.GONE else View.VISIBLE
+        cardSmartExcludeSubApps.visibility = if (isUsageMode) View.GONE else View.VISIBLE
+
+        if (isUsageMode) {
+            cardPermissionsWarning.visibility = if (usagePermOk && overlayOk) View.GONE else View.VISIBLE
+            tvPermWarningSubtitle.setText(R.string.perm_warning_usage_subtitle)
+            if (usagePermOk && prefs.isBlockingEnabled() && !usageAlive) {
+                tvUsageAccessStatus.setText(R.string.status_usage_killed)
+                tvUsageAccessStatus.setTextColor(getColor(R.color.status_warning))
+                btnGrantUsageAccess.setText(R.string.btn_open_settings)
+            } else {
+                applyPermissionRow(usageOk || usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
+            }
         } else {
-            tvPermWarningSubtitle.setText(R.string.perm_warning_subtitle)
-            applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
+            cardPermissionsWarning.visibility = if (accOk && overlayOk) View.GONE else View.VISIBLE
+            if (accSettingOn && !accAlive) {
+                tvPermWarningSubtitle.setText(R.string.perm_warning_killed_subtitle)
+                tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
+                tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
+                btnGrantAccessibility.setText(R.string.btn_open_settings)
+            } else {
+                tvPermWarningSubtitle.setText(R.string.perm_warning_subtitle)
+                applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
+            }
         }
 
         applyPermissionRow(overlayOk, tvOverlayStatus, btnGrantOverlay, R.string.status_granted, R.string.status_missing)

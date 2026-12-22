@@ -23,6 +23,7 @@ class ShieldTileService : TileService() {
             // Bật bảo vệ: cho phép 1 chạm ngay lập tức!
             prefs.setBlockingEnabled(true)
             prefs.resumeNow()
+            UsageStatsBlockerService.syncState(applicationContext)
             updateTileState()
         } else {
             // Tắt / tạm nghỉ: bắt buộc mở app đi qua Khóa ma sát!

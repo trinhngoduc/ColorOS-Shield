@@ -14,6 +14,17 @@ enum class BlockMode(val key: String) {
     }
 }
 
+enum class MonitoringMode(val key: String) {
+    ACCESSIBILITY("accessibility"),
+    USAGE_STATS("usage_stats");
+
+    companion object {
+        fun fromKey(raw: String?): MonitoringMode {
+            return if (raw == USAGE_STATS.key) USAGE_STATS else ACCESSIBILITY
+        }
+    }
+}
+
 enum class WindowAction(val key: String, val shortLabel: String, val severity: Int) {
     ALLOW("allow", "Mở tự do", 0),
     MINDFUL("mindful", "Nhắc nhở", 1),

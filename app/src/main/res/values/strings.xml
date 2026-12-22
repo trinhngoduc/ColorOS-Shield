@@ -151,6 +151,20 @@
     <string name="btn_open_settings">Mở cài đặt</string>
     <string name="btn_autolaunch">Tự khởi chạy</string>
     <string name="btn_test_overlay">Xem thử lớp phủ</string>
+    <string name="smart_exclude_title">Tách riêng app dùng chung nền (Gemini, Lens…)</string>
+    <string name="smart_exclude_desc">Khi chặn app Google, vẫn cho mở Gemini, Google Lens, Trợ lý giọng nói và Khoanh để tìm kiếm (trừ khi bạn tự thêm chúng vào nhóm chặn).</string>
+    <string name="monitoring_mode_title">Cơ chế phát hiện app</string>
+    <string name="monitoring_mode_accessibility">Trợ năng</string>
+    <string name="monitoring_mode_usage">Dữ liệu sử dụng</string>
+    <string name="monitoring_mode_hint_acc">Phản hồi nhanh nhất, ít tốn pin và tách riêng được Gemini khỏi Google.</string>
+    <string name="monitoring_mode_hint_usage">Không cần bật Trợ năng. Tự dừng quét khi tắt màn hình để tiết kiệm pin.</string>
+    <string name="perm_usage_title">Truy cập dữ liệu sử dụng</string>
+    <string name="status_usage_killed">Đã cấp quyền nhưng dịch vụ nền chưa chạy</string>
+    <string name="perm_warning_usage_subtitle">Cấp quyền Dữ liệu sử dụng và Hiển thị trên ứng dụng khác để chặn không cần Trợ năng.</string>
+    <string name="usage_service_channel_name">Giám sát chặn ứng dụng</string>
+    <string name="usage_service_channel_desc">Thông báo nhẹ khi chạy chế độ chặn không cần Trợ năng.</string>
+    <string name="usage_service_notif_title">Cú Gác đang bảo vệ</string>
+    <string name="usage_service_notif_text">Chế độ Dữ liệu sử dụng (không cần Trợ năng). Tự nghỉ khi tắt màn hình.</string>
 
     <!-- History -->
     <string name="history_title">Nhật ký gần đây</string>

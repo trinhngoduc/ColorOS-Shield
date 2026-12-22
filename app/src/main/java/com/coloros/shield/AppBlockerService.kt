@@ -35,6 +35,8 @@ class AppBlockerService : AccessibilityService() {
     @Volatile
     private var lastEventPackage: String? = null
 
+    private val sharedHostTracker = SharedHostAppFilter.SessionTracker()
+
     private var scanPending = false
     private var isDismissingOverlay = false
 
@@ -86,11 +88,13 @@ class AppBlockerService : AccessibilityService() {
         if (key == PrefsManager.KEY_BLOCKING_ENABLED ||
             key == PrefsManager.KEY_APP_GROUPS_JSON ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
-            key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON
+            key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
+            key == PrefsManager.KEY_SMART_EXCLUDE_SUB_APPS ||
+            key == PrefsManager.KEY_MONITORING_MODE
         ) {
             mainHandler.post {
                 scheduleNextWakeupTimers()
-                if (!prefs.isBlockingActiveNow()) {
+                if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY || !prefs.isBlockingActiveNow()) {
                     cancelPendingScan()
                     cancelPendingHide()
                     isDismissingOverlay = false
@@ -183,8 +187,19 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (!prefs.isBlockingActiveNow()) {
+        if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY || !prefs.isBlockingActiveNow()) {
             return
+        }
+
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val eventCls = event.className?.toString()
+            val nowMs = System.currentTimeMillis()
+            sharedHostTracker.onWindowStateEvent(
+                eventPackage = eventPkg,
+                eventClassName = eventCls,
+                nowMs = nowMs,
+                isCompanionBlocked = { pkg -> prefs.findActiveGroupForPackage(pkg, nowMs) != null }
+            )
         }
 
         if (overlayBlocker.isShowing() || isDismissingOverlay) {
@@ -199,7 +214,11 @@ class AppBlockerService : AccessibilityService() {
     }
 
     private fun scanAndEnforce(eventPackage: String?) {
-        if (!prefs.isBlockingActiveNow() || overlayBlocker.isShowing() || isDismissingOverlay) {
+        if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
+            !prefs.isBlockingActiveNow() ||
+            overlayBlocker.isShowing() ||
+            isDismissingOverlay
+        ) {
             return
         }
 
@@ -216,9 +235,12 @@ class AppBlockerService : AccessibilityService() {
             emptyList()
         }
 
+        val smartExclude = prefs.isSmartExcludeSubAppsEnabled()
+        val isCompanionBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
         var matchedPackage: String? = null
         var appWindowCount = 0
         var sawNullRootAppWindow = false
+        var sawGoogleHostWindow = false
 
         for (window in currentWindows) {
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
@@ -233,13 +255,21 @@ class AppBlockerService : AccessibilityService() {
                     sawNullRootAppWindow = true
                 } else {
                     val pkg = rootNode.packageName?.toString()
+                    if (pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
+                        sawGoogleHostWindow = true
+                    }
                     val candidateGroup = if (!pkg.isNullOrBlank() && pkg != packageName) {
                         prefs.findActiveGroupForPackage(pkg, nowMs)
                     } else null
                     val inDetox = candidateGroup != null && GroupTimerHelper.isDetoxActiveNow(candidateGroup, nowMs)
                     if (candidateGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(pkg!!, nowMs))) {
-                        matchedPackage = pkg
-                        break
+                        val exemptSharedHost = smartExclude &&
+                            pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                            sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
+                        if (!exemptSharedHost) {
+                            matchedPackage = pkg
+                            break
+                        }
                     }
                 }
             } catch (t: Throwable) {
@@ -252,18 +282,28 @@ class AppBlockerService : AccessibilityService() {
 
         if (matchedPackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
+                if (eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
+                    sawGoogleHostWindow = true
+                }
                 val fallbackGroup = prefs.findActiveGroupForPackage(eventPackage, nowMs)
                 val inDetox = fallbackGroup != null && GroupTimerHelper.isDetoxActiveNow(fallbackGroup, nowMs)
                 if (fallbackGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(eventPackage, nowMs))) {
-                    matchedPackage = eventPackage
+                    val exemptSharedHost = smartExclude &&
+                        eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                        sharedHostTracker.shouldExemptGoogleHost(null, nowMs, isCompanionBlocked)
+                    if (!exemptSharedHost) {
+                        matchedPackage = eventPackage
+                    }
                 }
             }
         }
 
+        sharedHostTracker.clearIfHostNotVisible(sawGoogleHostWindow, nowMs)
+
         if (matchedPackage != null) {
             val activeGroup = prefs.findActiveGroupForPackage(matchedPackage, nowMs)
-            val label = resolveAppLabel(matchedPackage)
-            val launchData = buildOverlayLaunchData(matchedPackage, label, nowMs, activeGroup)
+            val label = OverlayDataFactory.resolveAppLabel(this, matchedPackage)
+            val launchData = OverlayDataFactory.buildLaunchData(prefs, matchedPackage, label, nowMs, activeGroup)
             val shown = overlayBlocker.show(launchData)
             if (shown) {
                 prefs.recordLogEvent(
@@ -275,69 +315,6 @@ class AppBlockerService : AccessibilityService() {
                 )
             }
         }
-    }
-
-    private fun buildOverlayLaunchData(
-        pkg: String,
-        label: String,
-        nowMs: Long,
-        group: AppGroup?
-    ): OverlayLaunchData {
-        val rules = group?.rules ?: prefs.getScreenZenRules()
-        val schedule = group?.schedule ?: prefs.getScheduleConfig()
-        val opensToday = prefs.getDailyOpens(pkg, nowMs)
-        val minutesUsedToday = prefs.getDailyMinutesUsed(pkg, nowMs)
-        val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val resolvedAction = if (group != null) {
-            ScheduleHelper.resolveActionAt(group, evalCalendar)
-        } else {
-            ScheduleHelper.resolveActionAt(schedule, rules.mode, evalCalendar)
-        }
-        val inStrictSchedule = resolvedAction == WindowAction.STRICT
-        val cooldownRemainingMs = prefs.getCooldownRemainingMs(pkg, rules.cooldownMinutes, nowMs)
-
-        val detoxRemainingMs = if (group != null && GroupTimerHelper.isDetoxActiveNow(group, nowMs)) {
-            (group.detoxUntilMs - nowMs).coerceAtLeast(0L)
-        } else {
-            0L
-        }
-        val eligibility = ScreenZenLogic.evaluateUnlockEligibility(
-            rules = rules,
-            inStrictScheduleWindow = inStrictSchedule,
-            dailyOpensUsed = opensToday,
-            dailyMinutesUsed = minutesUsedToday,
-            detoxRemainingMs = detoxRemainingMs,
-            cooldownRemainingMs = cooldownRemainingMs,
-            windowAction = resolvedAction
-        )
-        val pauseSeconds = if (eligibility.allowed) {
-            ScreenZenLogic.computePauseSeconds(
-                basePauseSeconds = rules.basePauseSeconds,
-                extraPerOpenSeconds = rules.extraPausePerOpenSeconds,
-                opensToday = opensToday
-            )
-        } else {
-            0
-        }
-        val prompts = prefs.getCustomMindfulPrompts()
-        val promptText = prompts[(opensToday + prefs.getTodayTurnBacks(nowMs)) % prompts.size]
-
-        return OverlayLaunchData(
-            packageName = pkg,
-            appLabel = label,
-            pauseSeconds = pauseSeconds,
-            opensToday = opensToday,
-            maxDailyOpens = rules.maxDailyOpensPerApp,
-            minutesUsedToday = minutesUsedToday,
-            maxDailyMinutes = rules.maxDailyMinutesPerApp,
-            maxGrantableMinutes = eligibility.maxGrantableMinutes,
-            unlockAllowed = eligibility.allowed,
-            statusMessage = eligibility.reason,
-            promptText = promptText,
-            turnBacksToday = prefs.getTodayTurnBacks(nowMs),
-            isPreviewMode = false,
-            groupName = group?.name.orEmpty()
-        )
     }
 
     private fun handleOverlayGoHome(pkg: String, label: String, countAsTurnBack: Boolean) {
@@ -361,31 +338,7 @@ class AppBlockerService : AccessibilityService() {
         isDismissingOverlay = true
 
         val nowMs = System.currentTimeMillis()
-        val activeGroup = prefs.findActiveGroupForPackage(pkg, nowMs)
-        val rules = activeGroup?.rules ?: prefs.getScreenZenRules()
-        val schedule = activeGroup?.schedule ?: prefs.getScheduleConfig()
-        val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val resolvedAction = if (activeGroup != null) {
-            ScheduleHelper.resolveActionAt(activeGroup, evalCalendar)
-        } else {
-            ScheduleHelper.resolveActionAt(schedule, rules.mode, evalCalendar)
-        }
-        val inStrictSchedule = resolvedAction == WindowAction.STRICT
-        val cooldownRemainingMs = prefs.getCooldownRemainingMs(pkg, rules.cooldownMinutes, nowMs)
-        val detoxRemainingMs = if (activeGroup != null && GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)) {
-            (activeGroup.detoxUntilMs - nowMs).coerceAtLeast(0L)
-        } else {
-            0L
-        }
-        val eligibility = ScreenZenLogic.evaluateUnlockEligibility(
-            rules = rules,
-            inStrictScheduleWindow = inStrictSchedule,
-            dailyOpensUsed = prefs.getDailyOpens(pkg, nowMs),
-            dailyMinutesUsed = prefs.getDailyMinutesUsed(pkg, nowMs),
-            detoxRemainingMs = detoxRemainingMs,
-            cooldownRemainingMs = cooldownRemainingMs,
-            windowAction = resolvedAction
-        )
+        val eligibility = OverlayDataFactory.evaluateUnlock(prefs, pkg, nowMs)
         if (!eligibility.allowed) {
             cancelPendingScan()
             cancelPendingHide()
@@ -513,6 +466,7 @@ class AppBlockerService : AccessibilityService() {
         cancelPendingScan()
         cancelPendingHide()
         cancelWakeupAlarm()
+        sharedHostTracker.reset()
         if (receiverRegistered) {
             try {
                 unregisterReceiver(wakeupReceiver)
