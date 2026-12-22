@@ -171,7 +171,8 @@ class PrefsManager private constructor(context: Context) {
                             extraPausePerOpenSeconds = rulesObj.optInt("extraPause", 3).coerceIn(0, 15),
                             maxSessionMinutes = rulesObj.optInt("maxSessionMin", 15).coerceIn(1, 120),
                             maxDailyOpensPerApp = rulesObj.optInt("maxDailyOpens", 5).coerceIn(0, 99),
-                            maxDailyMinutesPerApp = rulesObj.optInt("maxDailyMinutes", 30).coerceIn(0, 480)
+                            maxDailyMinutesPerApp = rulesObj.optInt("maxDailyMinutes", 30).coerceIn(0, 480),
+                            cooldownMinutes = rulesObj.optInt("cooldownMin", 0).coerceIn(0, 240)
                         )
                     } else {
                         getScreenZenRules()
@@ -206,6 +207,11 @@ class PrefsManager private constructor(context: Context) {
                                         if (day in Calendar.SUNDAY..Calendar.SATURDAY) wDays.add(day)
                                     }
                                 }
+                                val winStrict = wObj.optBoolean("strict", false)
+                                val winAction = WindowAction.fromKey(
+                                    wObj.optString("action", null),
+                                    if (winStrict) WindowAction.STRICT else WindowAction.MINDFUL
+                                )
                                 parsedWindows.add(
                                     ScheduleWindow(
                                         id = wObj.optString("id", "win_${i}_$w").ifBlank { "win_${i}_$w" },
@@ -214,7 +220,10 @@ class PrefsManager private constructor(context: Context) {
                                         endHour = wObj.optInt("endHour", 22).coerceIn(0, 23),
                                         endMinute = wObj.optInt("endMinute", 0).coerceIn(0, 59),
                                         activeDays = wDays.ifEmpty { DEFAULT_ACTIVE_DAYS },
-                                        strictDuringWindow = wObj.optBoolean("strict", false)
+                                        strictDuringWindow = winAction == WindowAction.STRICT,
+                                        action = winAction,
+                                        enabled = wObj.optBoolean("enabled", true),
+                                        label = wObj.optString("label", "").trim().take(32)
                                     )
                                 )
                             }
@@ -230,20 +239,26 @@ class PrefsManager private constructor(context: Context) {
                                     endHour = legacyEndH,
                                     endMinute = legacyEndM,
                                     activeDays = safeLegacyDays,
-                                    strictDuringWindow = legacyStrict
+                                    strictDuringWindow = legacyStrict,
+                                    action = if (legacyStrict) WindowAction.STRICT else WindowAction.MINDFUL
                                 )
                             )
                         }
                         val primary = finalWindows.first()
+                        val outsideAction = WindowAction.fromKey(
+                            schedObj.optString("outsideAction", null),
+                            WindowAction.ALLOW
+                        )
                         ScheduleConfig(
                             enabled = schedObj.optBoolean("enabled", false),
-                            strictDuringSchedule = finalWindows.any { it.strictDuringWindow },
+                            strictDuringSchedule = finalWindows.any { it.enabled && it.action == WindowAction.STRICT },
                             startHour = primary.startHour,
                             startMinute = primary.startMinute,
                             endHour = primary.endHour,
                             endMinute = primary.endMinute,
                             activeDays = primary.activeDays,
-                            windows = finalWindows
+                            windows = finalWindows,
+                            outsideAction = outsideAction
                         )
                     } else {
                         getScheduleConfig()
@@ -306,6 +321,7 @@ class PrefsManager private constructor(context: Context) {
                 put("maxSessionMin", g.rules.maxSessionMinutes.coerceIn(1, 120))
                 put("maxDailyOpens", g.rules.maxDailyOpensPerApp.coerceIn(0, 99))
                 put("maxDailyMinutes", g.rules.maxDailyMinutesPerApp.coerceIn(0, 480))
+                put("cooldownMin", g.rules.cooldownMinutes.coerceIn(0, 240))
             }
             val windowsList = ScheduleHelper.effectiveWindows(g.schedule)
             val primaryWin = windowsList.first()
@@ -319,7 +335,10 @@ class PrefsManager private constructor(context: Context) {
                             put("startMinute", win.startMinute.coerceIn(0, 59))
                             put("endHour", win.endHour.coerceIn(0, 23))
                             put("endMinute", win.endMinute.coerceIn(0, 59))
-                            put("strict", win.strictDuringWindow)
+                            put("strict", win.action == WindowAction.STRICT)
+                            put("action", win.action.key)
+                            put("enabled", win.enabled)
+                            put("label", win.label.trim().take(32))
                             put("days", JSONArray().apply { win.activeDays.forEach { put(it) } })
                         }
                     )
@@ -327,7 +346,8 @@ class PrefsManager private constructor(context: Context) {
             }
             val schedObj = JSONObject().apply {
                 put("enabled", g.schedule.enabled)
-                put("strict", windowsList.any { it.strictDuringWindow })
+                put("strict", windowsList.any { it.enabled && it.action == WindowAction.STRICT })
+                put("outsideAction", g.schedule.outsideAction.key)
                 put("startHour", primaryWin.startHour.coerceIn(0, 23))
                 put("startMinute", primaryWin.startMinute.coerceIn(0, 59))
                 put("endHour", primaryWin.endHour.coerceIn(0, 23))
@@ -453,7 +473,7 @@ class PrefsManager private constructor(context: Context) {
             val matched = groups.firstOrNull { it.packages.contains(packageName) } ?: return null
             if (GroupTimerHelper.isDetoxActiveNow(matched, nowMs)) return matched
             if (!matched.enabled || GroupTimerHelper.isPausedNow(matched, nowMs)) return null
-            return if (ScheduleHelper.isWithinSchedule(matched.schedule, calendar)) matched else null
+            return if (ScheduleHelper.resolveActionAt(matched, calendar) != WindowAction.ALLOW) matched else null
         }
         return if (getBlockedPackages().contains(packageName)) {
             AppGroup(
@@ -515,14 +535,39 @@ class PrefsManager private constructor(context: Context) {
         val minsMap = readDailyMapJson(KEY_DAILY_MINUTES_JSON)
         minsMap.put(packageName, minsMap.optInt(packageName, 0) + minutes)
 
+        val endMap = readLastSessionEndMap()
+        endMap.put(packageName, expiresAt)
+
         prefs.edit()
             .putString(KEY_UNLOCKED_SESSIONS_JSON, sessions.toString())
             .putString(KEY_DAILY_OPENS_JSON, opensMap.toString())
             .putString(KEY_DAILY_MINUTES_JSON, minsMap.toString())
+            .putString(KEY_LAST_SESSION_END_JSON, endMap.toString())
             .apply()
 
         bumpWeeklyStat(nowMs, deltaMinutes = minutes)
         recordLogEvent(type = "UNLOCK", packageName = packageName, label = label, minutes = minutes, nowMs = nowMs)
+    }
+
+    fun getCooldownRemainingMs(
+        packageName: String,
+        cooldownMinutes: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        if (cooldownMinutes <= 0) return 0L
+        val lastEndMs = readLastSessionEndMap().optLong(packageName, 0L)
+        if (lastEndMs <= 0L || lastEndMs > nowMs) return 0L
+        val readyAtMs = lastEndMs + cooldownMinutes * 60_000L
+        return (readyAtMs - nowMs).coerceAtLeast(0L)
+    }
+
+    private fun readLastSessionEndMap(): JSONObject {
+        return try {
+            val raw = prefs.getString(KEY_LAST_SESSION_END_JSON, null) ?: return JSONObject()
+            JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
     }
 
     /**
@@ -972,6 +1017,7 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_APP_GROUPS_JSON = "app_groups_json"
         const val KEY_PAUSED_UNTIL_MS = "paused_until_ms"
         const val KEY_UNLOCKED_SESSIONS_JSON = "unlocked_sessions_json"
+        const val KEY_LAST_SESSION_END_JSON = "last_session_end_json"
 
         const val KEY_BLOCK_MODE = "block_mode"
         const val KEY_BASE_PAUSE_SEC = "base_pause_sec"

@@ -288,7 +288,13 @@ class AppBlockerService : AccessibilityService() {
         val opensToday = prefs.getDailyOpens(pkg, nowMs)
         val minutesUsedToday = prefs.getDailyMinutesUsed(pkg, nowMs)
         val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val inStrictSchedule = ScheduleHelper.isStrictNow(schedule, evalCalendar)
+        val resolvedAction = if (group != null) {
+            ScheduleHelper.resolveActionAt(group, evalCalendar)
+        } else {
+            ScheduleHelper.resolveActionAt(schedule, rules.mode, evalCalendar)
+        }
+        val inStrictSchedule = resolvedAction == WindowAction.STRICT
+        val cooldownRemainingMs = prefs.getCooldownRemainingMs(pkg, rules.cooldownMinutes, nowMs)
 
         val detoxRemainingMs = if (group != null && GroupTimerHelper.isDetoxActiveNow(group, nowMs)) {
             (group.detoxUntilMs - nowMs).coerceAtLeast(0L)
@@ -300,7 +306,9 @@ class AppBlockerService : AccessibilityService() {
             inStrictScheduleWindow = inStrictSchedule,
             dailyOpensUsed = opensToday,
             dailyMinutesUsed = minutesUsedToday,
-            detoxRemainingMs = detoxRemainingMs
+            detoxRemainingMs = detoxRemainingMs,
+            cooldownRemainingMs = cooldownRemainingMs,
+            windowAction = resolvedAction
         )
         val pauseSeconds = if (eligibility.allowed) {
             ScreenZenLogic.computePauseSeconds(
@@ -357,7 +365,13 @@ class AppBlockerService : AccessibilityService() {
         val rules = activeGroup?.rules ?: prefs.getScreenZenRules()
         val schedule = activeGroup?.schedule ?: prefs.getScheduleConfig()
         val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val inStrictSchedule = ScheduleHelper.isStrictNow(schedule, evalCalendar)
+        val resolvedAction = if (activeGroup != null) {
+            ScheduleHelper.resolveActionAt(activeGroup, evalCalendar)
+        } else {
+            ScheduleHelper.resolveActionAt(schedule, rules.mode, evalCalendar)
+        }
+        val inStrictSchedule = resolvedAction == WindowAction.STRICT
+        val cooldownRemainingMs = prefs.getCooldownRemainingMs(pkg, rules.cooldownMinutes, nowMs)
         val detoxRemainingMs = if (activeGroup != null && GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)) {
             (activeGroup.detoxUntilMs - nowMs).coerceAtLeast(0L)
         } else {
@@ -368,7 +382,9 @@ class AppBlockerService : AccessibilityService() {
             inStrictScheduleWindow = inStrictSchedule,
             dailyOpensUsed = prefs.getDailyOpens(pkg, nowMs),
             dailyMinutesUsed = prefs.getDailyMinutesUsed(pkg, nowMs),
-            detoxRemainingMs = detoxRemainingMs
+            detoxRemainingMs = detoxRemainingMs,
+            cooldownRemainingMs = cooldownRemainingMs,
+            windowAction = resolvedAction
         )
         if (!eligibility.allowed) {
             cancelPendingScan()

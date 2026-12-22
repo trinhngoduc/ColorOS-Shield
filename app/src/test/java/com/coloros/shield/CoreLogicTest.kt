@@ -122,4 +122,77 @@ class CoreLogicTest {
         assertEquals(14, ScreenZenLogic.computePauseSeconds(basePauseSeconds = 5, extraPerOpenSeconds = 3, opensToday = 3))
         assertEquals(60, ScreenZenLogic.computePauseSeconds(basePauseSeconds = 30, extraPerOpenSeconds = 10, opensToday = 10))
     }
+
+    @Test
+    fun scheduleHelper_breaksOnlyAndOverlapSpecificity() {
+        val cfg = ScheduleConfig(
+            enabled = true,
+            strictDuringSchedule = true,
+            startHour = 12,
+            startMinute = 0,
+            endHour = 13,
+            endMinute = 0,
+            activeDays = setOf(Calendar.MONDAY),
+            outsideAction = WindowAction.STRICT,
+            windows = listOf(
+                ScheduleWindow(
+                    id = "lunch",
+                    startHour = 12, startMinute = 0, endHour = 13, endMinute = 0,
+                    activeDays = setOf(Calendar.MONDAY),
+                    action = WindowAction.ALLOW
+                )
+            )
+        )
+        assertEquals(WindowAction.STRICT, ScheduleHelper.resolveActionAt(cfg, BlockMode.MINDFUL, calAt(Calendar.MONDAY, 10, 0)))
+        assertEquals(WindowAction.ALLOW, ScheduleHelper.resolveActionAt(cfg, BlockMode.MINDFUL, calAt(Calendar.MONDAY, 12, 30)))
+
+        // Khung ngắn hơn (nghỉ trưa 12h–13h) thắng khung dài hơn (làm việc 8h–17h)
+        val nested = cfg.copy(
+            outsideAction = WindowAction.ALLOW,
+            windows = listOf(
+                ScheduleWindow(
+                    id = "work", startHour = 8, startMinute = 0, endHour = 17, endMinute = 0,
+                    activeDays = setOf(Calendar.MONDAY), action = WindowAction.STRICT
+                ),
+                ScheduleWindow(
+                    id = "lunch", startHour = 12, startMinute = 0, endHour = 13, endMinute = 0,
+                    activeDays = setOf(Calendar.MONDAY), action = WindowAction.ALLOW
+                )
+            )
+        )
+        assertEquals(WindowAction.STRICT, ScheduleHelper.resolveActionAt(nested, BlockMode.MINDFUL, calAt(Calendar.MONDAY, 9, 0)))
+        assertEquals(WindowAction.ALLOW, ScheduleHelper.resolveActionAt(nested, BlockMode.MINDFUL, calAt(Calendar.MONDAY, 12, 15)))
+        assertEquals(WindowAction.ALLOW, ScheduleHelper.resolveActionAt(nested, BlockMode.MINDFUL, calAt(Calendar.MONDAY, 18, 0)))
+    }
+
+    @Test
+    fun screenZenLogic_enforcesCooldownBetweenSessions() {
+        val rules = ScreenZenRules(
+            mode = BlockMode.MINDFUL,
+            basePauseSeconds = 5,
+            extraPausePerOpenSeconds = 2,
+            maxSessionMinutes = 15,
+            maxDailyOpensPerApp = 0,
+            maxDailyMinutesPerApp = 0,
+            cooldownMinutes = 10
+        )
+        val blocked = ScreenZenLogic.evaluateUnlockEligibility(
+            rules = rules,
+            inStrictScheduleWindow = false,
+            dailyOpensUsed = 1,
+            dailyMinutesUsed = 5,
+            cooldownRemainingMs = 4 * 60_000L
+        )
+        assertFalse(blocked.allowed)
+        assertTrue(blocked.reason.contains("nghỉ"))
+
+        val allowed = ScreenZenLogic.evaluateUnlockEligibility(
+            rules = rules,
+            inStrictScheduleWindow = false,
+            dailyOpensUsed = 1,
+            dailyMinutesUsed = 5,
+            cooldownRemainingMs = 0L
+        )
+        assertTrue(allowed.allowed)
+    }
 }

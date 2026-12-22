@@ -603,20 +603,19 @@ class MainActivity : AppCompatActivity() {
         val nowMs = System.currentTimeMillis()
         val inDetox = GroupTimerHelper.isDetoxActiveNow(group, nowMs)
         val inPause = GroupTimerHelper.isPausedNow(group, nowMs)
-        val inSchedule = ScheduleHelper.isWithinSchedule(group.schedule, nowCal)
+        val resolvedAction = ScheduleHelper.resolveActionAt(group, nowCal)
         val statusText = when {
             inDetox -> getString(R.string.group_status_detox, GroupTimerHelper.formatRemainingDuration(group.detoxUntilMs - nowMs))
             inPause -> getString(R.string.group_status_paused, GroupTimerHelper.formatRemainingDuration(group.pausedUntilMs - nowMs))
             !group.enabled -> getString(R.string.group_status_off)
-            !inSchedule -> getString(R.string.group_status_outside)
-            group.rules.mode == BlockMode.STRICT || ScheduleHelper.isStrictNow(group.schedule, nowCal) ->
-                getString(R.string.group_status_strict)
+            resolvedAction == WindowAction.ALLOW -> getString(R.string.group_status_outside)
+            resolvedAction == WindowAction.STRICT -> getString(R.string.group_status_strict)
             else -> getString(R.string.group_status_mindful)
         }
         val badgeTextColor = when {
             inDetox -> getColor(R.color.group_violet)
             inPause -> getColor(R.color.status_warning)
-            group.enabled && inSchedule -> groupColor
+            group.enabled && resolvedAction != WindowAction.ALLOW -> groupColor
             else -> getColor(R.color.text_secondary)
         }
         val badgeFillColor = Color.argb(26, Color.red(badgeTextColor), Color.green(badgeTextColor), Color.blue(badgeTextColor))
@@ -631,7 +630,8 @@ class MainActivity : AppCompatActivity() {
         val modeText = if (group.rules.mode == BlockMode.STRICT) {
             "Chặn cứng"
         } else {
-            "Chờ ${group.rules.basePauseSeconds}s · ${group.rules.maxSessionMinutes}p/phiên"
+            val cd = if (group.rules.cooldownMinutes > 0) " · nghỉ ${group.rules.cooldownMinutes}p" else ""
+            "Chờ ${group.rules.basePauseSeconds}s · ${group.rules.maxSessionMinutes}p/lần$cd"
         }
         val schedText = ScheduleHelper.formatScheduleSummary(group.schedule)
         tvMeta.text = "${group.packages.size} app · $modeText · $schedText"
@@ -686,15 +686,35 @@ class MainActivity : AppCompatActivity() {
         val etDetoxDays = dialogView.findViewById<EditText>(R.id.etDetoxDays)
         val etDetoxHours = dialogView.findViewById<EditText>(R.id.etDetoxHours)
         val btnStartDetox = dialogView.findViewById<MaterialButton>(R.id.btnStartDetoxGroup)
+        val rgGroupMode = dialogView.findViewById<RadioGroup>(R.id.rgGroupMode)
         val rbMindful = dialogView.findViewById<RadioButton>(R.id.rbGroupMindful)
         val rbStrict = dialogView.findViewById<RadioButton>(R.id.rbGroupStrict)
+        val layoutStrictModeNotice = dialogView.findViewById<View>(R.id.layoutStrictModeNotice)
+        val layoutMindfulSettings = dialogView.findViewById<View>(R.id.layoutMindfulSettings)
+        val btnRulePresetRelaxed = dialogView.findViewById<MaterialButton>(R.id.btnRulePresetRelaxed)
+        val btnRulePresetBalanced = dialogView.findViewById<MaterialButton>(R.id.btnRulePresetBalanced)
+        val btnRulePresetFocused = dialogView.findViewById<MaterialButton>(R.id.btnRulePresetFocused)
+        val btnRulePresetStrictMindful = dialogView.findViewById<MaterialButton>(R.id.btnRulePresetStrictMindful)
         val etBasePause = dialogView.findViewById<EditText>(R.id.etGroupBasePause)
         val etExtraPause = dialogView.findViewById<EditText>(R.id.etGroupExtraPause)
+        val etCooldownMinutes = dialogView.findViewById<EditText>(R.id.etGroupCooldownMinutes)
         val etMaxSession = dialogView.findViewById<EditText>(R.id.etGroupMaxSession)
         val etMaxOpens = dialogView.findViewById<EditText>(R.id.etGroupMaxOpens)
         val etMaxMinutes = dialogView.findViewById<EditText>(R.id.etGroupMaxMinutes)
+        val tvRulesLiveSummary = dialogView.findViewById<TextView>(R.id.tvRulesLiveSummary)
         val swSchedule = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupScheduleEnabled)
+        val tvScheduleOffHint = dialogView.findViewById<View>(R.id.tvScheduleOffHint)
         val layoutScheduleWindowsSection = dialogView.findViewById<View>(R.id.layoutScheduleWindowsSection)
+        val viewScheduleTimeline = dialogView.findViewById<ScheduleTimelineView>(R.id.viewScheduleTimeline)
+        val tvScheduleLiveSummary = dialogView.findViewById<TextView>(R.id.tvScheduleLiveSummary)
+        val btnOutsideAllow = dialogView.findViewById<MaterialButton>(R.id.btnOutsideAllow)
+        val btnOutsideMindful = dialogView.findViewById<MaterialButton>(R.id.btnOutsideMindful)
+        val btnOutsideStrict = dialogView.findViewById<MaterialButton>(R.id.btnOutsideStrict)
+        val tvOutsideActionHint = dialogView.findViewById<TextView>(R.id.tvOutsideActionHint)
+        val btnSchedPresetSleep = dialogView.findViewById<MaterialButton>(R.id.btnSchedPresetSleep)
+        val btnSchedPresetWork = dialogView.findViewById<MaterialButton>(R.id.btnSchedPresetWork)
+        val btnSchedPresetBreaksOnly = dialogView.findViewById<MaterialButton>(R.id.btnSchedPresetBreaksOnly)
+        val btnSchedPresetControlled = dialogView.findViewById<MaterialButton>(R.id.btnSchedPresetControlled)
         val layoutScheduleWindowsContainer = dialogView.findViewById<LinearLayout>(R.id.layoutScheduleWindowsContainer)
         val btnAddScheduleWindow = dialogView.findViewById<MaterialButton>(R.id.btnAddScheduleWindow)
         val rgGroupFriction = dialogView.findViewById<RadioGroup>(R.id.rgGroupFrictionLevel)
@@ -958,136 +978,236 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
 
+        var editOutsideAction = initialGroup.schedule.outsideAction
+
+        fun buildCurrentRulesPreview(): ScreenZenRules {
+            return ScreenZenRules(
+                mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
+                basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 0).coerceIn(0, 60),
+                extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 0).coerceIn(0, 15),
+                maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
+                maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 0).coerceIn(0, 99),
+                maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 0).coerceIn(0, 480),
+                cooldownMinutes = (etCooldownMinutes.text.toString().toIntOrNull() ?: 0).coerceIn(0, 240)
+            )
+        }
+
+        fun refreshRulesCardUi() {
+            val isStrict = rbStrict.isChecked
+            layoutStrictModeNotice.visibility = if (isStrict) View.VISIBLE else View.GONE
+            layoutMindfulSettings.visibility = if (isStrict) View.GONE else View.VISIBLE
+            tvRulesLiveSummary.text = ScheduleHelper.formatRulesSummary(buildCurrentRulesPreview())
+        }
+
+        fun refreshScheduleTimelineAndHints() {
+            GroupScheduleEditorHelper.styleThreeWayButtons(
+                this,
+                btnOutsideAllow,
+                btnOutsideMindful,
+                btnOutsideStrict,
+                editOutsideAction
+            )
+            tvOutsideActionHint.text = GroupScheduleEditorHelper.outsideActionHint(editOutsideAction)
+            val baseMode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL
+            GroupScheduleEditorHelper.refreshTimeline(
+                scheduleEnabled = swSchedule.isChecked,
+                outsideAction = editOutsideAction,
+                baseMode = baseMode,
+                windows = editWindows,
+                timelineView = viewScheduleTimeline,
+                summaryTv = tvScheduleLiveSummary
+            )
+        }
+
+        fun refreshAllWindowsAndTimeline() {
+            GroupScheduleEditorHelper.renderWindows(
+                context = this,
+                container = layoutScheduleWindowsContainer,
+                editWindows = editWindows,
+                onChanged = { refreshScheduleTimelineAndHints() }
+            )
+            refreshScheduleTimelineAndHints()
+        }
+
         if (initialGroup.rules.mode == BlockMode.STRICT) rbStrict.isChecked = true else rbMindful.isChecked = true
         etBasePause.setText(initialGroup.rules.basePauseSeconds.toString())
         etExtraPause.setText(initialGroup.rules.extraPausePerOpenSeconds.toString())
+        etCooldownMinutes.setText(initialGroup.rules.cooldownMinutes.toString())
         etMaxSession.setText(initialGroup.rules.maxSessionMinutes.toString())
         etMaxOpens.setText(initialGroup.rules.maxDailyOpensPerApp.toString())
         etMaxMinutes.setText(initialGroup.rules.maxDailyMinutesPerApp.toString())
+        refreshRulesCardUi()
+
+        rgGroupMode.setOnCheckedChangeListener { _, _ ->
+            refreshRulesCardUi()
+            refreshScheduleTimelineAndHints()
+        }
+
+        val ruleSummaryWatcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshRulesCardUi()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        }
+        listOf(etBasePause, etExtraPause, etCooldownMinutes, etMaxSession, etMaxOpens, etMaxMinutes).forEach {
+            it.addTextChangedListener(ruleSummaryWatcher)
+        }
+
+        fun applyRulePreset(base: Int, extra: Int, cooldown: Int, maxSess: Int, maxOpens: Int, maxMins: Int) {
+            rbMindful.isChecked = true
+            etBasePause.setText(base.toString())
+            etExtraPause.setText(extra.toString())
+            etCooldownMinutes.setText(cooldown.toString())
+            etMaxSession.setText(maxSess.toString())
+            etMaxOpens.setText(maxOpens.toString())
+            etMaxMinutes.setText(maxMins.toString())
+            refreshRulesCardUi()
+        }
+
+        btnRulePresetRelaxed.setOnClickListener { applyRulePreset(3, 0, 0, 20, 0, 60) }
+        btnRulePresetBalanced.setOnClickListener { applyRulePreset(5, 3, 10, 15, 5, 35) }
+        btnRulePresetFocused.setOnClickListener { applyRulePreset(10, 5, 20, 10, 4, 25) }
+        btnRulePresetStrictMindful.setOnClickListener { applyRulePreset(20, 5, 30, 5, 3, 15) }
 
         swSchedule.isChecked = initialGroup.schedule.enabled
         layoutScheduleWindowsSection.visibility = if (swSchedule.isChecked) View.VISIBLE else View.GONE
-
-        fun renderScheduleWindows() {
-            layoutScheduleWindowsContainer.removeAllViews()
-            val itemInflater = LayoutInflater.from(this)
-            editWindows.forEachIndexed { index, initialWin ->
-                val winId = initialWin.id
-                val winView = itemInflater.inflate(R.layout.item_schedule_window, layoutScheduleWindowsContainer, false)
-                val tvWinTitle = winView.findViewById<TextView>(R.id.tvWindowTitle)
-                val btnRemove = winView.findViewById<MaterialButton>(R.id.btnRemoveWindow)
-                val btnStart = winView.findViewById<MaterialButton>(R.id.btnWindowStart)
-                val btnEnd = winView.findViewById<MaterialButton>(R.id.btnWindowEnd)
-                val swStrict = winView.findViewById<MaterialSwitch>(R.id.switchWindowStrict)
-                val winDayChecks = mapOf(
-                    Calendar.MONDAY to winView.findViewById<CheckBox>(R.id.cbWinMon),
-                    Calendar.TUESDAY to winView.findViewById<CheckBox>(R.id.cbWinTue),
-                    Calendar.WEDNESDAY to winView.findViewById<CheckBox>(R.id.cbWinWed),
-                    Calendar.THURSDAY to winView.findViewById<CheckBox>(R.id.cbWinThu),
-                    Calendar.FRIDAY to winView.findViewById<CheckBox>(R.id.cbWinFri),
-                    Calendar.SATURDAY to winView.findViewById<CheckBox>(R.id.cbWinSat),
-                    Calendar.SUNDAY to winView.findViewById<CheckBox>(R.id.cbWinSun)
-                )
-
-                fun refreshRowHeader() {
-                    val curIdx = editWindows.indexOfFirst { it.id == winId }
-                    if (curIdx >= 0) {
-                        val cur = editWindows[curIdx]
-                        tvWinTitle.text = getString(
-                            R.string.schedule_window_title,
-                            curIdx + 1,
-                            ScheduleHelper.formatWindowRange(cur)
-                        )
-                        btnStart.text = ScheduleHelper.formatTime(cur.startHour, cur.startMinute)
-                        btnEnd.text = ScheduleHelper.formatTime(cur.endHour, cur.endMinute)
-                    }
-                }
-
-                refreshRowHeader()
-                swStrict.isChecked = initialWin.strictDuringWindow
-                btnRemove.visibility = if (editWindows.size > 1) View.VISIBLE else View.GONE
-
-                btnRemove.setOnClickListener {
-                    editWindows.removeAll { it.id == winId }
-                    renderScheduleWindows()
-                }
-
-                btnStart.setOnClickListener {
-                    val curIdx = editWindows.indexOfFirst { it.id == winId }
-                    if (curIdx < 0) return@setOnClickListener
-                    val cur = editWindows[curIdx]
-                    TimePickerDialog(this, { _, h, m ->
-                        val updIdx = editWindows.indexOfFirst { it.id == winId }
-                        if (updIdx >= 0) {
-                            editWindows[updIdx] = editWindows[updIdx].copy(startHour = h, startMinute = m)
-                            refreshRowHeader()
-                        }
-                    }, cur.startHour, cur.startMinute, true).show()
-                }
-
-                btnEnd.setOnClickListener {
-                    val curIdx = editWindows.indexOfFirst { it.id == winId }
-                    if (curIdx < 0) return@setOnClickListener
-                    val cur = editWindows[curIdx]
-                    TimePickerDialog(this, { _, h, m ->
-                        val updIdx = editWindows.indexOfFirst { it.id == winId }
-                        if (updIdx >= 0) {
-                            editWindows[updIdx] = editWindows[updIdx].copy(endHour = h, endMinute = m)
-                            refreshRowHeader()
-                        }
-                    }, cur.endHour, cur.endMinute, true).show()
-                }
-
-                swStrict.setOnCheckedChangeListener { _, isChecked ->
-                    val updIdx = editWindows.indexOfFirst { it.id == winId }
-                    if (updIdx >= 0) {
-                        editWindows[updIdx] = editWindows[updIdx].copy(strictDuringWindow = isChecked)
-                    }
-                }
-
-                for ((day, cb) in winDayChecks) {
-                    cb.isChecked = initialWin.activeDays.contains(day)
-                    cb.setOnCheckedChangeListener { _, isChecked ->
-                        val updIdx = editWindows.indexOfFirst { it.id == winId }
-                        if (updIdx >= 0) {
-                            val nextDays = editWindows[updIdx].activeDays.toMutableSet()
-                            if (isChecked) nextDays.add(day) else nextDays.remove(day)
-                            editWindows[updIdx] = editWindows[updIdx].copy(activeDays = nextDays)
-                        }
-                    }
-                }
-
-                layoutScheduleWindowsContainer.addView(winView)
-            }
-        }
-
-        renderScheduleWindows()
+        tvScheduleOffHint.visibility = if (swSchedule.isChecked) View.GONE else View.VISIBLE
+        refreshAllWindowsAndTimeline()
 
         swSchedule.setOnCheckedChangeListener { _, isChecked ->
             layoutScheduleWindowsSection.visibility = if (isChecked) View.VISIBLE else View.GONE
+            tvScheduleOffHint.visibility = if (isChecked) View.GONE else View.VISIBLE
+            refreshScheduleTimelineAndHints()
+        }
+
+        btnOutsideAllow.setOnClickListener {
+            editOutsideAction = WindowAction.ALLOW
+            refreshScheduleTimelineAndHints()
+        }
+        btnOutsideMindful.setOnClickListener {
+            editOutsideAction = WindowAction.MINDFUL
+            refreshScheduleTimelineAndHints()
+        }
+        btnOutsideStrict.setOnClickListener {
+            editOutsideAction = WindowAction.STRICT
+            refreshScheduleTimelineAndHints()
+        }
+
+        val weekdays = setOf(
+            Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY
+        )
+        fun applyScheduleTemplate(outside: WindowAction, presetWindows: List<ScheduleWindow>) {
+            editOutsideAction = outside
+            editWindows.clear()
+            editWindows.addAll(presetWindows)
+            refreshAllWindowsAndTimeline()
+        }
+
+        btnSchedPresetSleep.setOnClickListener {
+            val stamp = System.currentTimeMillis()
+            applyScheduleTemplate(
+                WindowAction.MINDFUL,
+                listOf(
+                    ScheduleWindow(
+                        id = "win_${stamp}_sleep",
+                        startHour = 22, startMinute = 0, endHour = 7, endMinute = 0,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
+                        strictDuringWindow = true,
+                        action = WindowAction.STRICT,
+                        enabled = true,
+                        label = "Giờ ngủ"
+                    )
+                )
+            )
+        }
+        btnSchedPresetWork.setOnClickListener {
+            val stamp = System.currentTimeMillis()
+            applyScheduleTemplate(
+                WindowAction.ALLOW,
+                listOf(
+                    ScheduleWindow(
+                        id = "win_${stamp}_am",
+                        startHour = 8, startMinute = 0, endHour = 11, endMinute = 30,
+                        activeDays = weekdays, strictDuringWindow = true,
+                        action = WindowAction.STRICT, enabled = true, label = "Học / làm sáng"
+                    ),
+                    ScheduleWindow(
+                        id = "win_${stamp}_pm",
+                        startHour = 13, startMinute = 30, endHour = 17, endMinute = 0,
+                        activeDays = weekdays, strictDuringWindow = true,
+                        action = WindowAction.STRICT, enabled = true, label = "Học / làm chiều"
+                    )
+                )
+            )
+        }
+        btnSchedPresetBreaksOnly.setOnClickListener {
+            val stamp = System.currentTimeMillis()
+            applyScheduleTemplate(
+                WindowAction.STRICT,
+                listOf(
+                    ScheduleWindow(
+                        id = "win_${stamp}_lunch",
+                        startHour = 12, startMinute = 0, endHour = 13, endMinute = 0,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS, strictDuringWindow = false,
+                        action = WindowAction.ALLOW, enabled = true, label = "Nghỉ trưa"
+                    ),
+                    ScheduleWindow(
+                        id = "win_${stamp}_eve",
+                        startHour = 19, startMinute = 0, endHour = 20, endMinute = 0,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS, strictDuringWindow = false,
+                        action = WindowAction.ALLOW, enabled = true, label = "Nghỉ tối"
+                    )
+                )
+            )
+        }
+        btnSchedPresetControlled.setOnClickListener {
+            val stamp = System.currentTimeMillis()
+            applyScheduleTemplate(
+                WindowAction.STRICT,
+                listOf(
+                    ScheduleWindow(
+                        id = "win_${stamp}_noon",
+                        startHour = 12, startMinute = 0, endHour = 13, endMinute = 0,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS, strictDuringWindow = false,
+                        action = WindowAction.MINDFUL, enabled = true, label = "Giải lao trưa"
+                    ),
+                    ScheduleWindow(
+                        id = "win_${stamp}_night",
+                        startHour = 18, startMinute = 30, endHour = 20, endMinute = 30,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS, strictDuringWindow = false,
+                        action = WindowAction.MINDFUL, enabled = true, label = "Giải trí tối"
+                    )
+                )
+            )
         }
 
         btnAddScheduleWindow.setOnClickListener {
-            val (defStartH, defStartM, defEndH, defEndM) = when (editWindows.size) {
-                0 -> listOf(8, 0, 12, 0)
-                1 -> listOf(13, 30, 17, 30)
-                2 -> listOf(22, 0, 7, 0)
-                else -> listOf(19, 0, 21, 0)
+            val defaultAction = if (editOutsideAction == WindowAction.STRICT) WindowAction.ALLOW else WindowAction.STRICT
+            val (defStartH, defStartM, defEndH, defEndM, defLabel) = when {
+                defaultAction == WindowAction.ALLOW && editWindows.isEmpty() -> listOf(12, 0, 13, 0, "Nghỉ trưa")
+                defaultAction == WindowAction.ALLOW -> listOf(19, 0, 20, 0, "Nghỉ tối")
+                editWindows.isEmpty() -> listOf(8, 0, 12, 0, "Buổi sáng")
+                editWindows.size == 1 -> listOf(13, 30, 17, 30, "Buổi chiều")
+                else -> listOf(22, 0, 7, 0, "Giờ ngủ")
             }
             val inheritedDays = editWindows.lastOrNull()?.activeDays?.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS }
                 ?: PrefsManager.DEFAULT_ACTIVE_DAYS
             editWindows.add(
                 ScheduleWindow(
                     id = "win_${System.currentTimeMillis()}_${editWindows.size}",
-                    startHour = defStartH,
-                    startMinute = defStartM,
-                    endHour = defEndH,
-                    endMinute = defEndM,
+                    startHour = defStartH as Int,
+                    startMinute = defStartM as Int,
+                    endHour = defEndH as Int,
+                    endMinute = defEndM as Int,
                     activeDays = inheritedDays,
-                    strictDuringWindow = false
+                    strictDuringWindow = defaultAction == WindowAction.STRICT,
+                    action = defaultAction,
+                    enabled = true,
+                    label = defLabel as String
                 )
             )
-            renderScheduleWindows()
+            refreshAllWindowsAndTimeline()
         }
 
         val otherGroups = currentGroups.filter { it.id != groupId }
@@ -1226,17 +1346,19 @@ class MainActivity : AppCompatActivity() {
                     extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
                     maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
                     maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
-                    maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480)
+                    maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480),
+                    cooldownMinutes = (etCooldownMinutes.text.toString().toIntOrNull() ?: 0).coerceIn(0, 240)
                 ),
                 schedule = ScheduleConfig(
                     enabled = swSchedule.isChecked,
-                    strictDuringSchedule = finalWindows.any { it.strictDuringWindow },
+                    strictDuringSchedule = finalWindows.any { it.enabled && it.action == WindowAction.STRICT },
                     startHour = primaryWin.startHour,
                     startMinute = primaryWin.startMinute,
                     endHour = primaryWin.endHour,
                     endMinute = primaryWin.endMinute,
                     activeDays = primaryWin.activeDays.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS },
-                    windows = finalWindows
+                    windows = finalWindows,
+                    outsideAction = editOutsideAction
                 ),
                 friction = updatedFriction,
                 pausedUntilMs = editPausedUntilMs,
