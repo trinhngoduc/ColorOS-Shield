@@ -135,20 +135,53 @@ class BlockerActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "BlockerActivity"
         private const val EXTRA_RULE_PACKAGE = "extra_rule_package"
+        private const val LAUNCH_PENDING_INTENT_CODE = 4091
 
         @Volatile
         var isActive: Boolean = false
             private set
 
+        @Volatile
+        var lastLaunchAttemptMs: Long = 0L
+            private set
+
+        fun buildLaunchIntent(context: Context, rulePackage: String): Intent {
+            return Intent(context, BlockerActivity::class.java).apply {
+                putExtra(EXTRA_RULE_PACKAGE, rulePackage)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+            }
+        }
+
         fun launch(context: Context, rulePackage: String): Boolean {
-            return try {
-                val intent = Intent(context, BlockerActivity::class.java).apply {
-                    putExtra(EXTRA_RULE_PACKAGE, rulePackage)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+            lastLaunchAttemptMs = System.currentTimeMillis()
+            val intent = buildLaunchIntent(context, rulePackage)
+
+            // 1) Thử PendingIntent với quyền khởi chạy Activity nền (Android 14/15+)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    val pi = android.app.PendingIntent.getActivity(
+                        context,
+                        LAUNCH_PENDING_INTENT_CODE,
+                        intent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val options = android.app.ActivityOptions.makeBasic().apply {
+                        pendingIntentBackgroundActivityStartMode =
+                            android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }.toBundle()
+                    pi.send(context, 0, null, null, null, null, options)
+                    Log.i(TAG, "Đã gửi PendingIntent BlockerActivity cho $rulePackage (API 34+).")
+                    return true
+                } catch (t: Throwable) {
+                    Log.w(TAG, "PendingIntent BlockerActivity lỗi cho $rulePackage: ${t.message}")
                 }
+            }
+
+            // 2) Fallback: gọi startActivity trực tiếp
+            return try {
                 context.startActivity(intent)
                 Log.i(TAG, "Đã mở BlockerActivity cho $rulePackage (chống HIDE_OVERLAY_WINDOWS).")
                 true

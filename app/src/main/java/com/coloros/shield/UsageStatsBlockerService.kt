@@ -45,6 +45,7 @@ class UsageStatsBlockerService : Service() {
     private var screenInteractive = true
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
+    private var lastBalAlertMs: Long = 0L
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -258,6 +259,32 @@ class UsageStatsBlockerService : Service() {
         if (useFullScreenActivity) {
             val launched = BlockerActivity.launch(this, currentRulePkg)
             if (launched) {
+                val rulePkgForVerify = currentRulePkg
+                val labelForVerify = label
+                mainHandler.postDelayed({
+                    if (isServiceRunning &&
+                        !BlockerActivity.isActive &&
+                        !overlayBlocker.isShowing() &&
+                        windowTracker.getLastResumedPackage() != packageName
+                    ) {
+                        val checkNow = System.currentTimeMillis()
+                        val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
+                        val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
+                        if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
+                            // Android 15 / ColorOS đã chặn âm thầm mở Activity từ nền -> thử startActivity trực tiếp + báo người dùng
+                            try {
+                                startActivity(BlockerActivity.buildLaunchIntent(this, rulePkgForVerify))
+                            } catch (_: Throwable) {
+                                // Ignore.
+                            }
+                            if (checkNow - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                                lastBalAlertMs = checkNow
+                                postSettingsBlockFallbackNotification(rulePkgForVerify, labelForVerify)
+                            }
+                        }
+                    }
+                }, 350L)
+
                 if (lastActivityBlockPkg != currentRulePkg || nowMs - lastActivityBlockLogMs >= BLOCK_LOG_DEDUPE_MS) {
                     lastActivityBlockPkg = currentRulePkg
                     lastActivityBlockLogMs = nowMs
@@ -466,6 +493,40 @@ class UsageStatsBlockerService : Service() {
         }
     }
 
+    private fun postSettingsBlockFallbackNotification(rulePkg: String, label: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val alertChannel = NotificationChannel(
+                    ALERT_CHANNEL_ID,
+                    getString(R.string.usage_alert_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = getString(R.string.usage_alert_channel_desc)
+                }
+                nm.createNotificationChannel(alertChannel)
+            }
+            val openBlocker = PendingIntent.getActivity(
+                this,
+                ALERT_NOTIFICATION_ID,
+                BlockerActivity.buildLaunchIntent(this, rulePkg),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_nav_overview)
+                .setContentTitle(getString(R.string.usage_bal_alert_title, label))
+                .setContentText(getString(R.string.usage_bal_alert_body))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.usage_bal_alert_body)))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(openBlocker)
+                .build()
+            nm.notify(ALERT_NOTIFICATION_ID, notif)
+        } catch (_: Throwable) {
+            // Ignore.
+        }
+    }
+
     override fun onDestroy() {
         isServiceRunning = false
         isDismissingOverlay = false
@@ -497,7 +558,9 @@ class UsageStatsBlockerService : Service() {
     companion object {
         private const val TAG = "UsageStatsBlocker"
         private const val CHANNEL_ID = "coloros_shield_monitor"
+        private const val ALERT_CHANNEL_ID = "coloros_shield_settings_alert"
         private const val NOTIFICATION_ID = 3042
+        private const val ALERT_NOTIFICATION_ID = 3049
         private const val ALARM_REQUEST_CODE = 3048
         private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_USAGE_WAKEUP_CHECK"
         private const val POLL_INTERVAL_MS = 650L
@@ -507,6 +570,7 @@ class UsageStatsBlockerService : Service() {
         private const val HIDE_AFTER_HOME_DELAY_MS = 450L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
+        private const val BAL_ALERT_COOLDOWN_MS = 8000L
 
         @Volatile
         var isServiceRunning: Boolean = false

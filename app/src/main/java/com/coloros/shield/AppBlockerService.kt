@@ -327,6 +327,22 @@ class AppBlockerService : AccessibilityService() {
                 }
                 val launched = BlockerActivity.launch(this, matchedRulePackage)
                 if (launched) {
+                    if (launchData.unlockAllowed) {
+                        val rulePkgForVerify = matchedRulePackage
+                        mainHandler.postDelayed({
+                            if (!BlockerActivity.isActive &&
+                                prefs.getMonitoringMode() == MonitoringMode.ACCESSIBILITY &&
+                                prefs.isBlockingActiveNow()
+                            ) {
+                                val nowCheck = System.currentTimeMillis()
+                                val stillBlocked = prefs.findActiveGroupForPackage(rulePkgForVerify, nowCheck) != null &&
+                                    !prefs.isTemporarilyUnlocked(rulePkgForVerify, nowCheck)
+                                if (stillBlocked) {
+                                    performGlobalAction(GLOBAL_ACTION_HOME)
+                                }
+                            }
+                        }, 300L)
+                    }
                     if (lastActivityBlockPkg != matchedRulePackage || nowMs - lastActivityBlockLogMs >= BLOCK_LOG_DEDUPE_MS) {
                         lastActivityBlockPkg = matchedRulePackage
                         lastActivityBlockLogMs = nowMs
@@ -340,6 +356,9 @@ class AppBlockerService : AccessibilityService() {
                     }
                     return
                 }
+                // Nếu không khởi chạy được Activity -> đá thẳng về Home để không lộ trang Thông tin ứng dụng
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                return
             }
 
             val shown = overlayBlocker.show(launchData)

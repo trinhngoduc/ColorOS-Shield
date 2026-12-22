@@ -436,12 +436,16 @@ class CoreLogicTest {
     @Test
     fun systemGuardPackages_mapsColorOsCompanionsAndFlagsSensitiveWindows() {
         assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.android.settings"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.oplus.settings"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.coloros.settings"))
         assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.oplus.appdetail"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.oplus.securitypermission"))
+        assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.oplus.appmanager"))
         assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.coloros.safecenter"))
         assertTrue(SystemGuardPackages.isHideOverlaySensitive("com.google.android.permissioncontroller"))
         assertFalse(SystemGuardPackages.isHideOverlaySensitive("com.zhiliaoapp.musically"))
 
-        // Khi người dùng thêm Cài đặt vào nhóm chặn -> gói phụ App Info của ColorOS tự dùng luật của Cài đặt
+        // Khi người dùng thêm Cài đặt (AOSP) -> mọi gói Cài đặt / App Info của ColorOS tự dùng luật của Cài đặt
         val blockedOnlySettings: (String) -> Boolean = { it == "com.android.settings" }
         assertEquals(
             "com.android.settings",
@@ -449,11 +453,34 @@ class CoreLogicTest {
         )
         assertEquals(
             "com.android.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.oplus.settings", blockedOnlySettings)
+        )
+        assertEquals(
+            "com.android.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.coloros.settings", blockedOnlySettings)
+        )
+        assertEquals(
+            "com.android.settings",
             SystemGuardPackages.resolveEffectiveRulePackage("com.oplus.appdetail", blockedOnlySettings)
         )
         assertEquals(
             "com.android.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.oplus.securitypermission", blockedOnlySettings)
+        )
+        assertEquals(
+            "com.android.settings",
             SystemGuardPackages.resolveEffectiveRulePackage("com.coloros.safecenter", blockedOnlySettings)
+        )
+
+        // Khi người dùng thêm com.oplus.settings -> com.android.settings và gói phụ cũng tự khớp
+        val blockedOplusSettings: (String) -> Boolean = { it == "com.oplus.settings" }
+        assertEquals(
+            "com.oplus.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.android.settings", blockedOplusSettings)
+        )
+        assertEquals(
+            "com.oplus.settings",
+            SystemGuardPackages.resolveEffectiveRulePackage("com.oplus.appmanager", blockedOplusSettings)
         )
 
         // Không chặn nhầm khi người dùng KHÔNG thêm Cài đặt

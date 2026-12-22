@@ -6,25 +6,38 @@ package com.coloros.shield
  * "Thông tin ứng dụng" / "Cài đặt" / "Quyền ứng dụng".
  *
  * Khi người dùng chủ động thêm Cài đặt (hoặc các gói quản lý này) vào nhóm chặn, dịch vụ sẽ dùng
- * `BlockerActivity` toàn màn hình thay cho lớp phủ để Android không thể ẩn màn hình chặn.
+ * `BlockerActivity` toàn màn hình thay cho lớp phủ (kèm cơ chế đá về Home trên Trợ năng).
  */
 object SystemGuardPackages {
 
     const val ANDROID_SETTINGS_PACKAGE = "com.android.settings"
 
     /**
-     * Các gói phụ mà ColorOS/OxygenOS có thể mở song song với biểu tượng bánh răng Cài đặt
-     * (ví dụ màn hình "Thông tin về ứng dụng" hoặc Trung tâm bảo mật / App Detail).
+     * Các gói chính của ứng dụng Cài đặt trên AOSP và ColorOS/OxygenOS 14–16.
+     */
+    val SETTINGS_CORE_PACKAGES: Set<String> = setOf(
+        ANDROID_SETTINGS_PACKAGE,
+        "com.oplus.settings",
+        "com.coloros.settings"
+    )
+
+    /**
+     * Các gói phụ mà ColorOS/OxygenOS mở song song với biểu tượng bánh răng Cài đặt
+     * (ví dụ màn hình "Thông tin về ứng dụng", Quản lý quyền, Trung tâm bảo mật / App Detail).
      */
     val SETTINGS_COMPANION_PACKAGES: Set<String> = setOf(
         "com.oplus.appdetail",
         "com.coloros.appdetail",
         "com.oplus.safecenter",
-        "com.coloros.safecenter"
+        "com.coloros.safecenter",
+        "com.oplus.securitypermission",
+        "com.coloros.securitypermission",
+        "com.oplus.appmanager",
+        "com.coloros.appmanager"
     )
 
     val HIDE_OVERLAY_SENSITIVE_PACKAGES: Set<String> = buildSet {
-        add(ANDROID_SETTINGS_PACKAGE)
+        addAll(SETTINGS_CORE_PACKAGES)
         addAll(SETTINGS_COMPANION_PACKAGES)
         add("com.android.packageinstaller")
         add("com.google.android.packageinstaller")
@@ -44,7 +57,7 @@ object SystemGuardPackages {
 
     /**
      * Trả về tên gói dùng để tra luật chặn (có thể khác [observedPackage] nếu ColorOS mở
-     * gói phụ của Cài đặt trong khi người dùng đã thêm `com.android.settings` vào nhóm chặn).
+     * gói Cài đặt / App Info khác trong khi người dùng đã thêm một gói Cài đặt vào nhóm chặn).
      */
     fun resolveEffectiveRulePackage(
         observedPackage: String?,
@@ -52,8 +65,8 @@ object SystemGuardPackages {
     ): String? {
         if (observedPackage.isNullOrBlank()) return null
         if (isPackageBlocked(observedPackage)) return observedPackage
-        if (observedPackage in SETTINGS_COMPANION_PACKAGES && isPackageBlocked(ANDROID_SETTINGS_PACKAGE)) {
-            return ANDROID_SETTINGS_PACKAGE
+        if (observedPackage in SETTINGS_CORE_PACKAGES || observedPackage in SETTINGS_COMPANION_PACKAGES) {
+            return SETTINGS_CORE_PACKAGES.firstOrNull(isPackageBlocked)
         }
         return null
     }
