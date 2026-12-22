@@ -515,7 +515,10 @@ class MainActivity : AppCompatActivity() {
                 endHour = 22,
                 endMinute = 0,
                 activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
-                strictDuringWindow = false
+                strictDuringWindow = false,
+                action = WindowAction.MINDFUL,
+                enabled = true,
+                label = "Khung kiểm soát"
             )
             val created = AppGroup(
                 id = "group_${System.currentTimeMillis()}",
@@ -525,14 +528,15 @@ class MainActivity : AppCompatActivity() {
                 packages = emptySet(),
                 rules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30),
                 schedule = ScheduleConfig(
-                    enabled = false,
+                    enabled = true,
                     strictDuringSchedule = false,
                     startHour = 8,
                     startMinute = 0,
                     endHour = 22,
                     endMinute = 0,
                     activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
-                    windows = listOf(defaultWin)
+                    windows = listOf(defaultWin),
+                    outsideAction = WindowAction.ALLOW
                 )
             )
             groups.add(created)
@@ -703,7 +707,7 @@ class MainActivity : AppCompatActivity() {
         val etMaxMinutes = dialogView.findViewById<EditText>(R.id.etGroupMaxMinutes)
         val tvRulesLiveSummary = dialogView.findViewById<TextView>(R.id.tvRulesLiveSummary)
         val swSchedule = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupScheduleEnabled)
-        val tvScheduleOffHint = dialogView.findViewById<View>(R.id.tvScheduleOffHint)
+        val tvScheduleOffHint = dialogView.findViewById<TextView>(R.id.tvScheduleOffHint)
         val layoutScheduleWindowsSection = dialogView.findViewById<View>(R.id.layoutScheduleWindowsSection)
         val viewScheduleTimeline = dialogView.findViewById<ScheduleTimelineView>(R.id.viewScheduleTimeline)
         val tvScheduleLiveSummary = dialogView.findViewById<TextView>(R.id.tvScheduleLiveSummary)
@@ -1029,6 +1033,25 @@ class MainActivity : AppCompatActivity() {
             refreshScheduleTimelineAndHints()
         }
 
+        fun refreshScheduleOffHintUi() {
+            val isOn = swSchedule.isChecked
+            layoutScheduleWindowsSection.visibility = if (isOn) View.VISIBLE else View.GONE
+            tvScheduleOffHint.visibility = if (isOn) View.GONE else View.VISIBLE
+            if (!isOn) {
+                if (rbStrict.isChecked) {
+                    tvScheduleOffHint.setBackgroundResource(R.drawable.bg_card_rose)
+                    tvScheduleOffHint.setTextColor(getColor(R.color.status_missing))
+                    tvScheduleOffHint.text =
+                        "⚠ Chưa bật khung giờ — Chặn cứng sẽ áp dụng cả ngày 24/7. Bạn vẫn sửa lại được qua Khóa ma sát, nhưng khuyên bật Lịch trình để an toàn hơn."
+                } else {
+                    tvScheduleOffHint.setBackgroundResource(R.drawable.bg_input_surface)
+                    tvScheduleOffHint.setTextColor(getColor(R.color.text_secondary))
+                    tvScheduleOffHint.text =
+                        "Đang áp dụng quy tắc Nhắc nhở phía trên cả ngày (00:00–24:00)."
+                }
+            }
+        }
+
         if (initialGroup.rules.mode == BlockMode.STRICT) rbStrict.isChecked = true else rbMindful.isChecked = true
         etBasePause.setText(initialGroup.rules.basePauseSeconds.toString())
         etExtraPause.setText(initialGroup.rules.extraPausePerOpenSeconds.toString())
@@ -1036,10 +1059,21 @@ class MainActivity : AppCompatActivity() {
         etMaxSession.setText(initialGroup.rules.maxSessionMinutes.toString())
         etMaxOpens.setText(initialGroup.rules.maxDailyOpensPerApp.toString())
         etMaxMinutes.setText(initialGroup.rules.maxDailyMinutesPerApp.toString())
+        swSchedule.isChecked = initialGroup.schedule.enabled
         refreshRulesCardUi()
+        refreshScheduleOffHintUi()
 
-        rgGroupMode.setOnCheckedChangeListener { _, _ ->
+        rgGroupMode.setOnCheckedChangeListener { _, checkedId ->
+            if (checkedId == R.id.rbGroupStrict && !swSchedule.isChecked) {
+                swSchedule.isChecked = true
+                Toast.makeText(
+                    this,
+                    "Đã tự bật Lịch trình khung giờ để tránh khóa cứng cả ngày nhầm.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
             refreshRulesCardUi()
+            refreshScheduleOffHintUi()
             refreshScheduleTimelineAndHints()
         }
 
@@ -1070,14 +1104,10 @@ class MainActivity : AppCompatActivity() {
         btnRulePresetFocused.setOnClickListener { applyRulePreset(10, 5, 20, 10, 4, 25) }
         btnRulePresetStrictMindful.setOnClickListener { applyRulePreset(20, 5, 30, 5, 3, 15) }
 
-        swSchedule.isChecked = initialGroup.schedule.enabled
-        layoutScheduleWindowsSection.visibility = if (swSchedule.isChecked) View.VISIBLE else View.GONE
-        tvScheduleOffHint.visibility = if (swSchedule.isChecked) View.GONE else View.VISIBLE
         refreshAllWindowsAndTimeline()
 
-        swSchedule.setOnCheckedChangeListener { _, isChecked ->
-            layoutScheduleWindowsSection.visibility = if (isChecked) View.VISIBLE else View.GONE
-            tvScheduleOffHint.visibility = if (isChecked) View.GONE else View.VISIBLE
+        swSchedule.setOnCheckedChangeListener { _, _ ->
+            refreshScheduleOffHintUi()
             refreshScheduleTimelineAndHints()
         }
 
@@ -1377,65 +1407,95 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
             }
 
-            // Đánh giá "tinh tế": chỉ bật ma sát / chặn Detox khi có thay đổi NỚI LỎNG bảo vệ.
-            // Thêm app mới, thêm/mở rộng khung giờ, đổi tên/màu, tăng độ khó -> lưu ngay miễn phí!
-            val eval = ProtectionChangeEvaluator.evaluateGroupEdit(
-                oldGroup = savedGroupSnapshot,
-                newGroup = updatedGroup,
-                appLabels = appLabelsByPackage
-            )
-            val allReasons = eval.weakeningReasons.toMutableList()
-            var requiredFriction = savedGroupSnapshot.friction
-            val nowMs = System.currentTimeMillis()
-            var blockingDetoxGroup: AppGroup? =
-                if (editDetoxUntilMs > nowMs && eval.requiresFriction) savedGroupSnapshot else null
+            fun proceedSaveWithFrictionCheck() {
+                // Đánh giá "tinh tế": chỉ bật ma sát / chặn Detox khi có thay đổi NỚI LỎNG bảo vệ.
+                // Thêm app mới, thêm/mở rộng khung giờ, đổi tên/màu, tăng độ khó -> lưu ngay miễn phí!
+                val eval = ProtectionChangeEvaluator.evaluateGroupEdit(
+                    oldGroup = savedGroupSnapshot,
+                    newGroup = updatedGroup,
+                    appLabels = appLabelsByPackage
+                )
+                val allReasons = eval.weakeningReasons.toMutableList()
+                var requiredFriction = savedGroupSnapshot.friction
+                val nowMs = System.currentTimeMillis()
+                var blockingDetoxGroup: AppGroup? =
+                    if (editDetoxUntilMs > nowMs && eval.requiresFriction) savedGroupSnapshot else null
 
-            // Kiểm tra chuyển app từ nhóm khác vào nhóm này: chỉ bật ma sát nếu nhóm đích nhẹ hơn nhóm nguồn!
-            val addedPkgs = updatedGroup.packages - savedGroupSnapshot.packages
-            if (addedPkgs.isNotEmpty()) {
-                val latestOthers = prefs.getAppGroups().filter { it.id != groupId }
-                for (other in latestOthers) {
-                    val movedFromOther = other.packages.intersect(addedPkgs)
-                    if (movedFromOther.isEmpty()) continue
-                    if (GroupTimerHelper.isDetoxActiveNow(other, nowMs)) {
-                        blockingDetoxGroup = other
-                        val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
-                        allReasons.add("Chuyển ứng dụng từ nhóm đang Detox (${other.name}: $names)")
-                    } else if (ProtectionChangeEvaluator.isMoveFromSourceWeakening(other, updatedGroup)) {
-                        val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
-                        allReasons.add("Chuyển ứng dụng từ nhóm chặt hơn (${other.name}: $names)")
-                        if (FrictionLogic.computeScore(other.friction) > FrictionLogic.computeScore(requiredFriction)) {
-                            requiredFriction = other.friction
+                // Kiểm tra chuyển app từ nhóm khác vào nhóm này: chỉ bật ma sát nếu nhóm đích nhẹ hơn nhóm nguồn!
+                val addedPkgs = updatedGroup.packages - savedGroupSnapshot.packages
+                if (addedPkgs.isNotEmpty()) {
+                    val latestOthers = prefs.getAppGroups().filter { it.id != groupId }
+                    for (other in latestOthers) {
+                        val movedFromOther = other.packages.intersect(addedPkgs)
+                        if (movedFromOther.isEmpty()) continue
+                        if (GroupTimerHelper.isDetoxActiveNow(other, nowMs)) {
+                            blockingDetoxGroup = other
+                            val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
+                            allReasons.add("Chuyển ứng dụng từ nhóm đang Detox (${other.name}: $names)")
+                        } else if (ProtectionChangeEvaluator.isMoveFromSourceWeakening(other, updatedGroup)) {
+                            val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
+                            allReasons.add("Chuyển ứng dụng từ nhóm chặt hơn (${other.name}: $names)")
+                            if (FrictionLogic.computeScore(other.friction) > FrictionLogic.computeScore(requiredFriction)) {
+                                requiredFriction = other.friction
+                            }
                         }
                     }
                 }
+
+                val blockedByDetox = blockingDetoxGroup
+                when {
+                    blockedByDetox != null -> {
+                        val rem = GroupTimerHelper.formatRemainingDuration(blockedByDetox.detoxUntilMs - nowMs)
+                        val bulletList = allReasons.joinToString("\n• ", prefix = "• ")
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.detox_locked_title)
+                            .setMessage(getString(R.string.detox_weaken_blocked_message, blockedByDetox.name, rem, bulletList))
+                            .setPositiveButton(R.string.btn_understand, null)
+                            .show()
+                    }
+                    allReasons.isNotEmpty() -> {
+                        val bulletList = allReasons.joinToString("\n• ", prefix = "• ")
+                        requestSensitiveAction(
+                            title = getString(R.string.friction_title_weaken_group, savedGroupSnapshot.name),
+                            subtitle = "Các thay đổi nới lỏng cần qua Khóa ma sát:\n$bulletList",
+                            frictionConfig = requiredFriction,
+                            scopedGroupId = groupId
+                        ) { reason ->
+                            performSave()
+                            prefs.recordLogEvent("FRICTION", groupId, "Nới lỏng ${savedGroupSnapshot.name}", 0, reason = reason)
+                            refreshHistoryList()
+                        }
+                    }
+                    else -> performSave()
+                }
             }
 
-            val blockedByDetox = blockingDetoxGroup
+            val isStrictNoSchedule = updatedGroup.rules.mode == BlockMode.STRICT && !updatedGroup.schedule.enabled
+            val isStrictAllWeek = updatedGroup.schedule.enabled &&
+                !ScheduleHelper.hasAnyNonStrictMinute(updatedGroup.schedule, updatedGroup.rules.mode)
+
             when {
-                blockedByDetox != null -> {
-                    val rem = GroupTimerHelper.formatRemainingDuration(blockedByDetox.detoxUntilMs - nowMs)
-                    val bulletList = allReasons.joinToString("\n• ", prefix = "• ")
+                isStrictNoSchedule -> {
                     MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.detox_locked_title)
-                        .setMessage(getString(R.string.detox_weaken_blocked_message, blockedByDetox.name, rem, bulletList))
-                        .setPositiveButton(R.string.btn_understand, null)
+                        .setTitle("Chưa bật khung giờ")
+                        .setMessage("Bạn đang chọn Chặn cứng nhưng đã tắt Lịch trình khung giờ. App sẽ bị chặn cả ngày 24/7 (bạn vẫn có thể đổi lại qua Khóa ma sát nếu cần).\n\nBật lại Lịch trình khung giờ để an toàn hơn nhé?")
+                        .setPositiveButton("Bật khung giờ") { _, _ ->
+                            swSchedule.isChecked = true
+                            val cardTop = (layoutScheduleWindowsSection.parent as? View)?.top ?: 0
+                            scrollEditor.post { (scrollEditor as? android.widget.ScrollView)?.smoothScrollTo(0, cardTop) }
+                        }
+                        .setNegativeButton("Vẫn lưu 24/7") { _, _ -> proceedSaveWithFrictionCheck() }
                         .show()
                 }
-                allReasons.isNotEmpty() -> {
-                    val bulletList = allReasons.joinToString("\n• ", prefix = "• ")
-                    requestSensitiveAction(
-                        title = getString(R.string.friction_title_weaken_group, savedGroupSnapshot.name),
-                        subtitle = "Các thay đổi nới lỏng cần qua Khóa ma sát:\n$bulletList",
-                        frictionConfig = requiredFriction,
-                        scopedGroupId = groupId
-                    ) { reason ->
-                        performSave()
-                        prefs.recordLogEvent("FRICTION", groupId, "Nới lỏng ${savedGroupSnapshot.name}", 0, reason = reason)
-                        refreshHistoryList()
-                    }
+                isStrictAllWeek -> {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Lịch đang khóa cứng cả tuần")
+                        .setMessage("Toàn bộ 24/7 trong tuần đều đang ở chế độ Khóa cứng, không có giờ nghỉ hoặc nhắc nhở nào. App sẽ bị chặn liên tục (bạn vẫn có thể đổi lại qua Khóa ma sát nếu cần).\n\nBạn muốn quay lại thêm giờ nghỉ hay vẫn lưu?")
+                        .setPositiveButton("Quay lại chỉnh", null)
+                        .setNegativeButton("Vẫn lưu 24/7") { _, _ -> proceedSaveWithFrictionCheck() }
+                        .show()
                 }
-                else -> performSave()
+                else -> proceedSaveWithFrictionCheck()
             }
         }
 

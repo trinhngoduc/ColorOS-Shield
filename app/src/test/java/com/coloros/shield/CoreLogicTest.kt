@@ -75,6 +75,30 @@ class CoreLogicTest {
     @Test
     fun frictionLogic_scopedStrictLockOnlyBlocksTargetGroup() {
         val nowMs = System.currentTimeMillis()
+        val duringStrict = calAt(Calendar.MONDAY, 23, 0)
+        val outsideStrict = calAt(Calendar.MONDAY, 14, 0)
+        val nightSchedule = ScheduleConfig(
+            enabled = true,
+            strictDuringSchedule = true,
+            startHour = 22,
+            startMinute = 0,
+            endHour = 7,
+            endMinute = 0,
+            activeDays = setOf(Calendar.MONDAY),
+            outsideAction = WindowAction.ALLOW,
+            windows = listOf(
+                ScheduleWindow(
+                    id = "night",
+                    startHour = 22,
+                    startMinute = 0,
+                    endHour = 7,
+                    endMinute = 0,
+                    activeDays = setOf(Calendar.MONDAY),
+                    strictDuringWindow = true,
+                    action = WindowAction.STRICT
+                )
+            )
+        )
         val strictGroup = AppGroup(
             id = "games_night",
             name = "Game đêm",
@@ -82,7 +106,7 @@ class CoreLogicTest {
             enabled = true,
             packages = setOf("com.example.game"),
             rules = ScreenZenRules(BlockMode.STRICT, 0, 0, 10, 2, 30),
-            schedule = ScheduleConfig(false, true, 0, 0, 0, 0, emptySet()),
+            schedule = nightSchedule,
             friction = GroupFrictionConfig.defaultFor(FrictionLevel.EXTREME, lockDuringStrict = true)
         )
         val mindfulGroup = strictGroup.copy(
@@ -93,9 +117,46 @@ class CoreLogicTest {
         )
         val groups = listOf(strictGroup, mindfulGroup)
 
-        assertNotNull(FrictionLogic.findActiveStrictGroup(groups, nowMs = nowMs))
-        assertNotNull(FrictionLogic.findActiveStrictGroup(groups, nowMs = nowMs, scopedGroupId = "games_night"))
-        assertNull(FrictionLogic.findActiveStrictGroup(groups, nowMs = nowMs, scopedGroupId = "video"))
+        assertNotNull(FrictionLogic.findActiveStrictGroup(groups, calendar = duringStrict, nowMs = nowMs))
+        assertNotNull(FrictionLogic.findActiveStrictGroup(groups, calendar = duringStrict, nowMs = nowMs, scopedGroupId = "games_night"))
+        assertNull(FrictionLogic.findActiveStrictGroup(groups, calendar = duringStrict, nowMs = nowMs, scopedGroupId = "video"))
+        assertNull(FrictionLogic.findActiveStrictGroup(groups, calendar = outsideStrict, nowMs = nowMs, scopedGroupId = "games_night"))
+    }
+
+    @Test
+    fun frictionLogic_unscheduledOrAllWeekStrictNeverBricksSettings() {
+        val nowMs = System.currentTimeMillis()
+        val unscheduledStrict = AppGroup(
+            id = "forgot_sched",
+            name = "Quên bật lịch",
+            colorKey = "coral",
+            enabled = true,
+            packages = setOf("com.example.app"),
+            rules = ScreenZenRules(BlockMode.STRICT, 0, 0, 10, 2, 30),
+            schedule = ScheduleConfig(false, true, 0, 0, 0, 0, emptySet()),
+            friction = GroupFrictionConfig.defaultFor(FrictionLevel.EXTREME, lockDuringStrict = true)
+        )
+        // App vẫn bị chặn cứng khi mở...
+        assertEquals(WindowAction.STRICT, ScheduleHelper.resolveActionAt(unscheduledStrict, calAt(Calendar.TUESDAY, 15, 0)))
+        // ...nhưng KHÔNG khóa chết màn hình cài đặt (vẫn cho sửa qua Khóa ma sát)
+        assertNull(FrictionLogic.findActiveStrictGroup(listOf(unscheduledStrict), calAt(Calendar.TUESDAY, 15, 0), nowMs))
+
+        val allWeekStrict = unscheduledStrict.copy(
+            id = "all_week_strict",
+            schedule = ScheduleConfig(
+                enabled = true,
+                strictDuringSchedule = true,
+                startHour = 0,
+                startMinute = 0,
+                endHour = 0,
+                endMinute = 0,
+                activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
+                outsideAction = WindowAction.STRICT,
+                windows = emptyList()
+            )
+        )
+        assertFalse(ScheduleHelper.hasAnyNonStrictMinute(allWeekStrict.schedule, allWeekStrict.rules.mode))
+        assertNull(FrictionLogic.findActiveStrictGroup(listOf(allWeekStrict), calAt(Calendar.TUESDAY, 15, 0), nowMs))
     }
 
     @Test

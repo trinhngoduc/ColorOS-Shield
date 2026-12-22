@@ -403,7 +403,19 @@ class PrefsManager private constructor(context: Context) {
                     maxDailyOpensPerApp = 5,
                     maxDailyMinutesPerApp = 30
                 ),
-                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS),
+                schedule = ScheduleConfig(
+                    enabled = true,
+                    strictDuringSchedule = false,
+                    startHour = 8,
+                    startMinute = 0,
+                    endHour = 22,
+                    endMinute = 0,
+                    activeDays = DEFAULT_ACTIVE_DAYS,
+                    windows = listOf(
+                        ScheduleWindow("win_social_0", 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS, false, WindowAction.MINDFUL, true, "Khung kiểm soát")
+                    ),
+                    outsideAction = WindowAction.ALLOW
+                ),
                 friction = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM, lockDuringStrict = true)
             ),
             AppGroup(
@@ -420,7 +432,19 @@ class PrefsManager private constructor(context: Context) {
                     maxDailyOpensPerApp = 4,
                     maxDailyMinutesPerApp = 45
                 ),
-                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS),
+                schedule = ScheduleConfig(
+                    enabled = true,
+                    strictDuringSchedule = false,
+                    startHour = 8,
+                    startMinute = 0,
+                    endHour = 22,
+                    endMinute = 0,
+                    activeDays = DEFAULT_ACTIVE_DAYS,
+                    windows = listOf(
+                        ScheduleWindow("win_video_0", 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS, false, WindowAction.MINDFUL, true, "Khung kiểm soát")
+                    ),
+                    outsideAction = WindowAction.ALLOW
+                ),
                 friction = GroupFrictionConfig.defaultFor(FrictionLevel.GENTLE, lockDuringStrict = false)
             ),
             AppGroup(
@@ -437,7 +461,19 @@ class PrefsManager private constructor(context: Context) {
                     maxDailyOpensPerApp = 3,
                     maxDailyMinutesPerApp = 20
                 ),
-                schedule = ScheduleConfig(false, false, 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS),
+                schedule = ScheduleConfig(
+                    enabled = true,
+                    strictDuringSchedule = false,
+                    startHour = 8,
+                    startMinute = 0,
+                    endHour = 22,
+                    endMinute = 0,
+                    activeDays = DEFAULT_ACTIVE_DAYS,
+                    windows = listOf(
+                        ScheduleWindow("win_shopping_0", 8, 0, 22, 0, DEFAULT_ACTIVE_DAYS, false, WindowAction.MINDFUL, true, "Khung kiểm soát")
+                    ),
+                    outsideAction = WindowAction.ALLOW
+                ),
                 friction = GroupFrictionConfig.defaultFor(FrictionLevel.HARD, lockDuringStrict = true)
             ),
             AppGroup(
@@ -454,7 +490,19 @@ class PrefsManager private constructor(context: Context) {
                     maxDailyOpensPerApp = 2,
                     maxDailyMinutesPerApp = 30
                 ),
-                schedule = ScheduleConfig(true, true, 22, 0, 7, 0, DEFAULT_ACTIVE_DAYS),
+                schedule = ScheduleConfig(
+                    enabled = true,
+                    strictDuringSchedule = true,
+                    startHour = 22,
+                    startMinute = 0,
+                    endHour = 7,
+                    endMinute = 0,
+                    activeDays = DEFAULT_ACTIVE_DAYS,
+                    windows = listOf(
+                        ScheduleWindow("win_games_night_0", 22, 0, 7, 0, DEFAULT_ACTIVE_DAYS, true, WindowAction.STRICT, true, "Giờ ngủ đêm")
+                    ),
+                    outsideAction = WindowAction.ALLOW
+                ),
                 friction = GroupFrictionConfig.defaultFor(FrictionLevel.EXTREME, lockDuringStrict = true)
             )
         )

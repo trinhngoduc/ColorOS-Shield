@@ -424,6 +424,16 @@ object ScheduleHelper {
     }
 
     /**
+     * Kiểm tra xem trong tuần (7 × 1440 phút) có ít nhất 1 khoảng KHÔNG bị khóa cứng hay không.
+     * Dùng để tránh người dùng vô tình tự nhốt vĩnh viễn không thể chỉnh lại cài đặt.
+     */
+    fun hasAnyNonStrictMinute(config: ScheduleConfig, baseMode: BlockMode = BlockMode.MINDFUL): Boolean {
+        if (!config.enabled) return false
+        val map = computeWeeklyActionMap(config, baseMode)
+        return map.any { it < WindowAction.STRICT.severity }
+    }
+
+    /**
      * Tương thích ngược: trả về (covered, strict) cho các nơi gọi cũ.
      */
     fun computeWeeklyCoverage(config: ScheduleConfig): Pair<BooleanArray, BooleanArray> {
@@ -977,12 +987,15 @@ object FrictionLogic {
         calendar: Calendar = Calendar.getInstance(),
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
-        return GroupTimerHelper.isDetoxActiveNow(group, nowMs) || (
-            group.enabled &&
-                !GroupTimerHelper.isPausedNow(group, nowMs) &&
-                group.friction.lockDuringStrictSchedule &&
-                ScheduleHelper.resolveActionAt(group, calendar) == WindowAction.STRICT
-            )
+        if (GroupTimerHelper.isDetoxActiveNow(group, nowMs)) return true
+        if (!group.enabled || GroupTimerHelper.isPausedNow(group, nowMs)) return false
+        if (!group.friction.lockDuringStrictSchedule) return false
+        // Chỉ từ chối chỉnh sửa khi đang trong KHUNG GIỜ khóa cứng có bật lịch và vẫn còn giờ không khóa trong tuần
+        // (tránh lỗi quên bật khung giờ hoặc đặt khóa 24/7 dẫn đến tự nhốt vĩnh viễn không thể sửa lại).
+        if (!group.schedule.enabled || !ScheduleHelper.hasAnyNonStrictMinute(group.schedule, group.rules.mode)) {
+            return false
+        }
+        return ScheduleHelper.resolveActionAt(group, calendar) == WindowAction.STRICT
     }
 
     fun findActiveStrictGroup(

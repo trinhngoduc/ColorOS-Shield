@@ -247,7 +247,7 @@
                 android:background="@drawable/bg_card_rose"
                 android:lineSpacingExtra="2dp"
                 android:padding="12dp"
-                android:text="Chặn cứng sẽ khóa hoàn toàn — không cho mở tạm thời. Nếu muốn chừa giờ nghỉ trưa/tối, hãy bật mục Lịch trình bên dưới."
+                android:text="Chặn cứng sẽ khóa hoàn toàn trong khung giờ áp dụng (mặc định dùng Lịch trình bên dưới). Nếu tắt Lịch trình, app bị chặn 24/7 nhưng bạn vẫn sửa lại được qua Khóa ma sát."
                 android:textColor="@color/status_missing"
                 android:textSize="12sp"
                 android:visibility="gone" />
