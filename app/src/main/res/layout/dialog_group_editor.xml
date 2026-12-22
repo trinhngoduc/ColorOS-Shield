@@ -647,7 +647,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:buttonTint="@color/accent_primary"
+                android:button="@drawable/checkbox_button"
                 android:text="@string/label_fric_require_math"
                 android:textColor="@color/text_primary"
                 android:textSize="12.5sp" />
@@ -656,7 +656,7 @@
                 android:id="@+id/cbGroupRequirePhrase"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:buttonTint="@color/accent_primary"
+                android:button="@drawable/checkbox_button"
                 android:text="@string/label_fric_require_phrase"
                 android:textColor="@color/text_primary"
                 android:textSize="12.5sp" />
