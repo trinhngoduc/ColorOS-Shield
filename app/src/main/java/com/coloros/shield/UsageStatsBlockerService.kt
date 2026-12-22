@@ -41,7 +41,7 @@ class UsageStatsBlockerService : Service() {
     private var receiverRegistered = false
     private var isDismissingOverlay = false
     private var lastQueryEndMs = 0L
-    private var lastForegroundPackage: String? = null
+    private val windowTracker = ForegroundWindowTracker()
     private var screenInteractive = true
 
     private val pollRunnable = object : Runnable {
@@ -59,9 +59,10 @@ class UsageStatsBlockerService : Service() {
         try {
             if (::overlayBlocker.isInitialized) overlayBlocker.hide()
         } finally {
-            lastForegroundPackage = null
             isDismissingOverlay = false
-            restartPollingIfNeeded(RESUME_POLL_DELAY_MS)
+            // Đợi đủ để app toàn màn hình kịp bắn ACTIVITY_STOPPED;
+            // nếu là cửa sổ nổi chưa chịu đóng thì tracker vẫn giữ nó và chặn tiếp ngay!
+            restartPollingIfNeeded(HOME_SETTLE_DELAY_MS)
         }
     }
 
@@ -208,22 +209,31 @@ class UsageStatsBlockerService : Service() {
     private fun checkForegroundAndEnforce() {
         val nowMs = System.currentTimeMillis()
         val queryStart = lastQueryEndMs.coerceAtLeast(nowMs - MAX_LOOKBACK_MS)
-        val latestPkg = queryLatestForegroundPackage(queryStart, nowMs)
+        ingestUsageEvents(queryStart, nowMs)
         lastQueryEndMs = nowMs
-        if (!latestPkg.isNullOrBlank()) {
-            lastForegroundPackage = latestPkg
-        }
 
-        val currentPkg = lastForegroundPackage ?: return
-        if (currentPkg == packageName) return
         if (overlayBlocker.isShowing() || isDismissingOverlay) return
 
-        val activeGroup = prefs.findActiveGroupForPackage(currentPkg, nowMs) ?: return
-        val inDetox = GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
-        if (!inDetox && prefs.isTemporarilyUnlocked(currentPkg, nowMs)) return
+        // Cho phép người dùng thao tác trong chính màn hình cấu hình của ColorOS Shield
+        if (windowTracker.getLastResumedPackage() == packageName) return
 
+        val visiblePackages = windowTracker.getVisiblePackages(excludePackage = packageName)
+        if (visiblePackages.isEmpty()) return
+
+        var matchedPkg: String? = null
+        var matchedGroup: AppGroup? = null
+        for (candidatePkg in visiblePackages) {
+            val activeGroup = prefs.findActiveGroupForPackage(candidatePkg, nowMs) ?: continue
+            val inDetox = GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
+            if (inDetox || !prefs.isTemporarilyUnlocked(candidatePkg, nowMs)) {
+                matchedPkg = candidatePkg
+                matchedGroup = activeGroup
+                break
+            }
+        }
+        val currentPkg = matchedPkg ?: return
         val label = OverlayDataFactory.resolveAppLabel(this, currentPkg)
-        val launchData = OverlayDataFactory.buildLaunchData(prefs, currentPkg, label, nowMs, activeGroup)
+        val launchData = OverlayDataFactory.buildLaunchData(prefs, currentPkg, label, nowMs, matchedGroup)
         val shown = overlayBlocker.show(launchData)
         if (shown) {
             stopPolling()
@@ -237,30 +247,39 @@ class UsageStatsBlockerService : Service() {
         }
     }
 
-    private fun queryLatestForegroundPackage(startMs: Long, endMs: Long): String? {
-        if (endMs <= startMs) return null
-        return try {
-            val events = usageStatsManager.queryEvents(startMs, endMs) ?: return null
+    private fun ingestUsageEvents(startMs: Long, endMs: Long) {
+        if (endMs <= startMs) return
+        try {
+            val events = usageStatsManager.queryEvents(startMs, endMs) ?: return
             val event = UsageEvents.Event()
-            var latestPkg: String? = null
-            var latestTime = 0L
+            val trackMultiWindow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                val isForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+                val mappedType = if (trackMultiWindow) {
+                    when (event.eventType) {
+                        UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundWindowTracker.EVENT_ACTIVITY_RESUMED
+                        UsageEvents.Event.ACTIVITY_PAUSED -> ForegroundWindowTracker.EVENT_ACTIVITY_PAUSED
+                        UsageEvents.Event.ACTIVITY_STOPPED -> ForegroundWindowTracker.EVENT_ACTIVITY_STOPPED
+                        else -> continue
+                    }
                 } else {
                     @Suppress("DEPRECATION")
-                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                    when (event.eventType) {
+                        UsageEvents.Event.MOVE_TO_FOREGROUND -> ForegroundWindowTracker.EVENT_ACTIVITY_RESUMED
+                        UsageEvents.Event.MOVE_TO_BACKGROUND -> ForegroundWindowTracker.EVENT_ACTIVITY_PAUSED
+                        else -> continue
+                    }
                 }
-                if (isForeground && event.timeStamp >= latestTime && !event.packageName.isNullOrBlank()) {
-                    latestTime = event.timeStamp
-                    latestPkg = event.packageName
-                }
+                windowTracker.onEvent(
+                    packageName = event.packageName,
+                    className = event.className,
+                    eventType = mappedType,
+                    timestampMs = event.timeStamp,
+                    trackMultiWindow = trackMultiWindow
+                )
             }
-            latestPkg
         } catch (t: Throwable) {
             Log.w(TAG, "Lỗi đọc UsageEvents: ${t.message}")
-            null
         }
     }
 
@@ -271,7 +290,6 @@ class UsageStatsBlockerService : Service() {
         if (countAsTurnBack) {
             prefs.recordTurnBack(pkg, label)
         }
-        lastForegroundPackage = null
         try {
             val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
@@ -292,7 +310,6 @@ class UsageStatsBlockerService : Service() {
         val nowMs = System.currentTimeMillis()
         val eligibility = OverlayDataFactory.evaluateUnlock(prefs, pkg, nowMs)
         if (!eligibility.allowed) {
-            lastForegroundPackage = null
             try {
                 startActivity(Intent(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
@@ -394,6 +411,7 @@ class UsageStatsBlockerService : Service() {
         isServiceRunning = false
         isDismissingOverlay = false
         stopPolling()
+        windowTracker.clear()
         mainHandler.removeCallbacksAndMessages(null)
         try {
             alarmManager.cancel(wakeupPendingIntent())
@@ -424,9 +442,9 @@ class UsageStatsBlockerService : Service() {
         private const val ALARM_REQUEST_CODE = 3048
         private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_USAGE_WAKEUP_CHECK"
         private const val POLL_INTERVAL_MS = 650L
-        private const val RESUME_POLL_DELAY_MS = 550L
-        private const val INITIAL_LOOKBACK_MS = 15_000L
-        private const val MAX_LOOKBACK_MS = 60_000L
+        private const val HOME_SETTLE_DELAY_MS = 850L
+        private const val INITIAL_LOOKBACK_MS = 120_000L
+        private const val MAX_LOOKBACK_MS = 120_000L
         private const val HIDE_AFTER_HOME_DELAY_MS = 450L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
 

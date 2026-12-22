@@ -206,7 +206,10 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (!eventPkg.isNullOrBlank()) {
+        if (!eventPkg.isNullOrBlank() &&
+            eventPkg != "com.android.systemui" &&
+            eventPkg != "android"
+        ) {
             lastEventPackage = eventPkg
         }
 

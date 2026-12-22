@@ -338,4 +338,31 @@ class CoreLogicTest {
         assertEquals(MonitoringMode.ACCESSIBILITY, MonitoringMode.fromKey(null))
         assertEquals(MonitoringMode.ACCESSIBILITY, MonitoringMode.fromKey("unknown"))
     }
+
+    @Test
+    fun foregroundWindowTracker_keepsFloatingWindowVisibleUntilStopped() {
+        val tracker = ForegroundWindowTracker()
+        val t0 = 10_000L
+
+        // Mở Chrome toàn màn hình
+        tracker.onEvent("com.android.chrome", "Main", ForegroundWindowTracker.EVENT_ACTIVITY_RESUMED, t0)
+        // Mở Facebook dưới dạng cửa sổ nổi
+        tracker.onEvent("com.facebook.katana", "Home", ForegroundWindowTracker.EVENT_ACTIVITY_RESUMED, t0 + 100L)
+        // Chạm lại vào Chrome phía sau -> Facebook PAUSED nhưng CHƯA STOPPED
+        tracker.onEvent("com.facebook.katana", "Home", ForegroundWindowTracker.EVENT_ACTIVITY_PAUSED, t0 + 200L, trackMultiWindow = true)
+        tracker.onEvent("com.android.chrome", "Main", ForegroundWindowTracker.EVENT_ACTIVITY_RESUMED, t0 + 250L)
+
+        // Facebook vẫn PHẢI nằm trong danh sách visible!
+        assertTrue(tracker.getVisiblePackages().contains("com.facebook.katana"))
+        assertEquals(listOf("com.android.chrome", "com.facebook.katana"), tracker.getVisiblePackages())
+
+        // Đóng 1 activity phụ khác của Facebook không làm mất activity Home đang mở
+        tracker.onEvent("com.facebook.katana", "Other", ForegroundWindowTracker.EVENT_ACTIVITY_STOPPED, t0 + 300L)
+        assertTrue(tracker.getVisiblePackages().contains("com.facebook.katana"))
+
+        // Đóng hẳn cửa sổ nổi Facebook -> STOPPED
+        tracker.onEvent("com.facebook.katana", "Home", ForegroundWindowTracker.EVENT_ACTIVITY_STOPPED, t0 + 400L)
+        assertFalse(tracker.getVisiblePackages().contains("com.facebook.katana"))
+        assertEquals(listOf("com.android.chrome"), tracker.getVisiblePackages())
+    }
 }
