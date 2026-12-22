@@ -675,6 +675,50 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="11.5sp" />
 
+                    <!-- Tự động chuyển sang Dữ liệu sử dụng khi tắt Trợ năng -->
+                    <LinearLayout
+                        android:id="@+id/rowAutoFallbackUsage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_card_cream"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="8dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/auto_fallback_title"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:lineSpacingExtra="1dp"
+                                android:text="@string/auto_fallback_desc"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAutoFallbackUsage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/auto_fallback_title" />
+                    </LinearLayout>
+
                     <!-- UsageStats (chỉ hiện khi chọn Không cần Trợ năng) -->
                     <LinearLayout
                         android:id="@+id/rowPermissionUsageAccess"

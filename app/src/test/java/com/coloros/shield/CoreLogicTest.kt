@@ -365,4 +365,71 @@ class CoreLogicTest {
         assertFalse(tracker.getVisiblePackages().contains("com.facebook.katana"))
         assertEquals(listOf("com.android.chrome"), tracker.getVisiblePackages())
     }
+
+    @Test
+    fun monitoringModeHelper_handlesAutoFailoverAndRecovery() {
+        // Trợ năng đang bật -> dùng Trợ năng, không failover
+        assertEquals(
+            MonitoringMode.ACCESSIBILITY,
+            MonitoringModeHelper.resolveEffectiveEngine(
+                preferredMode = MonitoringMode.ACCESSIBILITY,
+                accessibilityConnected = true,
+                usageStatsGranted = true,
+                autoFallbackEnabled = true,
+                blockingEnabled = true
+            )
+        )
+        assertFalse(
+            MonitoringModeHelper.isFailoverActive(
+                preferredMode = MonitoringMode.ACCESSIBILITY,
+                accessibilityConnected = true,
+                usageStatsGranted = true,
+                autoFallbackEnabled = true,
+                blockingEnabled = true
+            )
+        )
+
+        // Trợ năng bị tắt + có bật dự phòng + có quyền UsageStats -> tự nhảy sang UsageStats!
+        assertEquals(
+            MonitoringMode.USAGE_STATS,
+            MonitoringModeHelper.resolveEffectiveEngine(
+                preferredMode = MonitoringMode.ACCESSIBILITY,
+                accessibilityConnected = false,
+                usageStatsGranted = true,
+                autoFallbackEnabled = true,
+                blockingEnabled = true
+            )
+        )
+        assertTrue(
+            MonitoringModeHelper.isFailoverActive(
+                preferredMode = MonitoringMode.ACCESSIBILITY,
+                accessibilityConnected = false,
+                usageStatsGranted = true,
+                autoFallbackEnabled = true,
+                blockingEnabled = true
+            )
+        )
+
+        // Tắt dự phòng -> không tự nhảy
+        assertNull(
+            MonitoringModeHelper.resolveEffectiveEngine(
+                preferredMode = MonitoringMode.ACCESSIBILITY,
+                accessibilityConnected = false,
+                usageStatsGranted = true,
+                autoFallbackEnabled = false,
+                blockingEnabled = true
+            )
+        )
+
+        // Đang tắt bảo vệ tổng -> cả hai đều dừng
+        assertNull(
+            MonitoringModeHelper.resolveEffectiveEngine(
+                preferredMode = MonitoringMode.ACCESSIBILITY,
+                accessibilityConnected = false,
+                usageStatsGranted = true,
+                autoFallbackEnabled = true,
+                blockingEnabled = false
+            )
+        )
+    }
 }

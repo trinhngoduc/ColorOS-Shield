@@ -90,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnModeAccessibility: MaterialButton
     private lateinit var btnModeUsageStats: MaterialButton
     private lateinit var tvMonitoringModeHint: TextView
+    private lateinit var rowAutoFallbackUsage: View
+    private lateinit var switchAutoFallbackUsage: MaterialSwitch
     private lateinit var rowPermissionUsageAccess: View
     private lateinit var tvUsageAccessStatus: TextView
     private lateinit var btnGrantUsageAccess: MaterialButton
@@ -315,6 +317,8 @@ class MainActivity : AppCompatActivity() {
         btnModeAccessibility = findViewById(R.id.btnModeAccessibility)
         btnModeUsageStats = findViewById(R.id.btnModeUsageStats)
         tvMonitoringModeHint = findViewById(R.id.tvMonitoringModeHint)
+        rowAutoFallbackUsage = findViewById(R.id.rowAutoFallbackUsage)
+        switchAutoFallbackUsage = findViewById(R.id.switchAutoFallbackUsage)
         rowPermissionUsageAccess = findViewById(R.id.rowPermissionUsageAccess)
         tvUsageAccessStatus = findViewById(R.id.tvUsageAccessStatus)
         btnGrantUsageAccess = findViewById(R.id.btnGrantUsageAccess)
@@ -1588,6 +1592,27 @@ class MainActivity : AppCompatActivity() {
         btnModeUsageStats.setOnClickListener { applyMonitoringMode(MonitoringMode.USAGE_STATS) }
         btnGrantUsageAccess.setOnClickListener { ColorOSIntents.openUsageAccessSettings(this) }
 
+        switchAutoFallbackUsage.isChecked = prefs.isAutoFallbackEnabled()
+        switchAutoFallbackUsage.setOnCheckedChangeListener { _, isChecked ->
+            prefs.setAutoFallbackEnabled(isChecked)
+            if (isChecked) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (!ColorOSIntents.hasUsageStatsPermission(this)) {
+                    Toast.makeText(
+                        this,
+                        "Hãy cấp thêm quyền Truy cập dữ liệu sử dụng để sẵn sàng tự dự phòng.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            UsageStatsBlockerService.syncState(this)
+            refreshPermissionStatuses()
+        }
+
         btnGrantAccessibility.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -2016,14 +2041,27 @@ class MainActivity : AppCompatActivity() {
                 btn.setTextColor(getColor(R.color.text_secondary))
             }
         }
+        val autoFallback = prefs.isAutoFallbackEnabled()
+        if (switchAutoFallbackUsage.isChecked != autoFallback) {
+            switchAutoFallbackUsage.isChecked = autoFallback
+        }
+        val failoverActive = MonitoringModeHelper.isFailoverActive(
+            preferredMode = mode,
+            accessibilityConnected = accAlive,
+            usageStatsGranted = usagePermOk,
+            autoFallbackEnabled = autoFallback,
+            blockingEnabled = prefs.isBlockingEnabled()
+        )
+
         styleModeBtn(btnModeAccessibility, !isUsageMode)
         styleModeBtn(btnModeUsageStats, isUsageMode)
         tvMonitoringModeHint.setText(
             if (isUsageMode) R.string.monitoring_mode_hint_usage else R.string.monitoring_mode_hint_acc
         )
-        rowPermissionUsageAccess.visibility = if (isUsageMode) View.VISIBLE else View.GONE
+        rowAutoFallbackUsage.visibility = if (isUsageMode) View.GONE else View.VISIBLE
+        rowPermissionUsageAccess.visibility = if (isUsageMode || autoFallback) View.VISIBLE else View.GONE
         rowPermissionAccessibility.visibility = if (isUsageMode) View.GONE else View.VISIBLE
-        cardSmartExcludeSubApps.visibility = if (isUsageMode) View.GONE else View.VISIBLE
+        cardSmartExcludeSubApps.visibility = if (isUsageMode || failoverActive) View.GONE else View.VISIBLE
 
         if (isUsageMode) {
             cardPermissionsWarning.visibility = if (usagePermOk && overlayOk) View.GONE else View.VISIBLE
@@ -2036,15 +2074,38 @@ class MainActivity : AppCompatActivity() {
                 applyPermissionRow(usageOk || usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
             }
         } else {
-            cardPermissionsWarning.visibility = if (accOk && overlayOk) View.GONE else View.VISIBLE
-            if (accSettingOn && !accAlive) {
-                tvPermWarningSubtitle.setText(R.string.perm_warning_killed_subtitle)
-                tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
-                tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
-                btnGrantAccessibility.setText(R.string.btn_open_settings)
-            } else {
-                tvPermWarningSubtitle.setText(R.string.perm_warning_subtitle)
-                applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
+            // Nếu đang tự chạy dự phòng Dữ liệu sử dụng (và có Overlay) -> không hiện cảnh báo đỏ!
+            val protectionCovered = (accOk || failoverActive) && overlayOk
+            cardPermissionsWarning.visibility = if (protectionCovered) View.GONE else View.VISIBLE
+            when {
+                failoverActive -> {
+                    tvAccessibilityStatus.setText(R.string.status_accessibility_failover)
+                    tvAccessibilityStatus.setTextColor(getColor(R.color.accent_primary))
+                    btnGrantAccessibility.setText(R.string.btn_open_settings)
+                    applyPermissionRow(true, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
+                }
+                accSettingOn && !accAlive -> {
+                    tvPermWarningSubtitle.setText(
+                        if (autoFallback && !usagePermOk) R.string.perm_warning_failover_ready
+                        else R.string.perm_warning_killed_subtitle
+                    )
+                    tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
+                    tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
+                    btnGrantAccessibility.setText(R.string.btn_open_settings)
+                    if (autoFallback) {
+                        applyPermissionRow(usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
+                    }
+                }
+                else -> {
+                    tvPermWarningSubtitle.setText(
+                        if (!accOk && autoFallback && !usagePermOk) R.string.perm_warning_failover_ready
+                        else R.string.perm_warning_subtitle
+                    )
+                    applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
+                    if (autoFallback) {
+                        applyPermissionRow(usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
+                    }
+                }
             }
         }
 

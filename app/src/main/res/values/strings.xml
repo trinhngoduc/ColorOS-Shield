@@ -165,6 +165,11 @@
     <string name="usage_service_channel_desc">Thông báo nhẹ khi chạy chế độ chặn không cần Trợ năng.</string>
     <string name="usage_service_notif_title">Cú Gác đang bảo vệ</string>
     <string name="usage_service_notif_text">Chế độ Dữ liệu sử dụng (không cần Trợ năng). Tự nghỉ khi tắt màn hình.</string>
+    <string name="usage_service_notif_failover_text">Đang tự dự phòng bằng Dữ liệu sử dụng vì Trợ năng đã tắt.</string>
+    <string name="auto_fallback_title">Tự chuyển sang Dữ liệu sử dụng khi tắt Trợ năng</string>
+    <string name="auto_fallback_desc">Khi Trợ năng bị tắt hoặc dừng nền, app tự nhảy sang Dữ liệu sử dụng để không gián đoạn chặn. Bật lại Trợ năng sẽ tự quay về.</string>
+    <string name="status_accessibility_failover">Đã tắt — đang tự chạy dự phòng bằng Dữ liệu sử dụng</string>
+    <string name="perm_warning_failover_ready">Trợ năng đang tắt. Cấp thêm quyền Dữ liệu sử dụng để tự động dự phòng.</string>
 
     <!-- History -->
     <string name="history_title">Nhật ký gần đây</string>

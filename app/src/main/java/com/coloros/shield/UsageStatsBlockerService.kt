@@ -101,16 +101,18 @@ class UsageStatsBlockerService : Service() {
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == PrefsManager.KEY_MONITORING_MODE ||
+            key == PrefsManager.KEY_AUTO_FALLBACK_USAGE ||
             key == PrefsManager.KEY_BLOCKING_ENABLED ||
             key == PrefsManager.KEY_APP_GROUPS_JSON ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON
         ) {
             mainHandler.post {
-                if (prefs.getMonitoringMode() != MonitoringMode.USAGE_STATS) {
+                if (!isEffectiveUsageEngine()) {
                     stopSelf()
                     return@post
                 }
+                updateNotification()
                 scheduleNextWakeupTimers()
                 if (!prefs.isBlockingActiveNow()) {
                     stopPolling()
@@ -170,18 +172,28 @@ class UsageStatsBlockerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!::prefs.isInitialized) return START_NOT_STICKY
-        if (prefs.getMonitoringMode() != MonitoringMode.USAGE_STATS ||
-            !ColorOSIntents.hasUsageStatsPermission(this)
-        ) {
+        if (!isEffectiveUsageEngine()) {
             stopSelf()
             return START_NOT_STICKY
         }
+        updateNotification()
         screenInteractive = powerManager.isInteractive
         restartPollingIfNeeded(200L)
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun isEffectiveUsageEngine(): Boolean {
+        val engine = MonitoringModeHelper.resolveEffectiveEngine(
+            preferredMode = prefs.getMonitoringMode(),
+            accessibilityConnected = AppBlockerService.isServiceConnected,
+            usageStatsGranted = ColorOSIntents.hasUsageStatsPermission(this),
+            autoFallbackEnabled = prefs.isAutoFallbackEnabled(),
+            blockingEnabled = prefs.isBlockingEnabled()
+        )
+        return engine == MonitoringMode.USAGE_STATS
+    }
 
     private fun shouldPollNow(): Boolean {
         return isServiceRunning &&
@@ -190,9 +202,8 @@ class UsageStatsBlockerService : Service() {
             ::overlayBlocker.isInitialized &&
             !overlayBlocker.isShowing() &&
             ::prefs.isInitialized &&
-            prefs.getMonitoringMode() == MonitoringMode.USAGE_STATS &&
-            prefs.isBlockingActiveNow() &&
-            ColorOSIntents.hasUsageStatsPermission(this)
+            isEffectiveUsageEngine() &&
+            prefs.isBlockingActiveNow()
     }
 
     private fun restartPollingIfNeeded(delayMs: Long) {
@@ -396,15 +407,35 @@ class UsageStatsBlockerService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val failover = MonitoringModeHelper.isFailoverActive(
+            preferredMode = prefs.getMonitoringMode(),
+            accessibilityConnected = AppBlockerService.isServiceConnected,
+            usageStatsGranted = ColorOSIntents.hasUsageStatsPermission(this),
+            autoFallbackEnabled = prefs.isAutoFallbackEnabled(),
+            blockingEnabled = prefs.isBlockingEnabled()
+        )
+        val notifText = getString(
+            if (failover) R.string.usage_service_notif_failover_text
+            else R.string.usage_service_notif_text
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_overview)
             .setContentTitle(getString(R.string.usage_service_notif_title))
-            .setContentText(getString(R.string.usage_service_notif_text))
+            .setContentText(notifText)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openApp)
             .build()
+    }
+
+    private fun updateNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFICATION_ID, buildNotification())
+        } catch (_: Throwable) {
+            // Ignore.
+        }
     }
 
     override fun onDestroy() {
@@ -455,9 +486,14 @@ class UsageStatsBlockerService : Service() {
         fun syncState(context: Context) {
             val appCtx = context.applicationContext
             val prefs = PrefsManager.getInstance(appCtx)
-            val shouldRun = prefs.getMonitoringMode() == MonitoringMode.USAGE_STATS &&
-                prefs.isBlockingEnabled() &&
-                ColorOSIntents.hasUsageStatsPermission(appCtx)
+            val engine = MonitoringModeHelper.resolveEffectiveEngine(
+                preferredMode = prefs.getMonitoringMode(),
+                accessibilityConnected = AppBlockerService.isServiceConnected,
+                usageStatsGranted = ColorOSIntents.hasUsageStatsPermission(appCtx),
+                autoFallbackEnabled = prefs.isAutoFallbackEnabled(),
+                blockingEnabled = prefs.isBlockingEnabled()
+            )
+            val shouldRun = engine == MonitoringMode.USAGE_STATS
             val intent = Intent(appCtx, UsageStatsBlockerService::class.java)
             if (shouldRun) {
                 try {

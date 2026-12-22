@@ -25,6 +25,44 @@ enum class MonitoringMode(val key: String) {
     }
 }
 
+object MonitoringModeHelper {
+    fun resolveEffectiveEngine(
+        preferredMode: MonitoringMode,
+        accessibilityConnected: Boolean,
+        usageStatsGranted: Boolean,
+        autoFallbackEnabled: Boolean,
+        blockingEnabled: Boolean
+    ): MonitoringMode? {
+        if (!blockingEnabled) return null
+        return when (preferredMode) {
+            MonitoringMode.USAGE_STATS -> if (usageStatsGranted) MonitoringMode.USAGE_STATS else null
+            MonitoringMode.ACCESSIBILITY -> when {
+                accessibilityConnected -> MonitoringMode.ACCESSIBILITY
+                autoFallbackEnabled && usageStatsGranted -> MonitoringMode.USAGE_STATS
+                else -> null
+            }
+        }
+    }
+
+    fun isFailoverActive(
+        preferredMode: MonitoringMode,
+        accessibilityConnected: Boolean,
+        usageStatsGranted: Boolean,
+        autoFallbackEnabled: Boolean,
+        blockingEnabled: Boolean
+    ): Boolean {
+        return preferredMode == MonitoringMode.ACCESSIBILITY &&
+            !accessibilityConnected &&
+            resolveEffectiveEngine(
+                preferredMode = preferredMode,
+                accessibilityConnected = accessibilityConnected,
+                usageStatsGranted = usageStatsGranted,
+                autoFallbackEnabled = autoFallbackEnabled,
+                blockingEnabled = blockingEnabled
+            ) == MonitoringMode.USAGE_STATS
+    }
+}
+
 enum class WindowAction(val key: String, val shortLabel: String, val severity: Int) {
     ALLOW("allow", "Mở tự do", 0),
     MINDFUL("mindful", "Nhắc nhở", 1),

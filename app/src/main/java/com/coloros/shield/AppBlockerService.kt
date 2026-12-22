@@ -90,7 +90,8 @@ class AppBlockerService : AccessibilityService() {
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
             key == PrefsManager.KEY_SMART_EXCLUDE_SUB_APPS ||
-            key == PrefsManager.KEY_MONITORING_MODE
+            key == PrefsManager.KEY_MONITORING_MODE ||
+            key == PrefsManager.KEY_AUTO_FALLBACK_USAGE
         ) {
             mainHandler.post {
                 scheduleNextWakeupTimers()
@@ -134,6 +135,7 @@ class AppBlockerService : AccessibilityService() {
         serviceInfo = info
 
         isServiceConnected = true
+        UsageStatsBlockerService.syncState(applicationContext)
         Log.i(TAG, "AppBlockerService đã kết nối (ScreenZen + Doze wakeup + anti-flicker).")
 
         prefs.pruneExpiredSessions()
@@ -485,6 +487,8 @@ class AppBlockerService : AccessibilityService() {
         if (::overlayBlocker.isInitialized) {
             overlayBlocker.hide()
         }
+        // Khi Trợ năng bị tắt hoặc hệ thống dừng -> tự động chuyển sang Dữ liệu sử dụng nếu có bật dự phòng
+        UsageStatsBlockerService.syncState(applicationContext)
     }
 
     companion object {

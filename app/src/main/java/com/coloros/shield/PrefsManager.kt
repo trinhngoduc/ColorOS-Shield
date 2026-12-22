@@ -103,6 +103,14 @@ class PrefsManager private constructor(context: Context) {
         prefs.edit().putString(KEY_MONITORING_MODE, mode.key).apply()
     }
 
+    fun isAutoFallbackEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTO_FALLBACK_USAGE, true)
+    }
+
+    fun setAutoFallbackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_FALLBACK_USAGE, enabled).apply()
+    }
+
     // --- Câu nhắc tỉnh thức & Câu cam kết tùy chỉnh ---
     fun getCustomMindfulPrompts(): List<String> {
         return readStringListJson(KEY_CUSTOM_PROMPTS_JSON).ifEmpty { ScreenZenLogic.MINDFUL_PROMPTS }
@@ -736,6 +744,7 @@ class PrefsManager private constructor(context: Context) {
             put("blockingEnabled", isBlockingEnabled())
             put("smartExcludeSubApps", isSmartExcludeSubAppsEnabled())
             put("monitoringMode", getMonitoringMode().key)
+            put("autoFallbackUsage", isAutoFallbackEnabled())
             put("appGroupsJson", groupsJson)
             put("statsDate", prefs.getString(KEY_STATS_DATE, ""))
             put("dailyOpensJson", prefs.getString(KEY_DAILY_OPENS_JSON, "{}"))
@@ -778,6 +787,7 @@ class PrefsManager private constructor(context: Context) {
                 .putBoolean(KEY_BLOCKING_ENABLED, root.optBoolean("blockingEnabled", true))
                 .putBoolean(KEY_SMART_EXCLUDE_SUB_APPS, root.optBoolean("smartExcludeSubApps", true))
                 .putString(KEY_MONITORING_MODE, MonitoringMode.fromKey(root.optString("monitoringMode", null)).key)
+                .putBoolean(KEY_AUTO_FALLBACK_USAGE, root.optBoolean("autoFallbackUsage", true))
                 .putLong(KEY_PAUSED_UNTIL_MS, 0L)
                 .putString(KEY_BLOCK_HISTORY_JSON, serializeHistory(sanitizedHistory).toString())
                 .putInt(KEY_STREAK_DAYS, root.optInt("streakDays", 0).coerceAtLeast(0))
@@ -1114,6 +1124,7 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_BLOCK_HISTORY_JSON = "block_history_json"
         const val KEY_SMART_EXCLUDE_SUB_APPS = "smart_exclude_sub_apps"
         const val KEY_MONITORING_MODE = "monitoring_mode"
+        const val KEY_AUTO_FALLBACK_USAGE = "auto_fallback_usage_stats"
 
         private const val MAX_HISTORY_ITEMS = 200
 
