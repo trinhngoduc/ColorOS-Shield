@@ -83,7 +83,10 @@ object CustomPromptsDialogHelper {
         container.addView(tvPhrasesLabel)
         container.addView(etPhrases)
 
-        val scroll = ScrollView(context).apply { addView(container) }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(container)
+        }
 
         MaterialAlertDialogBuilder(context)
             .setTitle(R.string.custom_prompts_dialog_title)

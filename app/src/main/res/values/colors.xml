@@ -11,6 +11,7 @@
     <color name="divider_soft">#E4E7F2</color>
     <color name="text_primary">#0F172A</color>
     <color name="text_secondary">#5B647A</color>
+    <color name="scrollbar_thumb">#525B647A</color>
     <color name="accent_primary">#4F46E5</color>
     <color name="accent_dark">#3730A3</color>
     <color name="accent_soft">#E8EAFF</color>

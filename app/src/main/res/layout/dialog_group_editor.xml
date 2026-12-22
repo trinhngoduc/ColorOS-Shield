@@ -73,7 +73,7 @@
         android:background="@color/surface_bg"
         android:clipToPadding="false"
         android:fillViewport="true"
-        android:scrollbars="vertical">
+        android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -1171,9 +1171,16 @@
                     android:layout_width="match_parent"
                     android:layout_height="280dp"
                     android:clipToPadding="false"
+                    android:fadeScrollbars="true"
                     android:nestedScrollingEnabled="true"
                     android:overScrollMode="ifContentScrolls"
-                    android:paddingVertical="6dp"
+                    android:paddingVertical="10dp"
+                    android:scrollbarDefaultDelayBeforeFade="900"
+                    android:scrollbarFadeDuration="400"
+                    android:scrollbarSize="6dp"
+                    android:scrollbarStyle="outsideOverlay"
+                    android:scrollbarThumbVertical="@drawable/bg_scrollbar_thumb"
+                    android:scrollbarTrackVertical="@android:color/transparent"
                     android:scrollbars="vertical" />
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

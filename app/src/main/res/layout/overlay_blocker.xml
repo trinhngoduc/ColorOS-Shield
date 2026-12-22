@@ -6,7 +6,8 @@
     android:background="@color/overlay_scrim"
     android:clickable="true"
     android:fillViewport="true"
-    android:focusable="true">
+    android:focusable="true"
+    android:scrollbars="none">
 
     <FrameLayout
         android:layout_width="match_parent"
