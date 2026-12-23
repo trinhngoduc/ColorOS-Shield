@@ -97,6 +97,117 @@
             </intent-filter>
         </service>
 
+        <!-- Tiện ích màn hình chính 1: Khiên Tập Trung (2×2) -->
+        <receiver
+            android:name=".ShieldCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_compact_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_compact" />
+        </receiver>
+
+        <!-- Tiện ích màn hình chính 2: Tổng Quan Kỷ Luật & Khóa Phiên (4×2) -->
+        <receiver
+            android:name=".ShieldStatusWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_status_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.coloros.shield.widget.ACTION_RESUME_NOW" />
+                <action android:name="com.coloros.shield.widget.ACTION_LOCK_SESSION" />
+                <action android:name="com.coloros.shield.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_status" />
+        </receiver>
+
+        <!-- Tiện ích màn hình chính 3: Nhóm & Khung Giờ Nổi Bật (4×2) -->
+        <receiver
+            android:name=".ShieldGroupsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_groups_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_groups" />
+        </receiver>
+
+        <!-- Tiện ích màn hình chính 4: Khóa Nhanh Theo Nhóm (4×3) -->
+        <receiver
+            android:name=".ShieldQuickLockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_lock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.coloros.shield.widget.ACTION_QUICK_LOCK_GROUP" />
+                <action android:name="com.coloros.shield.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_quick_lock" />
+        </receiver>
+
+        <!-- Tiện ích màn hình chính 5: Khiên Mini (2×1) -->
+        <receiver
+            android:name=".ShieldMiniWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mini_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_mini" />
+        </receiver>
+
+        <!-- Tiện ích màn hình chính 6: Khóa Nhanh Gọn (4×1) -->
+        <receiver
+            android:name=".ShieldQuickLockBarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_lock_bar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.coloros.shield.widget.ACTION_QUICK_LOCK_GROUP" />
+                <action android:name="com.coloros.shield.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_quick_lock_bar" />
+        </receiver>
+
+        <!-- Tiện ích màn hình chính 7: Khóa Nhanh Lớn 5 nhóm (4×4) -->
+        <receiver
+            android:name=".ShieldQuickLockLargeWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_lock_large_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.coloros.shield.widget.ACTION_QUICK_LOCK_GROUP" />
+                <action android:name="com.coloros.shield.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_quick_lock_large" />
+        </receiver>
+
+        <!-- Hộp thoại nổi chọn nhanh nhóm & số giờ khóa từ tiện ích -->
+        <activity
+            android:name=".QuickLockGroupActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ColorOSShield.QuickDialog"
+            android:windowSoftInputMode="adjustResize" />
+
     </application>
 
 </manifest>

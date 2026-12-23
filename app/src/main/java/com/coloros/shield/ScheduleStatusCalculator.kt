@@ -251,17 +251,17 @@ object ScheduleStatusCalculator {
 
     fun formatLiveCountdown(remainingMs: Long): String {
         if (remainingMs <= 0L) return "đã đến giờ"
-        val totalSeconds = (remainingMs + 999L) / 1000L
-        val days = totalSeconds / 86_400L
-        val hours = (totalSeconds % 86_400L) / 3_600L
-        val minutes = (totalSeconds % 3_600L) / 60L
-        val seconds = totalSeconds % 60L
+        if (remainingMs < 60_000L) return "còn dưới 1p"
+        val totalMinutes = (remainingMs + 59_999L) / 60_000L
+        val days = totalMinutes / 1_440L
+        val hours = (totalMinutes % 1_440L) / 60L
+        val minutes = totalMinutes % 60L
         return when {
             days > 0L && hours > 0L -> "còn ${days}n ${hours}g"
             days > 0L -> "còn ${days}n"
-            hours > 0L -> String.format(Locale.US, "còn %dg %02dp %02ds", hours, minutes, seconds)
-            minutes > 0L -> String.format(Locale.US, "còn %dp %02ds", minutes, seconds)
-            else -> "còn ${seconds}s"
+            hours > 0L && minutes > 0L -> "còn ${hours}g ${minutes}p"
+            hours > 0L -> "còn ${hours}g"
+            else -> "còn ${minutes}p"
         }
     }
 }

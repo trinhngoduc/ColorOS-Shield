@@ -647,21 +647,49 @@ class CoreLogicTest {
         }.timeInMillis
         assertEquals(expectedMidnight, infoQuota.nextUnlockAtMs)
 
-        // 7) Định dạng đếm ngược trực tiếp
-        assertEquals("còn 45s", ScheduleStatusCalculator.formatLiveCountdown(45_000L))
-        assertEquals("còn 4p 05s", ScheduleStatusCalculator.formatLiveCountdown(245_000L))
-        assertEquals("còn 6g 30p 00s", ScheduleStatusCalculator.formatLiveCountdown(6 * 3_600_000L + 30 * 60_000L))
+        // 7) Định dạng đếm ngược theo phút (không hiện giây để gọn & tiết kiệm pin)
+        assertEquals("còn dưới 1p", ScheduleStatusCalculator.formatLiveCountdown(45_000L))
+        assertEquals("còn 5p", ScheduleStatusCalculator.formatLiveCountdown(245_000L))
+        assertEquals("còn 6g 30p", ScheduleStatusCalculator.formatLiveCountdown(6 * 3_600_000L + 30 * 60_000L))
+        assertEquals("còn 6g", ScheduleStatusCalculator.formatLiveCountdown(6 * 3_600_000L))
         assertEquals("còn 2n 4g", ScheduleStatusCalculator.formatLiveCountdown((2 * 24 + 4) * 3_600_000L))
     }
 
     @Test
     fun floatingWindowCloser_detectsBoundsAndCloseCandidatesSafely() {
-        // Cửa sổ nổi điển hình (65% rộng × 55% cao)
+        // Cửa sổ nổi điển hình (65% rộng × 55% cao) và mini thumbnail ở góc ColorOS (~26% × 20%)
         assertTrue(FloatingWindowCloser.isLikelyFloatingWindowBounds(120, 300, 820, 1620, 1080, 2400))
+        assertTrue(FloatingWindowCloser.isLikelyFloatingWindowBounds(760, 120, 1040, 600, 1080, 2400))
         // Ứng dụng toàn màn hình
         assertFalse(FloatingWindowCloser.isLikelyFloatingWindowBounds(0, 0, 1080, 2400, 1080, 2400))
         // View rất nhỏ (IME / thanh trạng thái)
         assertFalse(FloatingWindowCloser.isLikelyFloatingWindowBounds(0, 0, 1080, 110, 1080, 2400))
+
+        // Nút phóng to / toàn màn hình của cửa sổ nổi ColorOS
+        assertTrue(
+            FloatingWindowCloser.isExpandButtonCandidate(
+                viewId = "com.oplus.flexiblewindow:id/zoom_full",
+                contentDescription = null,
+                text = null,
+                isFloatingWindow = false
+            )
+        )
+        assertTrue(
+            FloatingWindowCloser.isExpandButtonCandidate(
+                viewId = null,
+                contentDescription = "Toàn màn hình",
+                text = null,
+                isFloatingWindow = true
+            )
+        )
+        assertFalse(
+            FloatingWindowCloser.isExpandButtonCandidate(
+                viewId = null,
+                contentDescription = "Toàn màn hình",
+                text = null,
+                isFloatingWindow = false
+            )
+        )
 
         // Nút đóng chuẩn của ColorOS Flexible Window
         assertTrue(
@@ -697,5 +725,186 @@ class CoreLogicTest {
                 isFloatingWindow = true
             )
         )
+    }
+
+    @Test
+    fun widgetStateBuilder_buildsTonesSessionsAndGroupPriority() {
+        val nowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val nowMs = nowCal.timeInMillis
+        val allDays = PrefsManager.DEFAULT_ACTIVE_DAYS
+        val mindfulRules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30)
+        val daySched = ScheduleConfig(
+            enabled = true,
+            strictDuringSchedule = false,
+            startHour = 8,
+            startMinute = 0,
+            endHour = 22,
+            endMinute = 0,
+            activeDays = allDays,
+            windows = listOf(ScheduleWindow("w1", 8, 0, 22, 0, allDays, false, WindowAction.MINDFUL, true)),
+            outsideAction = WindowAction.ALLOW
+        )
+        val strictSched = daySched.copy(
+            strictDuringSchedule = true,
+            windows = listOf(ScheduleWindow("w2", 8, 0, 12, 0, allDays, true, WindowAction.STRICT, true))
+        )
+
+        val gOff = AppGroup("g_off", "Đọc sách", "teal", enabled = false, packages = setOf("a"), rules = mindfulRules, schedule = daySched)
+        val gMindful = AppGroup("g_mindful", "Mạng xã hội", "coral", enabled = true, packages = setOf("b", "c"), rules = mindfulRules, schedule = daySched)
+        val gStrict = AppGroup("g_strict", "Game", "blue", enabled = true, packages = setOf("d"), rules = mindfulRules, schedule = strictSched)
+        val gDetox = AppGroup(
+            "g_detox",
+            "Video",
+            "violet",
+            enabled = true,
+            packages = setOf("e"),
+            rules = mindfulRules,
+            schedule = daySched,
+            detoxUntilMs = nowMs + 2 * 3_600_000L
+        )
+        val groups = listOf(gOff, gMindful, gStrict, gDetox)
+
+        // 1) Detox ưu tiên cao nhất và chỉ giữ 3 nhóm nổi bật + 1 ẩn
+        val session = ActiveSessionInfo("b", "Facebook", nowMs + 10 * 60_000L)
+        val snapDetox = WidgetStateBuilder.buildSnapshot(
+            blockingEnabled = true,
+            pausedUntilMs = 0L,
+            groups = groups,
+            legacyBlockedCount = 0,
+            turnBacksToday = 7,
+            streakDays = 4,
+            minutesUsedToday = 15,
+            activeSessions = listOf(session),
+            nowMs = nowMs
+        )
+        assertEquals(WidgetShieldTone.DETOX, snapDetox.tone)
+        assertFalse(snapDetox.canQuickResume)
+        assertEquals("Facebook", snapDetox.activeSession?.label)
+        assertEquals(3, snapDetox.topGroups.size)
+        assertEquals(1, snapDetox.hiddenGroupsCount)
+        assertEquals("g_detox", snapDetox.topGroups[0].id)
+        assertEquals("g_strict", snapDetox.topGroups[1].id)
+        assertEquals("g_mindful", snapDetox.topGroups[2].id)
+        assertEquals(4, snapDetox.protectedAppsCount) // b, c, d, e (excludes disabled gOff)
+
+        // 2) Tắt chung -> cho phép bật lại 1 chạm & ẩn phiên mở tạm
+        val snapOff = WidgetStateBuilder.buildSnapshot(
+            blockingEnabled = false,
+            pausedUntilMs = 0L,
+            groups = listOf(gMindful),
+            legacyBlockedCount = 0,
+            turnBacksToday = 2,
+            streakDays = 1,
+            minutesUsedToday = 5,
+            activeSessions = listOf(session),
+            nowMs = nowMs
+        )
+        assertEquals(WidgetShieldTone.OFF, snapOff.tone)
+        assertTrue(snapOff.canQuickResume)
+        assertNull(snapOff.activeSession)
+
+        // 3) Tạm nghỉ toàn cục -> PAUSED + canQuickResume
+        val snapPaused = WidgetStateBuilder.buildSnapshot(
+            blockingEnabled = true,
+            pausedUntilMs = nowMs + 15 * 60_000L,
+            groups = listOf(gMindful),
+            legacyBlockedCount = 0,
+            turnBacksToday = 3,
+            streakDays = 2,
+            minutesUsedToday = 0,
+            activeSessions = emptyList(),
+            nowMs = nowMs
+        )
+        assertEquals(WidgetShieldTone.PAUSED, snapPaused.tone)
+        assertTrue(snapPaused.canQuickResume)
+    }
+
+    @Test
+    fun widgetStateBuilder_applyQuickLock_startsExtendsAndClamps() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 20, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val nowMs = cal.timeInMillis
+        val rules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30)
+        val sched = ScheduleConfig(false, false, 8, 0, 22, 0, PrefsManager.DEFAULT_ACTIVE_DAYS)
+        val pausedDisabled = AppGroup(
+            id = "g1",
+            name = "Mạng xã hội",
+            colorKey = "coral",
+            enabled = false,
+            packages = setOf("com.facebook.katana"),
+            rules = rules,
+            schedule = sched,
+            pausedUntilMs = nowMs + 10 * 60_000L,
+            detoxUntilMs = 0L
+        )
+
+        // 1) Khóa nhanh 2 giờ trên nhóm đang tắt & tạm dừng -> tự bật lại, xóa tạm dừng, khóa Detox 2g
+        val started = WidgetStateBuilder.applyQuickLock(pausedDisabled, 2 * 3_600_000L, nowMs)
+        assertFalse(started.wasAlreadyDetox)
+        assertTrue(started.updatedGroup.enabled)
+        assertEquals(0L, started.updatedGroup.pausedUntilMs)
+        assertEquals(nowMs + 2 * 3_600_000L, started.updatedGroup.detoxUntilMs)
+        assertEquals(2 * 3_600_000L, started.newRemainingMs)
+
+        // 2) Gia hạn thêm 1 giờ khi đang Detox -> cộng dồn từ mốc cũ thành 3 giờ
+        val extended = WidgetStateBuilder.applyQuickLock(started.updatedGroup, 1 * 3_600_000L, nowMs)
+        assertTrue(extended.wasAlreadyDetox)
+        assertEquals(nowMs + 3 * 3_600_000L, extended.updatedGroup.detoxUntilMs)
+        assertEquals(3 * 3_600_000L, extended.newRemainingMs)
+
+        // 3) Kẹp tối đa 90 ngày
+        val clamped = WidgetStateBuilder.applyQuickLock(started.updatedGroup, 120L * 86_400_000L, nowMs)
+        assertEquals(nowMs + GroupTimerHelper.MAX_CUSTOM_DAYS * 86_400_000L, clamped.updatedGroup.detoxUntilMs)
+
+        // 4) Hết ngày lúc 20:00 -> còn khoảng ~4 giờ (3h59m59s)
+        val eodMs = WidgetStateBuilder.remainingUntilEndOfDayMs(nowMs)
+        assertTrue(eodMs in (3 * 3_600_000L + 59 * 60_000L)..(4 * 3_600_000L))
+    }
+
+    @Test
+    fun widgetStateBuilder_customPresetsAndLargeGroupsList() {
+        val sanitized = WidgetStateBuilder.sanitizeQuickLockPresets(listOf(15, 0, 90, 200_000))
+        assertEquals(listOf(15, 60, 90, WidgetStateBuilder.MAX_QUICK_LOCK_MINUTES), sanitized)
+
+        assertEquals("15p", WidgetStateBuilder.formatQuickLockChipLabel(15, isExtend = false))
+        assertEquals("+15p", WidgetStateBuilder.formatQuickLockChipLabel(15, isExtend = true))
+        assertEquals("1g30", WidgetStateBuilder.formatQuickLockChipLabel(90, isExtend = false))
+        assertEquals("3g", WidgetStateBuilder.formatQuickLockChipLabel(180, isExtend = false))
+        assertEquals("2n", WidgetStateBuilder.formatQuickLockChipLabel(2880, isExtend = false))
+        assertEquals("+2n", WidgetStateBuilder.formatQuickLockChipLabel(2880, isExtend = true))
+        assertEquals("1g 30p", WidgetStateBuilder.formatQuickLockButtonTitle(90))
+        assertEquals("2 ngày", WidgetStateBuilder.formatQuickLockButtonTitle(2880))
+
+        val nowMs = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val rules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30)
+        val sched = ScheduleConfig(false, false, 8, 0, 22, 0, PrefsManager.DEFAULT_ACTIVE_DAYS)
+        val sixGroups = (1..6).map { i ->
+            AppGroup("g$i", "Nhóm $i", "teal", enabled = true, packages = setOf("pkg$i"), rules = rules, schedule = sched)
+        }
+        val snap = WidgetStateBuilder.buildSnapshot(
+            blockingEnabled = true,
+            pausedUntilMs = 0L,
+            groups = sixGroups,
+            legacyBlockedCount = 0,
+            turnBacksToday = 0,
+            streakDays = 0,
+            minutesUsedToday = 0,
+            activeSessions = emptyList(),
+            nowMs = nowMs,
+            quickLockPresetsMinutes = listOf(15, 45, 180, 1440)
+        )
+        assertEquals(3, snap.topGroups.size)
+        assertEquals(3, snap.hiddenGroupsCount)
+        assertEquals(5, snap.largeGroups.size)
+        assertEquals(1, snap.hiddenLargeGroupsCount)
+        assertEquals(listOf(15, 45, 180, 1440), snap.quickLockPresetsMinutes)
     }
 }

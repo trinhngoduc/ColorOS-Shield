@@ -13,6 +13,7 @@ class ShieldBootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             UsageStatsBlockerService.syncState(context)
+            ShieldWidgetUpdater.requestRefresh(context)
         }
     }
 }

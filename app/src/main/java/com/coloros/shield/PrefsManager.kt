@@ -28,6 +28,7 @@ class PrefsManager private constructor(context: Context) {
         if (enabled) editor.putLong(KEY_PAUSED_UNTIL_MS, 0L)
         editor.apply()
         ShieldTileService.requestTileRefresh(appContext)
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     fun getPausedUntilMs(): Long = prefs.getLong(KEY_PAUSED_UNTIL_MS, 0L)
@@ -37,11 +38,13 @@ class PrefsManager private constructor(context: Context) {
     fun pauseForMinutes(minutes: Int) {
         prefs.edit().putLong(KEY_PAUSED_UNTIL_MS, System.currentTimeMillis() + minutes * 60_000L).apply()
         ShieldTileService.requestTileRefresh(appContext)
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     fun resumeNow() {
         prefs.edit().putLong(KEY_PAUSED_UNTIL_MS, 0L).apply()
         ShieldTileService.requestTileRefresh(appContext)
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     fun getScreenZenRules(): ScreenZenRules {
@@ -146,6 +149,28 @@ class PrefsManager private constructor(context: Context) {
     }
 
     fun hasCustomPhrases(): Boolean = readStringListJson(KEY_CUSTOM_PHRASES_JSON).isNotEmpty()
+
+    // --- 4 nút thời gian khóa nhanh trên tiện ích màn hình chính ---
+    fun getQuickLockPresetsMinutes(): List<Int> {
+        val raw = prefs.getString(KEY_QUICK_LOCK_PRESETS_JSON, null)
+            ?: return WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES
+        return try {
+            val arr = JSONArray(raw)
+            val list = buildList(arr.length()) {
+                for (i in 0 until arr.length()) add(arr.optInt(i, -1))
+            }
+            WidgetStateBuilder.sanitizeQuickLockPresets(list)
+        } catch (_: Exception) {
+            WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES
+        }
+    }
+
+    fun saveQuickLockPresetsMinutes(minutesList: List<Int>) {
+        val clean = WidgetStateBuilder.sanitizeQuickLockPresets(minutesList)
+        val arr = JSONArray().apply { clean.forEach { put(it) } }
+        prefs.edit().putString(KEY_QUICK_LOCK_PRESETS_JSON, arr.toString()).apply()
+        ShieldWidgetUpdater.requestRefresh(appContext)
+    }
 
     private fun readStringListJson(key: String): List<String> {
         val raw = prefs.getString(key, null) ?: return emptyList()
@@ -332,6 +357,7 @@ class PrefsManager private constructor(context: Context) {
 
     fun saveAppGroups(groups: List<AppGroup>) {
         prefs.edit().putString(KEY_APP_GROUPS_JSON, serializeAppGroups(groups).toString()).apply()
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     private fun serializeAppGroups(groups: List<AppGroup>): JSONArray {
@@ -619,6 +645,7 @@ class PrefsManager private constructor(context: Context) {
 
         bumpWeeklyStat(nowMs, deltaMinutes = minutes)
         recordLogEvent(type = "UNLOCK", packageName = packageName, label = label, minutes = minutes, nowMs = nowMs)
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     fun getCooldownRemainingMs(
@@ -684,6 +711,7 @@ class PrefsManager private constructor(context: Context) {
             if (totalRefund > 0) {
                 bumpWeeklyStat(nowMs, deltaMinutes = -totalRefund)
             }
+            ShieldWidgetUpdater.requestRefresh(appContext)
         }
         return totalRefund
     }
@@ -755,6 +783,7 @@ class PrefsManager private constructor(context: Context) {
             put("weeklyStatsJson", prefs.getString(KEY_WEEKLY_STATS_JSON, "{}"))
             put("customPromptsJson", promptsArr.toString())
             put("customPhrasesJson", phrasesArr.toString())
+            put("quickLockPresetsJson", JSONArray().apply { getQuickLockPresetsMinutes().forEach { put(it) } }.toString())
             put("blockHistoryJson", historyJson)
         }.toString(2)
     }
@@ -823,6 +852,18 @@ class PrefsManager private constructor(context: Context) {
                 }
             }
 
+            val presetsRaw = root.optString("quickLockPresetsJson", "")
+            if (presetsRaw.isNotBlank()) {
+                try {
+                    val arr = JSONArray(presetsRaw)
+                    val list = buildList(arr.length()) { for (i in 0 until arr.length()) add(arr.optInt(i, -1)) }
+                    val clean = WidgetStateBuilder.sanitizeQuickLockPresets(list)
+                    editor.putString(KEY_QUICK_LOCK_PRESETS_JSON, JSONArray().apply { clean.forEach { put(it) } }.toString())
+                } catch (_: Exception) {
+                    // Bỏ qua nếu lỗi JSON.
+                }
+            }
+
             val backupDate = root.optString("statsDate", "")
             if (backupDate.isNotBlank() && backupDate == formatDateKey(nowMs)) {
                 editor.putString(KEY_STATS_DATE, backupDate)
@@ -836,6 +877,7 @@ class PrefsManager private constructor(context: Context) {
                 cachedHistory = sanitizedHistory
             }
             ShieldTileService.requestTileRefresh(appContext)
+            ShieldWidgetUpdater.requestRefresh(appContext)
             Result.success(parsedGroups.size)
         } catch (e: Exception) {
             Result.failure(IllegalArgumentException("File sao lưu không hợp lệ: ${e.message}"))
@@ -942,6 +984,7 @@ class PrefsManager private constructor(context: Context) {
 
         bumpWeeklyStat(nowMs, deltaTurnBacks = 1)
         recordLogEvent(type = "TURN_BACK", packageName = packageName, label = label, minutes = 0, nowMs = nowMs)
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     fun recordLogEvent(
@@ -1033,6 +1076,7 @@ class PrefsManager private constructor(context: Context) {
             .putString(KEY_DAILY_MINUTES_JSON, "{}")
             .putInt(KEY_TODAY_TURNBACKS, 0)
             .apply()
+        ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
     fun clearBlockHistory() {
@@ -1121,6 +1165,7 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_WEEKLY_STATS_JSON = "weekly_stats_json"
         const val KEY_CUSTOM_PROMPTS_JSON = "custom_prompts_json"
         const val KEY_CUSTOM_PHRASES_JSON = "custom_phrases_json"
+        const val KEY_QUICK_LOCK_PRESETS_JSON = "quick_lock_presets_json"
         const val KEY_BLOCK_HISTORY_JSON = "block_history_json"
         const val KEY_SMART_EXCLUDE_SUB_APPS = "smart_exclude_sub_apps"
         const val KEY_MONITORING_MODE = "monitoring_mode"

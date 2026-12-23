@@ -43,6 +43,7 @@ class AppBlockerService : AccessibilityService() {
     private var lastActivityBlockLogMs: Long = 0L
     private var pendingCloseFloatingPkg: String? = null
     private var floatingCloseRetryCount: Int = 0
+    private var pendingHomeAfterExpand: Boolean = false
 
     private val debouncedScanRunnable = Runnable {
         scanPending = false
@@ -62,19 +63,35 @@ class AppBlockerService : AccessibilityService() {
                 emptyList()
             }
 
+            if (pendingHomeAfterExpand) {
+                pendingHomeAfterExpand = false
+                // App đã được phóng to khỏi cửa sổ nổi -> gửi Home lúc này sẽ thoát sạch, không còn khung nhỏ ở góc
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                mainHandler.postDelayed(this, HIDE_AFTER_HOME_DELAY_MS)
+                return
+            }
+
             if (!targetPkg.isNullOrBlank() &&
                 FloatingWindowCloser.hasFloatingWindowForPackage(currentWindows, targetPkg, screenW, screenH)
             ) {
                 if (floatingCloseRetryCount < 1) {
                     floatingCloseRetryCount++
-                    FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, targetPkg, screenW, screenH)
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                    mainHandler.postDelayed(this, FLOATING_CLOSE_VERIFY_MS)
-                    return
+                    val closed = FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, targetPkg, screenW, screenH)
+                    if (closed) {
+                        mainHandler.postDelayed(this, FLOATING_CLOSE_VERIFY_MS)
+                        return
+                    }
+                    val expanded = FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, targetPkg, screenW, screenH)
+                    if (expanded) {
+                        pendingHomeAfterExpand = true
+                        mainHandler.postDelayed(this, FLOATING_EXPAND_WAIT_MS)
+                        return
+                    }
                 }
-                // Cửa sổ nổi ColorOS không cho tự đóng -> giữ lại lớp phủ và báo vuốt tắt thủ công
+                // ColorOS không cho tự đóng / phóng to cửa sổ nổi -> KHÔNG bấm Home để khỏi thu nhỏ vào góc, giữ lớp phủ báo vuốt tắt
                 pendingCloseFloatingPkg = null
                 floatingCloseRetryCount = 0
+                pendingHomeAfterExpand = false
                 isDismissingOverlay = false
                 lastEventPackage = targetPkg
                 val nowMs = System.currentTimeMillis()
@@ -99,6 +116,7 @@ class AppBlockerService : AccessibilityService() {
             } finally {
                 pendingCloseFloatingPkg = null
                 floatingCloseRetryCount = 0
+                pendingHomeAfterExpand = false
                 lastEventPackage = null
                 isDismissingOverlay = false
             }
@@ -439,18 +457,33 @@ class AppBlockerService : AccessibilityService() {
             emptyList()
         }
         val wasFloating = FloatingWindowCloser.hasFloatingWindowForPackage(currentWindows, pkg, screenW, screenH)
+        pendingHomeAfterExpand = false
+        floatingCloseRetryCount = 0
+
         if (wasFloating) {
-            FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, pkg, screenW, screenH)
             pendingCloseFloatingPkg = pkg
-            floatingCloseRetryCount = 0
-        } else {
-            pendingCloseFloatingPkg = null
-            floatingCloseRetryCount = 0
+            // Tầng 1: Bấm nút đóng × trực tiếp (tuyệt đối KHÔNG gọi Home ngay vì ColorOS sẽ thu nhỏ vào góc)
+            val closed = FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, pkg, screenW, screenH)
+            if (closed) {
+                mainHandler.postDelayed(hideOverlayAfterHomeRunnable, FLOATING_CLOSE_VERIFY_MS)
+                return
+            }
+            // Tầng 2: Phóng to khỏi cửa sổ nổi rồi mới gọi Home
+            val expanded = FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, pkg, screenW, screenH)
+            if (expanded) {
+                pendingHomeAfterExpand = true
+                mainHandler.postDelayed(hideOverlayAfterHomeRunnable, FLOATING_EXPAND_WAIT_MS)
+                return
+            }
+            // Không tìm thấy cả × lẫn phóng to -> giữ lớp phủ cảnh báo để tránh thu nhỏ app lơ lửng ở góc
+            floatingCloseRetryCount = 1
+            mainHandler.postDelayed(hideOverlayAfterHomeRunnable, 120L)
+            return
         }
 
+        pendingCloseFloatingPkg = null
         performGlobalAction(GLOBAL_ACTION_HOME)
-        val delayMs = if (wasFloating) FLOATING_CLOSE_VERIFY_MS else HIDE_AFTER_HOME_DELAY_MS
-        mainHandler.postDelayed(hideOverlayAfterHomeRunnable, delayMs)
+        mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
     }
 
     private fun handleOverlayUnlockSession(pkg: String, label: String, minutes: Int) {
@@ -613,7 +646,8 @@ class AppBlockerService : AccessibilityService() {
         private const val NOTIFICATION_TIMEOUT_MS = 100L
         private const val EVENT_DEBOUNCE_MS = 180L
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L
-        private const val FLOATING_CLOSE_VERIFY_MS = 350L
+        private const val FLOATING_CLOSE_VERIFY_MS = 420L
+        private const val FLOATING_EXPAND_WAIT_MS = 280L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L

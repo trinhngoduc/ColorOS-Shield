@@ -225,9 +225,7 @@ internal class OverlayContentController(
 
     private fun bindScheduleCard(context: Context, view: View, data: OverlayLaunchData) {
         val card = view.findViewById<View?>(R.id.layoutScheduleCard) ?: return
-        val tvCurrentLabel = view.findViewById<TextView?>(R.id.tvScheduleCurrentLabel) ?: return
         val tvCurrentRange = view.findViewById<TextView?>(R.id.tvScheduleCurrentRange) ?: return
-        val tvNextLabel = view.findViewById<TextView?>(R.id.tvScheduleNextLabel) ?: return
         val tvNextValue = view.findViewById<TextView?>(R.id.tvScheduleNextValue) ?: return
 
         val info = data.scheduleInfo
@@ -237,9 +235,7 @@ internal class OverlayContentController(
         }
 
         card.visibility = View.VISIBLE
-        tvCurrentLabel.text = info.currentWindowLabel
         tvCurrentRange.text = info.currentWindowRange
-        tvNextLabel.text = info.nextUnlockLabel
 
         val targetMs = info.nextUnlockAtMs
         val isWarningTone = info.currentWindowLabel.contains("Detox", ignoreCase = true) ||
@@ -253,7 +249,7 @@ internal class OverlayContentController(
         )
 
         if (targetMs == null) {
-            tvNextValue.text = info.nextUnlockClockText
+            tvNextValue.text = "${info.nextUnlockLabel}: ${info.nextUnlockClockText}"
             return
         }
 
@@ -261,13 +257,16 @@ internal class OverlayContentController(
             override fun run() {
                 val remaining = targetMs - System.currentTimeMillis()
                 if (remaining <= 0L) {
-                    tvNextValue.text = "${info.nextUnlockClockText} · đã đến giờ"
+                    tvNextValue.text = "${info.nextUnlockLabel} ${info.nextUnlockClockText} · đã đến giờ"
                     scheduleTicker = null
                     return
                 }
                 val countdown = ScheduleStatusCalculator.formatLiveCountdown(remaining)
-                tvNextValue.text = "${info.nextUnlockClockText} · $countdown"
-                mainHandler.postDelayed(this, 1000L)
+                tvNextValue.text = "${info.nextUnlockLabel} ${info.nextUnlockClockText} · $countdown"
+                val delayMs = (remaining % 60_000L).let { mod ->
+                    if (mod == 0L) 60_000L else mod
+                } + 250L
+                mainHandler.postDelayed(this, delayMs.coerceAtMost(60_250L))
             }
         }
         scheduleTicker = ticker

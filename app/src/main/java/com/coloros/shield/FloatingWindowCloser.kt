@@ -5,49 +5,88 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
 /**
- * Hỗ trợ phát hiện và tự động bấm nút đóng cửa sổ nổi (Flexible Window / Floating Window)
- * của đúng ứng dụng đang bị chặn trên ColorOS bằng dịch vụ Trợ năng.
+ * Hỗ trợ phát hiện và đóng cửa sổ nổi (Flexible Window / Floating / Mini Window) của đúng
+ * ứng dụng đang bị chặn trên ColorOS bằng dịch vụ Trợ năng:
+ * - Tầng 1: Bấm trực tiếp nút đóng (`×`) của cửa sổ nổi (không gửi Home để tránh bị ColorOS thu nhỏ về góc).
+ * - Tầng 2: Nếu ColorOS ẩn nút `×`, bấm nút phóng to/toàn màn hình rồi mới gửi Home để thoát sạch, không còn khung nhỏ.
  */
 object FloatingWindowCloser {
 
-    private const val MAX_NODES_SCANNED = 64
+    private const val MAX_NODES_SCANNED = 120
 
     private val CLOSE_ID_KEYWORDS = listOf(
         "flexible_close",
         "zoom_close",
+        "zoom_dismiss",
+        "flexible_dismiss",
         "float_close",
         "floating_close",
         "mini_close",
+        "compact_close",
+        "pocket_close",
+        "handle_close",
         "btn_close",
         "iv_close",
         "close_btn",
         "close_button",
+        "close_icon",
         "window_close",
-        "caption_close"
+        "caption_close",
+        "exit_zoom"
+    )
+
+    private val FULLSCREEN_ZOOM_CLOSE_KEYWORDS = listOf(
+        "flexible_close",
+        "zoom_close",
+        "zoom_dismiss",
+        "flexible_dismiss",
+        "float_close",
+        "floating_close",
+        "mini_close",
+        "compact_close",
+        "pocket_close",
+        "handle_close",
+        "caption_close",
+        "window_close",
+        "exit_zoom"
     )
 
     private val STRICT_CLOSE_LABELS = setOf(
         "đóng",
+        "tắt",
         "close",
         "close window",
         "đóng cửa sổ",
         "exit floating window",
-        "tắt cửa sổ nổi"
+        "tắt cửa sổ nổi",
+        "dismiss"
     )
 
-    private val FULLSCREEN_ZOOM_ID_KEYWORDS = listOf(
-        "flexible_close",
-        "zoom_close",
-        "float_close",
-        "floating_close",
-        "mini_close",
-        "caption_close",
-        "window_close"
+    private val EXPAND_ID_KEYWORDS = listOf(
+        "flexible_full",
+        "zoom_full",
+        "zoom_to_full",
+        "full_screen",
+        "fullscreen",
+        "btn_full",
+        "maximize",
+        "expand_window",
+        "caption_maximize",
+        "floating_expand"
+    )
+
+    private val STRICT_EXPAND_LABELS = setOf(
+        "toàn màn hình",
+        "phóng to",
+        "full screen",
+        "fullscreen",
+        "maximize",
+        "expand"
     )
 
     /**
-     * Cửa sổ được xem là cửa sổ nổi nếu nhỏ hơn rõ rệt so với toàn màn hình
-     * (loại trừ thanh trạng thái / IME rất nhỏ).
+     * Cửa sổ được xem là cửa sổ nổi/mini nếu nhỏ hơn rõ rệt so với toàn màn hình
+     * (loại trừ IME/thanh trạng thái siêu mảnh).
      */
     fun isLikelyFloatingWindowBounds(
         left: Int,
@@ -60,15 +99,10 @@ object FloatingWindowCloser {
         if (screenWidth <= 0 || screenHeight <= 0) return false
         val w = (right - left).coerceAtLeast(0)
         val h = (bottom - top).coerceAtLeast(0)
-        if (w < screenWidth / 5 || h < screenHeight / 6) return false
+        if (w < screenWidth / 7 || h < screenHeight / 9) return false
         return w < (screenWidth * 0.92f) || h < (screenHeight * 0.86f)
     }
 
-    /**
-     * Kiểm tra node có phải nút đóng cửa sổ nổi hay không.
-     * - Với ID đặc trưng của cửa sổ nổi/Flexible Window: chấp nhận ngay.
-     * - Với text/contentDescription: chỉ khớp chính xác nhãn đóng cửa sổ để tránh bấm nhầm nội dung trong app.
-     */
     fun isCloseButtonCandidate(
         viewId: String?,
         contentDescription: String?,
@@ -76,7 +110,7 @@ object FloatingWindowCloser {
         isFloatingWindow: Boolean
     ): Boolean {
         val idLower = viewId.orEmpty().lowercase()
-        if (FULLSCREEN_ZOOM_ID_KEYWORDS.any { idLower.contains(it) }) {
+        if (FULLSCREEN_ZOOM_CLOSE_KEYWORDS.any { idLower.contains(it) }) {
             return true
         }
         if (!isFloatingWindow) return false
@@ -90,13 +124,40 @@ object FloatingWindowCloser {
         return false
     }
 
+    fun isExpandButtonCandidate(
+        viewId: String?,
+        contentDescription: String?,
+        text: String?,
+        isFloatingWindow: Boolean
+    ): Boolean {
+        val idLower = viewId.orEmpty().lowercase()
+        if (EXPAND_ID_KEYWORDS.any { idLower.contains(it) }) {
+            return true
+        }
+        if (!isFloatingWindow) return false
+        val descNorm = contentDescription.orEmpty().trim().lowercase()
+        if (descNorm in STRICT_EXPAND_LABELS) return true
+        val textNorm = text.orEmpty().trim().lowercase()
+        if (textNorm in STRICT_EXPAND_LABELS) return true
+        return false
+    }
+
     fun hasFloatingWindowForPackage(
         windows: List<AccessibilityWindowInfo>,
         targetPackage: String,
         screenWidth: Int,
         screenHeight: Int
     ): Boolean {
-        if (targetPackage.isBlank()) return false
+        return findFloatingWindowBounds(windows, targetPackage, screenWidth, screenHeight) != null
+    }
+
+    private fun findFloatingWindowBounds(
+        windows: List<AccessibilityWindowInfo>,
+        targetPackage: String,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Rect? {
+        if (targetPackage.isBlank()) return null
         val bounds = Rect()
         for (window in windows) {
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
@@ -106,7 +167,7 @@ object FloatingWindowCloser {
                 if (root.packageName?.toString() != targetPackage) continue
                 window.getBoundsInScreen(bounds)
                 if (isLikelyFloatingWindowBounds(bounds.left, bounds.top, bounds.right, bounds.bottom, screenWidth, screenHeight)) {
-                    return true
+                    return Rect(bounds)
                 }
             } catch (_: Throwable) {
                 // Ignore transient window access failures.
@@ -114,23 +175,38 @@ object FloatingWindowCloser {
                 recycleSafely(root)
             }
         }
-        return false
+        return null
     }
 
-    /**
-     * Cố gắng tìm và bấm nút đóng cửa sổ nổi của [targetPackage].
-     * Trả về true nếu đã gửi thành công `ACTION_CLICK` vào một nút đóng phù hợp.
-     */
     fun tryCloseFloatingWindow(
         windows: List<AccessibilityWindowInfo>,
         targetPackage: String,
         screenWidth: Int,
         screenHeight: Int
     ): Boolean {
+        return searchAndClickAction(windows, targetPackage, screenWidth, screenHeight, expandMode = false)
+    }
+
+    fun tryExpandFloatingWindow(
+        windows: List<AccessibilityWindowInfo>,
+        targetPackage: String,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean {
+        return searchAndClickAction(windows, targetPackage, screenWidth, screenHeight, expandMode = true)
+    }
+
+    private fun searchAndClickAction(
+        windows: List<AccessibilityWindowInfo>,
+        targetPackage: String,
+        screenWidth: Int,
+        screenHeight: Int,
+        expandMode: Boolean
+    ): Boolean {
         if (targetPackage.isBlank()) return false
+        val targetBounds = findFloatingWindowBounds(windows, targetPackage, screenWidth, screenHeight)
         val bounds = Rect()
 
-        // Quét cả cửa sổ của targetPackage lẫn cửa sổ SystemUI/OPlus Caption bar (một số bản ColorOS vẽ nút × trong thanh điều khiển nổi)
         for (window in windows) {
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
                 window.type != AccessibilityWindowInfo.TYPE_SYSTEM
@@ -140,16 +216,38 @@ object FloatingWindowCloser {
                 root = window.root ?: continue
                 val pkg = root.packageName?.toString().orEmpty()
                 val isTargetPkg = pkg == targetPackage
-                val isSystemCaption = pkg.contains("systemui") || pkg.contains("oplus") || pkg.contains("coloros")
+                val isSystemCaption = pkg.contains("systemui") ||
+                    pkg.contains("oplus") ||
+                    pkg.contains("coloros") ||
+                    pkg.contains("flexible") ||
+                    pkg.contains("zoom")
                 if (!isTargetPkg && !isSystemCaption) continue
 
                 window.getBoundsInScreen(bounds)
                 val floating = isLikelyFloatingWindowBounds(
                     bounds.left, bounds.top, bounds.right, bounds.bottom, screenWidth, screenHeight
                 )
-                if (!isTargetPkg && !floating) continue
+                val nearTarget = targetBounds != null && Rect(
+                    targetBounds.left - 48,
+                    targetBounds.top - 180,
+                    targetBounds.right + 48,
+                    targetBounds.bottom + 48
+                ).let { expanded -> Rect.intersects(expanded, bounds) }
 
-                if (findAndClickCloseNode(root, floating && isTargetPkg, maxHeaderBottomY = bounds.top + (bounds.height() * 0.30f).toInt())) {
+                if (!isTargetPkg && !floating && !nearTarget) continue
+
+                val headerBottomY = if (targetBounds != null) {
+                    targetBounds.top + (targetBounds.height() * 0.35f).toInt()
+                } else {
+                    bounds.top + (bounds.height() * 0.35f).toInt()
+                }
+                if (findAndClickNode(
+                        root = root,
+                        allowLabelMatch = floating || nearTarget,
+                        maxHeaderBottomY = headerBottomY,
+                        expandMode = expandMode
+                    )
+                ) {
                     return true
                 }
             } catch (_: Throwable) {
@@ -161,10 +259,11 @@ object FloatingWindowCloser {
         return false
     }
 
-    private fun findAndClickCloseNode(
+    private fun findAndClickNode(
         root: AccessibilityNodeInfo,
-        isFloatingTargetWindow: Boolean,
-        maxHeaderBottomY: Int
+        allowLabelMatch: Boolean,
+        maxHeaderBottomY: Int,
+        expandMode: Boolean
     ): Boolean {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(AccessibilityNodeInfo.obtain(root))
@@ -178,12 +277,22 @@ object FloatingWindowCloser {
                 try {
                     node.getBoundsInScreen(nodeRect)
                     val inHeaderBand = maxHeaderBottomY <= 0 || nodeRect.centerY() <= maxHeaderBottomY
-                    val candidate = isCloseButtonCandidate(
-                        viewId = node.viewIdResourceName,
-                        contentDescription = node.contentDescription?.toString(),
-                        text = node.text?.toString(),
-                        isFloatingWindow = isFloatingTargetWindow && inHeaderBand
-                    )
+                    val labelAllowed = allowLabelMatch && inHeaderBand
+                    val candidate = if (expandMode) {
+                        isExpandButtonCandidate(
+                            viewId = node.viewIdResourceName,
+                            contentDescription = node.contentDescription?.toString(),
+                            text = node.text?.toString(),
+                            isFloatingWindow = labelAllowed
+                        )
+                    } else {
+                        isCloseButtonCandidate(
+                            viewId = node.viewIdResourceName,
+                            contentDescription = node.contentDescription?.toString(),
+                            text = node.text?.toString(),
+                            isFloatingWindow = labelAllowed
+                        )
+                    }
                     if (candidate && clickNodeOrClickableParent(node)) {
                         return true
                     }

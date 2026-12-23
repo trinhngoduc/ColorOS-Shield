@@ -109,6 +109,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
     private lateinit var btnEditCustomPrompts: MaterialButton
+    private lateinit var btnPinCompactWidget: MaterialButton
+    private lateinit var btnPinStatusWidget: MaterialButton
+    private lateinit var btnPinGroupsWidget: MaterialButton
+    private lateinit var btnPinQuickLockWidget: MaterialButton
+    private lateinit var btnPinMiniWidget: MaterialButton
+    private lateinit var btnPinQuickLockBarWidget: MaterialButton
+    private lateinit var btnPinQuickLockLargeWidget: MaterialButton
+    private lateinit var btnEditQuickLockPresets: MaterialButton
     private lateinit var btnFilterAll: MaterialButton
     private lateinit var btnFilterBlock: MaterialButton
     private lateinit var btnFilterUnlock: MaterialButton
@@ -224,6 +232,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleLaunchIntent(launchIntent: Intent?) {
+        val targetTab = launchIntent?.getStringExtra(EXTRA_OPEN_TAB)
+        if (!targetTab.isNullOrBlank()) {
+            launchIntent.removeExtra(EXTRA_OPEN_TAB)
+            when (targetTab) {
+                TAB_GROUPS -> bottomNav.selectedItemId = R.id.nav_groups
+                TAB_PROTECTION -> bottomNav.selectedItemId = R.id.nav_protection
+                else -> bottomNav.selectedItemId = R.id.nav_overview
+            }
+        }
         if (launchIntent?.getBooleanExtra(EXTRA_OPEN_FRICTION_PAUSE, false) == true) {
             // Xóa extra ngay để khi xoay màn hình / recreate Activity không tự bật lại hộp thoại.
             launchIntent.removeExtra(EXTRA_OPEN_FRICTION_PAUSE)
@@ -336,6 +353,14 @@ class MainActivity : AppCompatActivity() {
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
         btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
+        btnPinCompactWidget = findViewById(R.id.btnPinCompactWidget)
+        btnPinStatusWidget = findViewById(R.id.btnPinStatusWidget)
+        btnPinGroupsWidget = findViewById(R.id.btnPinGroupsWidget)
+        btnPinQuickLockWidget = findViewById(R.id.btnPinQuickLockWidget)
+        btnPinMiniWidget = findViewById(R.id.btnPinMiniWidget)
+        btnPinQuickLockBarWidget = findViewById(R.id.btnPinQuickLockBarWidget)
+        btnPinQuickLockLargeWidget = findViewById(R.id.btnPinQuickLockLargeWidget)
+        btnEditQuickLockPresets = findViewById(R.id.btnEditQuickLockPresets)
         btnFilterAll = findViewById(R.id.btnFilterAll)
         btnFilterBlock = findViewById(R.id.btnFilterBlock)
         btnFilterUnlock = findViewById(R.id.btnFilterUnlock)
@@ -1678,6 +1703,33 @@ class MainActivity : AppCompatActivity() {
         btnEditCustomPrompts.setOnClickListener {
             CustomPromptsDialogHelper.show(this, prefs)
         }
+        fun triggerPinWidget(providerClass: Class<*>) {
+            val requested = ShieldWidgetUpdater.requestPinWidget(this, providerClass)
+            Toast.makeText(
+                this,
+                if (requested) R.string.toast_widget_pin_requested else R.string.toast_widget_pin_manual,
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        btnPinCompactWidget.setOnClickListener { triggerPinWidget(ShieldCompactWidgetProvider::class.java) }
+        btnPinStatusWidget.setOnClickListener { triggerPinWidget(ShieldStatusWidgetProvider::class.java) }
+        btnPinGroupsWidget.setOnClickListener { triggerPinWidget(ShieldGroupsWidgetProvider::class.java) }
+        btnPinQuickLockWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockWidgetProvider::class.java) }
+        btnPinMiniWidget.setOnClickListener { triggerPinWidget(ShieldMiniWidgetProvider::class.java) }
+        btnPinQuickLockBarWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockBarWidgetProvider::class.java) }
+        btnPinQuickLockLargeWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockLargeWidgetProvider::class.java) }
+
+        fun refreshPresetsButtonLabel() {
+            val labels = prefs.getQuickLockPresetsMinutes()
+                .joinToString(" · ") { WidgetStateBuilder.formatQuickLockChipLabel(it, isExtend = false) }
+            btnEditQuickLockPresets.text = getString(R.string.btn_edit_quick_lock_presets, labels)
+        }
+        refreshPresetsButtonLabel()
+        btnEditQuickLockPresets.setOnClickListener {
+            QuickLockPresetsDialogHelper.show(this, prefs) {
+                refreshPresetsButtonLabel()
+            }
+        }
 
         val filterButtons = listOf(
             "ALL" to btnFilterAll,
@@ -2219,5 +2271,9 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPEN_FRICTION_PAUSE = "extra_open_friction_pause"
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val TAB_OVERVIEW = "overview"
+        const val TAB_GROUPS = "groups"
+        const val TAB_PROTECTION = "protection"
     }
 }
