@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -28,10 +30,12 @@ internal class OverlayContentController(
     private val onUnlockMinutesRequested: (packageName: String, appLabel: String, minutes: Int) -> Unit
 ) {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var pauseTimer: CountDownTimer? = null
     private var breathingAnimator: ObjectAnimator? = null
     private var activeTextWatcher: TextWatcher? = null
     private var activeMinutesInput: EditText? = null
+    private var scheduleTicker: Runnable? = null
 
     fun bind(themedContext: Context, view: View, data: OverlayLaunchData) {
         release()
@@ -64,6 +68,8 @@ internal class OverlayContentController(
 
         tvAppName.text = data.appLabel
         tvContextMeta.text = buildContextMetaText(themedContext, data)
+        bindScheduleCard(themedContext, view, data)
+        bindFloatingNote(view, data.floatingWindowNote)
 
         if (data.isPreviewMode) {
             tvTitle.text = themedContext.getString(R.string.overlay_preview_title)
@@ -203,6 +209,8 @@ internal class OverlayContentController(
     }
 
     fun release() {
+        scheduleTicker?.let { mainHandler.removeCallbacks(it) }
+        scheduleTicker = null
         pauseTimer?.cancel()
         pauseTimer = null
         breathingAnimator?.cancel()
@@ -213,6 +221,67 @@ internal class OverlayContentController(
         }
         activeTextWatcher = null
         activeMinutesInput = null
+    }
+
+    private fun bindScheduleCard(context: Context, view: View, data: OverlayLaunchData) {
+        val card = view.findViewById<View?>(R.id.layoutScheduleCard) ?: return
+        val tvCurrentLabel = view.findViewById<TextView?>(R.id.tvScheduleCurrentLabel) ?: return
+        val tvCurrentRange = view.findViewById<TextView?>(R.id.tvScheduleCurrentRange) ?: return
+        val tvNextLabel = view.findViewById<TextView?>(R.id.tvScheduleNextLabel) ?: return
+        val tvNextValue = view.findViewById<TextView?>(R.id.tvScheduleNextValue) ?: return
+
+        val info = data.scheduleInfo
+        if (info == null) {
+            card.visibility = View.GONE
+            return
+        }
+
+        card.visibility = View.VISIBLE
+        tvCurrentLabel.text = info.currentWindowLabel
+        tvCurrentRange.text = info.currentWindowRange
+        tvNextLabel.text = info.nextUnlockLabel
+
+        val targetMs = info.nextUnlockAtMs
+        val isWarningTone = info.currentWindowLabel.contains("Detox", ignoreCase = true) ||
+            info.nextUnlockLabel.contains("nghỉ", ignoreCase = true) ||
+            !info.hasAutoUnlock
+        tvNextValue.setTextColor(
+            ContextCompat.getColor(
+                context,
+                if (isWarningTone) R.color.overlay_warning_text else R.color.overlay_accent_bright
+            )
+        )
+
+        if (targetMs == null) {
+            tvNextValue.text = info.nextUnlockClockText
+            return
+        }
+
+        val ticker = object : Runnable {
+            override fun run() {
+                val remaining = targetMs - System.currentTimeMillis()
+                if (remaining <= 0L) {
+                    tvNextValue.text = "${info.nextUnlockClockText} · đã đến giờ"
+                    scheduleTicker = null
+                    return
+                }
+                val countdown = ScheduleStatusCalculator.formatLiveCountdown(remaining)
+                tvNextValue.text = "${info.nextUnlockClockText} · $countdown"
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+        scheduleTicker = ticker
+        ticker.run()
+    }
+
+    private fun bindFloatingNote(view: View, note: String?) {
+        val tvNote = view.findViewById<TextView?>(R.id.tvFloatingCloseNote) ?: return
+        if (note.isNullOrBlank()) {
+            tvNote.visibility = View.GONE
+        } else {
+            tvNote.text = note
+            tvNote.visibility = View.VISIBLE
+        }
     }
 
     private fun startBreathingOrb(orb: ImageView?) {

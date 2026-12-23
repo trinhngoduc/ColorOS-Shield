@@ -41,6 +41,8 @@ class AppBlockerService : AccessibilityService() {
     private var isDismissingOverlay = false
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
+    private var pendingCloseFloatingPkg: String? = null
+    private var floatingCloseRetryCount: Int = 0
 
     private val debouncedScanRunnable = Runnable {
         scanPending = false
@@ -49,14 +51,57 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
-    private val hideOverlayAfterHomeRunnable = Runnable {
-        try {
-            if (::overlayBlocker.isInitialized) {
-                overlayBlocker.hide()
+    private val hideOverlayAfterHomeRunnable = object : Runnable {
+        override fun run() {
+            val targetPkg = pendingCloseFloatingPkg
+            val screenW = resources.displayMetrics.widthPixels
+            val screenH = resources.displayMetrics.heightPixels
+            val currentWindows = try {
+                windows ?: emptyList()
+            } catch (_: Throwable) {
+                emptyList()
             }
-        } finally {
-            lastEventPackage = null
-            isDismissingOverlay = false
+
+            if (!targetPkg.isNullOrBlank() &&
+                FloatingWindowCloser.hasFloatingWindowForPackage(currentWindows, targetPkg, screenW, screenH)
+            ) {
+                if (floatingCloseRetryCount < 1) {
+                    floatingCloseRetryCount++
+                    FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, targetPkg, screenW, screenH)
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    mainHandler.postDelayed(this, FLOATING_CLOSE_VERIFY_MS)
+                    return
+                }
+                // Cửa sổ nổi ColorOS không cho tự đóng -> giữ lại lớp phủ và báo vuốt tắt thủ công
+                pendingCloseFloatingPkg = null
+                floatingCloseRetryCount = 0
+                isDismissingOverlay = false
+                lastEventPackage = targetPkg
+                val nowMs = System.currentTimeMillis()
+                val activeGroup = prefs.findActiveGroupForPackage(targetPkg, nowMs)
+                if (activeGroup != null && ::overlayBlocker.isInitialized) {
+                    val label = OverlayDataFactory.resolveAppLabel(this@AppBlockerService, targetPkg)
+                    val baseData = OverlayDataFactory.buildLaunchData(prefs, targetPkg, label, nowMs, activeGroup)
+                    overlayBlocker.hide()
+                    overlayBlocker.show(
+                        baseData.copy(
+                            floatingWindowNote = getString(R.string.overlay_floating_close_manual_note)
+                        )
+                    )
+                }
+                return
+            }
+
+            try {
+                if (::overlayBlocker.isInitialized) {
+                    overlayBlocker.hide()
+                }
+            } finally {
+                pendingCloseFloatingPkg = null
+                floatingCloseRetryCount = 0
+                lastEventPackage = null
+                isDismissingOverlay = false
+            }
         }
     }
 
@@ -386,8 +431,26 @@ class AppBlockerService : AccessibilityService() {
         cancelPendingHide()
         lastEventPackage = null
 
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val currentWindows = try {
+            windows ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val wasFloating = FloatingWindowCloser.hasFloatingWindowForPackage(currentWindows, pkg, screenW, screenH)
+        if (wasFloating) {
+            FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, pkg, screenW, screenH)
+            pendingCloseFloatingPkg = pkg
+            floatingCloseRetryCount = 0
+        } else {
+            pendingCloseFloatingPkg = null
+            floatingCloseRetryCount = 0
+        }
+
         performGlobalAction(GLOBAL_ACTION_HOME)
-        mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
+        val delayMs = if (wasFloating) FLOATING_CLOSE_VERIFY_MS else HIDE_AFTER_HOME_DELAY_MS
+        mainHandler.postDelayed(hideOverlayAfterHomeRunnable, delayMs)
     }
 
     private fun handleOverlayUnlockSession(pkg: String, label: String, minutes: Int) {
@@ -550,6 +613,7 @@ class AppBlockerService : AccessibilityService() {
         private const val NOTIFICATION_TIMEOUT_MS = 100L
         private const val EVENT_DEBOUNCE_MS = 180L
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L
+        private const val FLOATING_CLOSE_VERIFY_MS = 350L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L

@@ -494,4 +494,208 @@ class CoreLogicTest {
             SystemGuardPackages.resolveEffectiveRulePackage("com.facebook.katana") { it == "com.facebook.katana" }
         )
     }
+
+    @Test
+    fun scheduleStatusCalculator_handlesOvernightNestedDetoxCooldownAndQuota() {
+        val allDays = ScheduleHelper.DAY_ORDER.toSet()
+        val mindfulRules = ScreenZenRules(
+            mode = BlockMode.MINDFUL,
+            basePauseSeconds = 5,
+            extraPausePerOpenSeconds = 0,
+            maxSessionMinutes = 10,
+            maxDailyOpensPerApp = 3,
+            maxDailyMinutesPerApp = 30,
+            cooldownMinutes = 15
+        )
+
+        // 1) Khung khóa cứng qua đêm 21:00–05:00, đang ở 22:30 -> Mở tự do lúc 05:00 ngày mai
+        val overnightSchedule = ScheduleConfig(
+            enabled = true,
+            strictDuringSchedule = true,
+            startHour = 21,
+            startMinute = 0,
+            endHour = 5,
+            endMinute = 0,
+            activeDays = allDays,
+            windows = listOf(
+                ScheduleWindow("w1", 21, 0, 5, 0, allDays, true, WindowAction.STRICT, true)
+            ),
+            outsideAction = WindowAction.ALLOW
+        )
+        val cal2230 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 22, 30, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val infoNight = ScheduleStatusCalculator.compute(
+            group = null,
+            rules = mindfulRules,
+            schedule = overnightSchedule,
+            opensToday = 0,
+            minutesUsedToday = 0,
+            cooldownRemainingMs = 0L,
+            detoxRemainingMs = 0L,
+            nowMs = cal2230.timeInMillis
+        )
+        assertEquals("21:00–05:00", infoNight.currentWindowRange)
+        assertTrue(infoNight.hasAutoUnlock)
+        assertEquals("Mở tự do lúc", infoNight.nextUnlockLabel)
+        val expected0500 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 23, 5, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals(expected0500, infoNight.nextUnlockAtMs)
+
+        // 2) Giờ làm 08:00–17:00 khóa cứng có khung nghỉ trưa 12:00–13:00 -> đang ở 10:00 -> Mở tự do lúc 12:00
+        val nestedSchedule = ScheduleConfig(
+            enabled = true,
+            strictDuringSchedule = true,
+            startHour = 8,
+            startMinute = 0,
+            endHour = 17,
+            endMinute = 0,
+            activeDays = allDays,
+            windows = listOf(
+                ScheduleWindow("work", 8, 0, 17, 0, allDays, true, WindowAction.STRICT, true),
+                ScheduleWindow("lunch", 12, 0, 13, 0, allDays, false, WindowAction.ALLOW, true)
+            ),
+            outsideAction = WindowAction.ALLOW
+        )
+        val cal1000 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val infoNested = ScheduleStatusCalculator.compute(
+            group = null,
+            rules = mindfulRules,
+            schedule = nestedSchedule,
+            opensToday = 0,
+            minutesUsedToday = 0,
+            cooldownRemainingMs = 0L,
+            detoxRemainingMs = 0L,
+            nowMs = cal1000.timeInMillis
+        )
+        assertEquals("08:00–17:00", infoNested.currentWindowRange)
+        val expected1200 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals(expected1200, infoNested.nextUnlockAtMs)
+
+        // 3) Khóa cứng 24/7 (tắt lịch, chế độ gốc STRICT) -> hasAutoUnlock = false
+        val strict247 = ScheduleStatusCalculator.compute(
+            group = null,
+            rules = mindfulRules.copy(mode = BlockMode.STRICT),
+            schedule = overnightSchedule.copy(enabled = false),
+            opensToday = 0,
+            minutesUsedToday = 0,
+            cooldownRemainingMs = 0L,
+            detoxRemainingMs = 0L,
+            nowMs = cal1000.timeInMillis
+        )
+        assertEquals("Cả ngày", strict247.currentWindowRange)
+        assertFalse(strict247.hasAutoUnlock)
+        assertNull(strict247.nextUnlockAtMs)
+
+        // 4) Detox ưu tiên cao nhất
+        val detoxMs = 3L * 3_600_000L
+        val infoDetox = ScheduleStatusCalculator.compute(
+            group = null,
+            rules = mindfulRules,
+            schedule = overnightSchedule,
+            opensToday = 0,
+            minutesUsedToday = 0,
+            cooldownRemainingMs = 0L,
+            detoxRemainingMs = detoxMs,
+            nowMs = cal1000.timeInMillis
+        )
+        assertEquals("Đang Detox", infoDetox.currentWindowLabel)
+        assertEquals(cal1000.timeInMillis + detoxMs, infoDetox.nextUnlockAtMs)
+
+        // 5) Đang nghỉ cooldown trong khung Nhắc nhở
+        val calOutside = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 22, 14, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val infoCooldown = ScheduleStatusCalculator.compute(
+            group = null,
+            rules = mindfulRules,
+            schedule = overnightSchedule.copy(enabled = false),
+            opensToday = 1,
+            minutesUsedToday = 5,
+            cooldownRemainingMs = 10 * 60_000L,
+            detoxRemainingMs = 0L,
+            nowMs = calOutside.timeInMillis
+        )
+        assertEquals("Hết nghỉ giữa lượt", infoCooldown.nextUnlockLabel)
+        assertEquals(calOutside.timeInMillis + 10 * 60_000L, infoCooldown.nextUnlockAtMs)
+
+        // 6) Chạm hạn mức lượt mở ngày -> hẹn đặt lại 00:00 ngày mai
+        val infoQuota = ScheduleStatusCalculator.compute(
+            group = null,
+            rules = mindfulRules,
+            schedule = overnightSchedule.copy(enabled = false),
+            opensToday = 3,
+            minutesUsedToday = 5,
+            cooldownRemainingMs = 0L,
+            detoxRemainingMs = 0L,
+            nowMs = calOutside.timeInMillis
+        )
+        assertEquals("Đặt lại lượt lúc", infoQuota.nextUnlockLabel)
+        val expectedMidnight = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 23, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals(expectedMidnight, infoQuota.nextUnlockAtMs)
+
+        // 7) Định dạng đếm ngược trực tiếp
+        assertEquals("còn 45s", ScheduleStatusCalculator.formatLiveCountdown(45_000L))
+        assertEquals("còn 4p 05s", ScheduleStatusCalculator.formatLiveCountdown(245_000L))
+        assertEquals("còn 6g 30p 00s", ScheduleStatusCalculator.formatLiveCountdown(6 * 3_600_000L + 30 * 60_000L))
+        assertEquals("còn 2n 4g", ScheduleStatusCalculator.formatLiveCountdown((2 * 24 + 4) * 3_600_000L))
+    }
+
+    @Test
+    fun floatingWindowCloser_detectsBoundsAndCloseCandidatesSafely() {
+        // Cửa sổ nổi điển hình (65% rộng × 55% cao)
+        assertTrue(FloatingWindowCloser.isLikelyFloatingWindowBounds(120, 300, 820, 1620, 1080, 2400))
+        // Ứng dụng toàn màn hình
+        assertFalse(FloatingWindowCloser.isLikelyFloatingWindowBounds(0, 0, 1080, 2400, 1080, 2400))
+        // View rất nhỏ (IME / thanh trạng thái)
+        assertFalse(FloatingWindowCloser.isLikelyFloatingWindowBounds(0, 0, 1080, 110, 1080, 2400))
+
+        // Nút đóng chuẩn của ColorOS Flexible Window
+        assertTrue(
+            FloatingWindowCloser.isCloseButtonCandidate(
+                viewId = "com.oplus.flexiblewindow:id/zoom_close",
+                contentDescription = null,
+                text = null,
+                isFloatingWindow = false
+            )
+        )
+        assertTrue(
+            FloatingWindowCloser.isCloseButtonCandidate(
+                viewId = null,
+                contentDescription = "Đóng",
+                text = null,
+                isFloatingWindow = true
+            )
+        )
+        // Không bấm nhầm text nội dung trong app toàn màn hình
+        assertFalse(
+            FloatingWindowCloser.isCloseButtonCandidate(
+                viewId = null,
+                contentDescription = "Đóng",
+                text = null,
+                isFloatingWindow = false
+            )
+        )
+        assertFalse(
+            FloatingWindowCloser.isCloseButtonCandidate(
+                viewId = null,
+                contentDescription = "Đóng tài khoản",
+                text = null,
+                isFloatingWindow = true
+            )
+        )
+    }
 }

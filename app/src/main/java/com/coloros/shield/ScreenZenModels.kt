@@ -143,7 +143,9 @@ data class OverlayLaunchData(
     val promptText: String,
     val turnBacksToday: Int,
     val isPreviewMode: Boolean,
-    val groupName: String = ""
+    val groupName: String = "",
+    val scheduleInfo: OverlayScheduleInfo? = null,
+    val floatingWindowNote: String? = null
 )
 
 data class UnlockEligibility(

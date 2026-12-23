@@ -55,6 +55,16 @@ object OverlayDataFactory {
         }
         val prompts = prefs.getCustomMindfulPrompts()
         val promptText = prompts[(opensToday + prefs.getTodayTurnBacks(nowMs)) % prompts.size]
+        val scheduleInfo = ScheduleStatusCalculator.compute(
+            group = group,
+            rules = rules,
+            schedule = schedule,
+            opensToday = opensToday,
+            minutesUsedToday = minutesUsedToday,
+            cooldownRemainingMs = cooldownRemainingMs,
+            detoxRemainingMs = detoxRemainingMs,
+            nowMs = nowMs
+        )
 
         return OverlayLaunchData(
             packageName = pkg,
@@ -70,7 +80,8 @@ object OverlayDataFactory {
             promptText = promptText,
             turnBacksToday = prefs.getTodayTurnBacks(nowMs),
             isPreviewMode = false,
-            groupName = group?.name.orEmpty()
+            groupName = group?.name.orEmpty(),
+            scheduleInfo = scheduleInfo
         )
     }
 

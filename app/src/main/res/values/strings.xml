@@ -217,6 +217,9 @@
     <string name="overlay_meta_opens_free">Lần mở hôm nay: %1$d</string>
     <string name="overlay_meta_minutes_capped">Đã dùng: %1$d/%2$dp</string>
     <string name="overlay_meta_minutes_free">Đã dùng hôm nay: %1$dp</string>
+    <string name="overlay_schedule_current_label">Khung hiện tại</string>
+    <string name="overlay_schedule_next_label">Mở lại lúc</string>
+    <string name="overlay_floating_close_manual_note">ColorOS chưa cho tự đóng cửa sổ nổi này — bạn hãy vuốt tắt thủ công nhé.</string>
 
     <!-- Quick Settings Tile -->
     <string name="tile_label">ColorOS Shield</string>

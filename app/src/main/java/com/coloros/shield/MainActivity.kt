@@ -1632,6 +1632,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.toast_need_overlay_first, Toast.LENGTH_SHORT).show()
                 btnGrantOverlay.performClick()
             } else {
+                val sampleNowMs = System.currentTimeMillis()
+                val sampleNextMs = sampleNowMs + (6L * 3_600_000L + 18L * 60_000L + 40_000L)
                 previewOverlay.show(
                     OverlayLaunchData(
                         packageName = packageName,
@@ -1647,7 +1649,15 @@ class MainActivity : AppCompatActivity() {
                         promptText = "",
                         turnBacksToday = prefs.getTodayTurnBacks(),
                         isPreviewMode = true,
-                        groupName = "Xem thử"
+                        groupName = "Xem thử",
+                        scheduleInfo = OverlayScheduleInfo(
+                            currentWindowLabel = "Khung hiện tại",
+                            currentWindowRange = "21:00–05:00",
+                            nextUnlockLabel = "Mở tự do lúc",
+                            nextUnlockAtMs = sampleNextMs,
+                            nextUnlockClockText = ScheduleStatusCalculator.formatClockAndDay(sampleNextMs, sampleNowMs),
+                            hasAutoUnlock = true
+                        )
                     )
                 )
             }
