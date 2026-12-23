@@ -87,8 +87,10 @@
         <item name="colorPrimaryContainer">@color/accent_soft</item>
         <item name="colorOnPrimaryContainer">@color/accent_dark</item>
         <item name="colorSurface">@color/card_bg</item>
+        <item name="colorSurfaceContainerHigh">@color/card_bg</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutline">@color/divider_color</item>
         <item name="android:fontFamily">@font/be_vietnam_pro</item>
         <item name="fontFamily">@font/be_vietnam_pro</item>
         <item name="android:windowIsTranslucent">true</item>
@@ -97,6 +99,8 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.ColorOSShield.Dialog</item>
+        <item name="checkboxStyle">@style/Widget.ColorOSShield.CheckBox</item>
     </style>
 
     <style name="Widget.ColorOSShield.BottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">

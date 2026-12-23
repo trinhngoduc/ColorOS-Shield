@@ -58,7 +58,22 @@ class QuickLockGroupActivity : AppCompatActivity() {
         val initialGroupId = intent?.getStringExtra(EXTRA_GROUP_ID)
         selectedGroupId = groups.firstOrNull { it.id == initialGroupId }?.id ?: groups.first().id
 
-        findViewById<View>(R.id.quickLockScrim).setOnClickListener { finish() }
+        val scrim = findViewById<View>(R.id.quickLockScrim)
+        val basePad = (18 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scrim) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(
+                basePad + bars.left,
+                basePad + bars.top,
+                basePad + bars.right,
+                basePad + bars.bottom
+            )
+            insets
+        }
+        scrim.setOnClickListener { finish() }
         findViewById<View>(R.id.quickLockCard).setOnClickListener { /* swallow tap */ }
         findViewById<View>(R.id.btnQuickLockClose).setOnClickListener { finish() }
 

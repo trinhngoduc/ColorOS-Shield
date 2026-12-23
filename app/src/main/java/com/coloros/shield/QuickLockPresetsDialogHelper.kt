@@ -1,23 +1,25 @@
 package com.coloros.shield
 
 import android.content.Context
-import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
- * Dialog allowing users to configure the 2 big quick-lock widget duration buttons
- * with any value in Minutes, Hours, or Days.
+ * Polished dialog allowing users to configure the 2 quick-lock widget duration buttons
+ * with any value in Minutes, Hours, or Days without wrapping or clipping.
  */
 object QuickLockPresetsDialogHelper {
 
@@ -31,13 +33,21 @@ object QuickLockPresetsDialogHelper {
         val count = WidgetStateBuilder.QUICK_LOCK_PRESET_COUNT
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_quick_lock_presets, null)
         val rowsContainer = view.findViewById<LinearLayout>(R.id.presetEditorRows)
-        val tvPreview = view.findViewById<TextView>(R.id.tvPresetEditorPreview)
+        val previewChips = listOf(
+            view.findViewById<TextView>(R.id.tvPresetPreviewChip1),
+            view.findViewById<TextView>(R.id.tvPresetPreviewChip2)
+        )
+        val btnClose = view.findViewById<View>(R.id.btnPresetEditorClose)
+        val btnReset = view.findViewById<MaterialButton>(R.id.btnPresetEditorReset)
+        val btnCancel = view.findViewById<MaterialButton>(R.id.btnPresetEditorCancel)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btnPresetEditorSave)
         val density = context.resources.displayMetrics.density
 
         val current = prefs.getQuickLockPresetsMinutes()
         val valueInputs = ArrayList<EditText>(count)
         val selectedUnits = ArrayList<DurationUnit>(count)
         val unitButtonsPerRow = ArrayList<List<TextView>>(count)
+        val slotBadges = ArrayList<TextView>(count)
 
         fun computeMinutes(index: Int): Int? {
             val raw = valueInputs[index].text?.toString()?.trim()?.toIntOrNull() ?: return null
@@ -48,11 +58,16 @@ object QuickLockPresetsDialogHelper {
         }
 
         fun updatePreview() {
-            val labels = (0 until count).map { idx ->
-                val m = computeMinutes(idx)
-                if (m != null) WidgetStateBuilder.formatQuickLockChipLabel(m, isExtend = false) else "?"
-            } + "Khác"
-            tvPreview.text = context.getString(R.string.quick_lock_presets_preview, labels.joinToString("  ·  "))
+            for (idx in 0 until count) {
+                val mins = computeMinutes(idx)
+                val label = if (mins != null) {
+                    WidgetStateBuilder.formatQuickLockChipLabel(mins, isExtend = false)
+                } else {
+                    "?"
+                }
+                previewChips.getOrNull(idx)?.text = label
+                slotBadges.getOrNull(idx)?.text = label
+            }
         }
 
         fun updateUnitChips(index: Int) {
@@ -60,15 +75,13 @@ object QuickLockPresetsDialogHelper {
             DurationUnit.values().forEachIndexed { uIdx, unit ->
                 val chip = unitButtonsPerRow[index][uIdx]
                 val selected = unit == activeUnit
-                chip.setBackgroundResource(
-                    if (selected) R.drawable.bg_widget_pill_indigo else R.drawable.bg_widget_pill_slate
-                )
-                chip.setTextColor(
-                    ContextCompat.getColor(
-                        context,
-                        if (selected) android.R.color.white else R.color.text_primary
-                    )
-                )
+                if (selected) {
+                    chip.setBackgroundResource(R.drawable.bg_segmented_active)
+                    chip.setTextColor(ContextCompat.getColor(context, android.R.color.white))
+                } else {
+                    chip.background = null
+                    chip.setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+                }
             }
         }
 
@@ -81,42 +94,78 @@ object QuickLockPresetsDialogHelper {
             }
             selectedUnits.add(initialUnit)
 
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            // Outer 2-row card so number input and Phút/Giờ/Ngày segmented bar never crowd
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
                 setBackgroundResource(R.drawable.bg_widget_row_surface)
-                val padH = (12 * density).toInt()
-                val padV = (10 * density).toInt()
-                setPadding(padH, padV, padH, padV)
+                val pad = (14 * density).toInt()
+                setPadding(pad, (12 * density).toInt(), pad, pad)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    if (i > 0) topMargin = (10 * density).toInt()
+                    if (i > 0) topMargin = (12 * density).toInt()
                 }
             }
 
+            // Row 1: Slot label + live badge
+            val headerRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
             val label = TextView(context).apply {
                 text = context.getString(R.string.quick_lock_preset_slot, i + 1)
                 textSize = 13.5f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                layoutParams = LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            row.addView(label)
+            val badge = TextView(context).apply {
+                textSize = 12f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(context, R.color.accent_dark))
+                setBackgroundResource(R.drawable.bg_widget_pill_soft)
+                includeFontPadding = false
+                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            }
+            slotBadges.add(badge)
+            headerRow.addView(label)
+            headerRow.addView(badge)
+            card.addView(headerRow)
+
+            // Row 2: Rounded number input + spacious segmented unit picker
+            val controlsRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (46 * density).toInt()
+                ).apply {
+                    topMargin = (10 * density).toInt()
+                }
+            }
 
             val input = EditText(context).apply {
                 setText(initialValue.toString())
                 inputType = InputType.TYPE_CLASS_NUMBER
                 filters = arrayOf(InputFilter.LengthFilter(4))
                 gravity = Gravity.CENTER
-                textSize = 15f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(ContextCompat.getColor(context, R.color.accent_dark))
-                backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.accent_primary))
-                setPadding((4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
-                minHeight = (44 * density).toInt()
-                layoutParams = LinearLayout.LayoutParams((58 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                textSize = 16.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                setBackgroundResource(R.drawable.bg_input_surface)
+                backgroundTintList = null
+                isSingleLine = true
+                setSelectAllOnFocus(true)
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    (74 * density).toInt(),
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                ).apply {
                     marginEnd = (10 * density).toInt()
                 }
                 addTextChangedListener(object : TextWatcher {
@@ -128,20 +177,36 @@ object QuickLockPresetsDialogHelper {
                 })
             }
             valueInputs.add(input)
-            row.addView(input)
+            controlsRow.addView(input)
+
+            val segmentedTrack = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_segmented_track)
+                val padTrack = (3 * density).toInt()
+                setPadding(padTrack, padTrack, padTrack, padTrack)
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    1f
+                )
+            }
 
             val unitChips = ArrayList<TextView>(3)
             DurationUnit.values().forEachIndexed { uIdx, unit ->
                 val chip = TextView(context).apply {
                     text = unit.label
                     textSize = 12.5f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    minHeight = (40 * density).toInt()
-                    setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (uIdx > 0) marginStart = (6 * density).toInt()
-                    }
+                    includeFontPadding = false
+                    isSingleLine = true
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        1f
+                    )
                     setOnClickListener {
                         selectedUnits[i] = unit
                         updateUnitChips(i)
@@ -149,47 +214,48 @@ object QuickLockPresetsDialogHelper {
                     }
                 }
                 unitChips.add(chip)
-                row.addView(chip)
+                segmentedTrack.addView(chip)
             }
             unitButtonsPerRow.add(unitChips)
             updateUnitChips(i)
-            rowsContainer.addView(row)
+            controlsRow.addView(segmentedTrack)
+            card.addView(controlsRow)
+            rowsContainer.addView(card)
         }
         updatePreview()
 
         val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.quick_lock_presets_dialog_title)
             .setView(view)
-            .setNeutralButton(R.string.btn_reset_defaults) { _, _ ->
-                prefs.saveQuickLockPresetsMinutes(WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES)
-                Toast.makeText(context, R.string.toast_quick_lock_presets_reset, Toast.LENGTH_SHORT).show()
-                onSaved?.invoke()
-            }
-            .setNegativeButton(R.string.btn_cancel, null)
-            .setPositiveButton(R.string.btn_save_short, null)
             .create()
 
-        dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val parsed = mutableListOf<Int>()
-                for (i in 0 until count) {
-                    val mins = computeMinutes(i)
-                    if (mins == null) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.toast_quick_lock_preset_invalid, i + 1),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        return@setOnClickListener
-                    }
-                    parsed.add(mins)
-                }
-                prefs.saveQuickLockPresetsMinutes(parsed)
-                Toast.makeText(context, R.string.toast_quick_lock_presets_saved, Toast.LENGTH_SHORT).show()
-                onSaved?.invoke()
-                dialog.dismiss()
-            }
+        btnClose.setOnClickListener { dialog.dismiss() }
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnReset.setOnClickListener {
+            prefs.saveQuickLockPresetsMinutes(WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES)
+            Toast.makeText(context, R.string.toast_quick_lock_presets_reset, Toast.LENGTH_SHORT).show()
+            onSaved?.invoke()
+            dialog.dismiss()
         }
+        btnSave.setOnClickListener {
+            val parsed = mutableListOf<Int>()
+            for (i in 0 until count) {
+                val mins = computeMinutes(i)
+                if (mins == null) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.toast_quick_lock_preset_invalid, i + 1),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
+                parsed.add(mins)
+            }
+            prefs.saveQuickLockPresetsMinutes(parsed)
+            Toast.makeText(context, R.string.toast_quick_lock_presets_saved, Toast.LENGTH_SHORT).show()
+            onSaved?.invoke()
+            dialog.dismiss()
+        }
+
         dialog.show()
     }
 }

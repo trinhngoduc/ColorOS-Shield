@@ -125,7 +125,6 @@ object ShieldWidgetUpdater {
                 rv.setTextViewText(R.id.tvQuickLockBarName, context.getString(R.string.widget_groups_empty))
                 rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.GONE)
                 for (chipId in chipIds) rv.setViewVisibility(chipId, View.GONE)
-                rv.setViewVisibility(R.id.btnQLBar_more, View.GONE)
                 rv.setOnClickPendingIntent(R.id.widgetQuickLockBarRoot, openGroupsPi)
             } else {
                 rv.setViewVisibility(R.id.dotQuickLockBar, View.VISIBLE)
@@ -147,8 +146,6 @@ object ShieldWidgetUpdater {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 rv.setOnClickPendingIntent(R.id.headerQuickLockBar, dialogPi)
-                rv.setViewVisibility(R.id.btnQLBar_more, View.VISIBLE)
-                rv.setOnClickPendingIntent(R.id.btnQLBar_more, dialogPi)
 
                 val chipBg = if (item.isDetoxActive) {
                     R.drawable.bg_widget_chip_extend_detox

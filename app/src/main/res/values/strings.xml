@@ -311,7 +311,7 @@
 
     <!-- Quick Lock Groups Widget & Dialog -->
     <string name="widget_quick_lock_bar_label">Khóa nhanh gọn</string>
-    <string name="widget_quick_lock_bar_desc">Gọn chỉ tốn 2 ô: nhóm ưu tiên với 2 nút khóa nhanh và nút •••.</string>
+    <string name="widget_quick_lock_bar_desc">Chỉ tốn 2 ô: bấm nút để khóa nhanh, bấm tên nhóm để mở tùy chọn.</string>
     <string name="widget_size_4x1">Cỡ 2×1 · chỉ tốn 2 ô</string>
 
     <string name="widget_quick_lock_label">Khóa nhanh vừa</string>
@@ -337,9 +337,9 @@
     <string name="widget_btn_edit_presets_short">Chỉnh nút</string>
     <string name="btn_edit_quick_lock_presets">Tùy chỉnh 2 nút khóa nhanh (%1$s)</string>
     <string name="quick_lock_presets_dialog_title">Tùy chỉnh 2 nút khóa nhanh</string>
-    <string name="quick_lock_presets_dialog_desc">Đặt thời gian bất kỳ (Phút, Giờ hoặc Ngày) cho 2 nút lớn. Nút Khác luôn mở hộp chọn thêm giờ.</string>
+    <string name="quick_lock_presets_dialog_desc">Chọn số và đơn vị (Phút, Giờ, Ngày) cho 2 nút hiển thị trên tiện ích.</string>
     <string name="quick_lock_preset_slot">Nút %1$d</string>
-    <string name="quick_lock_presets_preview">Xem trước: %1$s</string>
+    <string name="quick_lock_presets_preview">Xem trước trên tiện ích</string>
     <string name="toast_quick_lock_presets_saved">Đã cập nhật 2 nút thời gian trên tiện ích.</string>
     <string name="toast_quick_lock_presets_reset">Đã khôi phục 2 nút mặc định (1g · 4g).</string>
     <string name="toast_quick_lock_preset_invalid">Nút %1$d cần nhập số lớn hơn 0.</string>
