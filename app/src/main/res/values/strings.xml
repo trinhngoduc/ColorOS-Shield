@@ -311,8 +311,8 @@
 
     <!-- Quick Lock Groups Widget & Dialog -->
     <string name="widget_quick_lock_bar_label">Khóa nhanh gọn</string>
-    <string name="widget_quick_lock_bar_desc">1 hàng cho nhóm ưu tiên với 2 nút lớn tự chỉnh và Khác.</string>
-    <string name="widget_size_4x1">Cỡ 4×1 · 1 nhóm ưu tiên</string>
+    <string name="widget_quick_lock_bar_desc">Gọn chỉ tốn 2 ô: nhóm ưu tiên với 2 nút khóa nhanh và nút •••.</string>
+    <string name="widget_size_4x1">Cỡ 2×1 · chỉ tốn 2 ô</string>
 
     <string name="widget_quick_lock_label">Khóa nhanh vừa</string>
     <string name="widget_quick_lock_desc">Tối đa 3 nhóm nổi bật với 2 nút lớn tự chỉnh và Khác.</string>
@@ -343,4 +343,19 @@
     <string name="toast_quick_lock_presets_saved">Đã cập nhật 2 nút thời gian trên tiện ích.</string>
     <string name="toast_quick_lock_presets_reset">Đã khôi phục 2 nút mặc định (1g · 4g).</string>
     <string name="toast_quick_lock_preset_invalid">Nút %1$d cần nhập số lớn hơn 0.</string>
+
+    <!-- Legacy widget strings kept for safe compatibility if old deleted XML files remain on GitHub -->
+    <string name="widget_compact_label">Khiên tập trung (2×2)</string>
+    <string name="widget_compact_desc">Xem nhanh trạng thái bảo vệ, số lần tự chủ và chuỗi kỷ luật.</string>
+    <string name="widget_compact_turnbacks_label">lần tự chủ hôm nay</string>
+    <string name="widget_compact_streak">Chuỗi %1$d ngày</string>
+    <string name="widget_status_label">Tổng quan kỷ luật (4×2)</string>
+    <string name="widget_status_desc">Theo dõi 3 chỉ số trong ngày, lịch mở lại và nút khóa nhanh phiên mở tạm.</string>
+    <string name="widget_btn_resume_short">Bật lại</string>
+    <string name="widget_groups_label">Nhóm &amp; lịch hôm nay (4×2)</string>
+    <string name="widget_groups_desc">Xem nhanh trạng thái và khung giờ của 3 nhóm ứng dụng quan trọng nhất.</string>
+    <string name="widget_groups_header">Nhóm đang theo dõi</string>
+    <string name="widget_mini_label">Khiên mini (2×1)</string>
+    <string name="widget_mini_desc">Thanh nhỏ gọn hiện trạng thái bảo vệ, số lần tự chủ và chuỗi.</string>
+    <string name="widget_mini_subtitle">%1$d tự chủ · %2$d ngày</string>
 </resources>

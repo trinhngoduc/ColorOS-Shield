@@ -1824,27 +1824,58 @@ class MainActivity : AppCompatActivity() {
         btnEditQuickLockPresets.text = getString(R.string.btn_edit_quick_lock_presets, labels)
 
         val inflater = layoutInflater
-        val previewSpecs = listOf(
-            Triple(previewContainerQLBar, R.layout.widget_shield_quick_lock_bar, 1),
-            Triple(previewContainerQLMedium, R.layout.widget_shield_quick_lock, 3),
-            Triple(previewContainerQLLarge, R.layout.widget_shield_quick_lock_large, 5)
+        val density = resources.displayMetrics.density
+        data class PreviewSpec(
+            val container: android.widget.FrameLayout,
+            val layoutRes: Int,
+            val maxRows: Int,
+            val widthPx: Int,
+            val heightPx: Int,
+            val gravity: Int
         )
-        for ((container, layoutRes, maxRows) in previewSpecs) {
-            val child = if (container.childCount == 1) {
-                container.getChildAt(0)
+        val previewSpecs = listOf(
+            PreviewSpec(
+                container = previewContainerQLBar,
+                layoutRes = R.layout.widget_shield_quick_lock_bar,
+                maxRows = 1,
+                widthPx = (176 * density).toInt(),
+                heightPx = (72 * density).toInt(),
+                gravity = android.view.Gravity.CENTER
+            ),
+            PreviewSpec(
+                container = previewContainerQLMedium,
+                layoutRes = R.layout.widget_shield_quick_lock,
+                maxRows = 3,
+                widthPx = android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                heightPx = (248 * density).toInt(),
+                gravity = android.view.Gravity.CENTER
+            ),
+            PreviewSpec(
+                container = previewContainerQLLarge,
+                layoutRes = R.layout.widget_shield_quick_lock_large,
+                maxRows = 5,
+                widthPx = android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                heightPx = (340 * density).toInt(),
+                gravity = android.view.Gravity.CENTER
+            )
+        )
+        for (spec in previewSpecs) {
+            val child = if (spec.container.childCount == 1) {
+                spec.container.getChildAt(0)
             } else {
-                container.removeAllViews()
-                inflater.inflate(layoutRes, container, false).also { inflated ->
+                spec.container.removeAllViews()
+                inflater.inflate(spec.layoutRes, spec.container, false).also { inflated ->
                     inflated.layoutParams = android.widget.FrameLayout.LayoutParams(
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                        spec.widthPx,
+                        spec.heightPx,
+                        spec.gravity
                     )
                     inflated.isClickable = false
                     inflated.isFocusable = false
-                    container.addView(inflated)
+                    spec.container.addView(inflated)
                 }
             }
-            ShieldWidgetUpdater.bindInAppPreview(this, child, maxRows)
+            ShieldWidgetUpdater.bindInAppPreview(this, child, spec.maxRows)
         }
     }
 

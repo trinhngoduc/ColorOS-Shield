@@ -1131,7 +1131,7 @@
                         app:cornerRadius="12dp"
                         app:strokeColor="@color/accent_primary" />
 
-                    <!-- Widget 1: Khóa nhanh gọn (4×1) -->
+                    <!-- Widget 1: Khóa nhanh gọn (2×1) -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1183,7 +1183,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_widget_row_surface"
-                        android:padding="8dp" />
+                        android:padding="12dp" />
 
                     <View
                         android:layout_width="match_parent"

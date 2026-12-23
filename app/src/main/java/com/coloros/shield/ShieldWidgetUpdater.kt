@@ -121,12 +121,14 @@ object ShieldWidgetUpdater {
             val rv = RemoteViews(context.packageName, R.layout.widget_shield_quick_lock_bar)
             val item = snapshot.topGroups.firstOrNull()
             if (item == null) {
+                rv.setViewVisibility(R.id.dotQuickLockBar, View.GONE)
                 rv.setTextViewText(R.id.tvQuickLockBarName, context.getString(R.string.widget_groups_empty))
-                rv.setViewVisibility(R.id.tvQuickLockBarStatus, View.GONE)
+                rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.GONE)
                 for (chipId in chipIds) rv.setViewVisibility(chipId, View.GONE)
                 rv.setViewVisibility(R.id.btnQLBar_more, View.GONE)
                 rv.setOnClickPendingIntent(R.id.widgetQuickLockBarRoot, openGroupsPi)
             } else {
+                rv.setViewVisibility(R.id.dotQuickLockBar, View.VISIBLE)
                 rv.setImageViewResource(R.id.dotQuickLockBar, dotDrawableForKey(item.colorKey))
                 rv.setTextViewText(R.id.tvQuickLockBarName, item.name)
                 rv.setTextColor(
@@ -136,11 +138,7 @@ object ShieldWidgetUpdater {
                         if (item.isMuted) R.color.text_secondary else R.color.text_primary
                     )
                 )
-                rv.setViewVisibility(R.id.tvQuickLockBarStatus, View.VISIBLE)
-                rv.setTextViewText(R.id.tvQuickLockBarStatus, item.statusText)
-                val (pillBg, pillTextColor) = badgeStyleForTone(context, item.tone)
-                rv.setInt(R.id.tvQuickLockBarStatus, "setBackgroundResource", pillBg)
-                rv.setTextColor(R.id.tvQuickLockBarStatus, pillTextColor)
+                rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.VISIBLE)
 
                 val dialogPi = PendingIntent.getActivity(
                     context,
@@ -303,7 +301,7 @@ object ShieldWidgetUpdater {
                     context = context,
                     dot = view.findViewById(R.id.dotQuickLockBar),
                     name = view.findViewById(R.id.tvQuickLockBarName),
-                    status = view.findViewById(R.id.tvQuickLockBarStatus),
+                    status = null,
                     chip1 = view.findViewById(R.id.btnQLBar_1),
                     chip2 = view.findViewById(R.id.btnQLBar_2),
                     item = item,
@@ -383,7 +381,7 @@ object ShieldWidgetUpdater {
         context: Context,
         dot: ImageView,
         name: TextView,
-        status: TextView,
+        status: TextView?,
         chip1: TextView,
         chip2: TextView,
         item: WidgetGroupRow,
@@ -394,10 +392,12 @@ object ShieldWidgetUpdater {
         name.setTextColor(
             ContextCompat.getColor(context, if (item.isMuted) R.color.text_secondary else R.color.text_primary)
         )
-        status.text = item.statusText
-        val (pillBg, pillTextColor) = badgeStyleForTone(context, item.tone)
-        status.setBackgroundResource(pillBg)
-        status.setTextColor(pillTextColor)
+        if (status != null) {
+            status.text = item.statusText
+            val (pillBg, pillTextColor) = badgeStyleForTone(context, item.tone)
+            status.setBackgroundResource(pillBg)
+            status.setTextColor(pillTextColor)
+        }
 
         val chipBg = if (item.isDetoxActive) {
             R.drawable.bg_widget_chip_extend_detox
