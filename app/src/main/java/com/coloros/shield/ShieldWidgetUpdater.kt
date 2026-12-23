@@ -7,28 +7,24 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.view.View
+import android.widget.ImageView
 import android.widget.RemoteViews
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 
 /**
- * Renders and updates all 3 ColorOS Shield home screen widgets using RemoteViews.
+ * Renders and updates the 3 Quick Lock home screen widgets using RemoteViews.
  * Zero polling drain: updates only on state change, user action, boot, or OS 30-min cadence.
  */
 object ShieldWidgetUpdater {
 
-    const val ACTION_RESUME_NOW = "com.coloros.shield.widget.ACTION_RESUME_NOW"
-    const val ACTION_LOCK_SESSION = "com.coloros.shield.widget.ACTION_LOCK_SESSION"
     const val ACTION_QUICK_LOCK_GROUP = "com.coloros.shield.widget.ACTION_QUICK_LOCK_GROUP"
     const val ACTION_REFRESH = "com.coloros.shield.widget.ACTION_REFRESH"
-    const val EXTRA_PACKAGE_NAME = "extra_widget_package_name"
     const val EXTRA_GROUP_ID = "extra_widget_group_id"
     const val EXTRA_DURATION_MINUTES = "extra_widget_duration_minutes"
 
-    private const val REQ_OPEN_OVERVIEW = 2101
     private const val REQ_OPEN_GROUPS = 2102
-    private const val REQ_RESUME_NOW = 2103
-    private const val REQ_LOCK_SESSION = 2104
     private const val REQ_QUICK_LOCK_BASE = 3000
     private const val REQ_QUICK_LOCK_DIALOG_BASE = 3500
     private const val REQ_QUICK_LOCK_PICKER = 3600
@@ -42,20 +38,12 @@ object ShieldWidgetUpdater {
         try {
             val appCtx = context.applicationContext
             val manager = AppWidgetManager.getInstance(appCtx) ?: return
-            val hasMini = manager.getAppWidgetIds(ComponentName(appCtx, ShieldMiniWidgetProvider::class.java)).isNotEmpty()
-            val hasCompact = manager.getAppWidgetIds(ComponentName(appCtx, ShieldCompactWidgetProvider::class.java)).isNotEmpty()
-            val hasStatus = manager.getAppWidgetIds(ComponentName(appCtx, ShieldStatusWidgetProvider::class.java)).isNotEmpty()
-            val hasGroups = manager.getAppWidgetIds(ComponentName(appCtx, ShieldGroupsWidgetProvider::class.java)).isNotEmpty()
             val hasQuickLock = manager.getAppWidgetIds(ComponentName(appCtx, ShieldQuickLockWidgetProvider::class.java)).isNotEmpty()
             val hasQuickLockBar = manager.getAppWidgetIds(ComponentName(appCtx, ShieldQuickLockBarWidgetProvider::class.java)).isNotEmpty()
             val hasQuickLockLarge = manager.getAppWidgetIds(ComponentName(appCtx, ShieldQuickLockLargeWidgetProvider::class.java)).isNotEmpty()
-            if (!hasMini && !hasCompact && !hasStatus && !hasGroups && !hasQuickLock && !hasQuickLockBar && !hasQuickLockLarge) return
+            if (!hasQuickLock && !hasQuickLockBar && !hasQuickLockLarge) return
 
             val snapshot = readSnapshot(appCtx)
-            if (hasMini) updateMiniWidgets(appCtx, manager, snapshot)
-            if (hasCompact) updateCompactWidgets(appCtx, manager, snapshot)
-            if (hasStatus) updateStatusWidgets(appCtx, manager, snapshot)
-            if (hasGroups) updateGroupsWidgets(appCtx, manager, snapshot)
             if (hasQuickLock) updateQuickLockWidgets(appCtx, manager, snapshot)
             if (hasQuickLockBar) updateQuickLockBarWidgets(appCtx, manager, snapshot)
             if (hasQuickLockLarge) updateQuickLockLargeWidgets(appCtx, manager, snapshot)
@@ -67,32 +55,7 @@ object ShieldWidgetUpdater {
     fun handleAction(context: Context, intent: Intent?): Boolean {
         val action = intent?.action ?: return false
         val appCtx = context.applicationContext
-        val prefs = PrefsManager.getInstance(appCtx)
         return when (action) {
-            ACTION_RESUME_NOW -> {
-                // Only resume/enable is allowed in 1 tap. Disabling always requires opening the app + friction.
-                prefs.setBlockingEnabled(true)
-                prefs.resumeNow()
-                UsageStatsBlockerService.syncState(appCtx)
-                requestRefresh(appCtx)
-                Toast.makeText(appCtx, R.string.toast_resumed, Toast.LENGTH_SHORT).show()
-                true
-            }
-            ACTION_LOCK_SESSION -> {
-                val pkg = intent.getStringExtra(EXTRA_PACKAGE_NAME)
-                if (!pkg.isNullOrBlank()) {
-                    val refund = prefs.revokeTimedSession(pkg)
-                    UsageStatsBlockerService.syncState(appCtx)
-                    val msg = if (refund > 0) {
-                        appCtx.getString(R.string.toast_locked_now_refund, refund)
-                    } else {
-                        appCtx.getString(R.string.toast_locked_now)
-                    }
-                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
-                }
-                requestRefresh(appCtx)
-                true
-            }
             ACTION_QUICK_LOCK_GROUP -> {
                 val groupId = intent.getStringExtra(EXTRA_GROUP_ID)
                 val minutes = intent.getIntExtra(EXTRA_DURATION_MINUTES, 0)
@@ -142,205 +105,6 @@ object ShieldWidgetUpdater {
         }
     }
 
-    fun updateCompactWidgets(
-        context: Context,
-        manager: AppWidgetManager = AppWidgetManager.getInstance(context),
-        snapshot: WidgetSnapshot = readSnapshot(context)
-    ) {
-        val ids = manager.getAppWidgetIds(ComponentName(context, ShieldCompactWidgetProvider::class.java))
-        if (ids.isEmpty()) return
-
-        val bgRes = when (snapshot.tone) {
-            WidgetShieldTone.OFF -> R.drawable.bg_hero_off
-            WidgetShieldTone.PAUSED -> R.drawable.bg_hero_paused
-            WidgetShieldTone.DETOX, WidgetShieldTone.STRICT -> R.drawable.bg_hero_strict
-            WidgetShieldTone.ACTIVE -> R.drawable.bg_widget_hero_active
-        }
-
-        val openAppPi = openTabPendingIntent(context, REQ_OPEN_OVERVIEW, MainActivity.TAB_OVERVIEW)
-        val actionPi = if (snapshot.canQuickResume) {
-            broadcastPendingIntent(context, REQ_RESUME_NOW, ACTION_RESUME_NOW)
-        } else {
-            openAppPi
-        }
-
-        for (id in ids) {
-            val rv = RemoteViews(context.packageName, R.layout.widget_shield_compact)
-            rv.setInt(R.id.widgetCompactRoot, "setBackgroundResource", bgRes)
-            rv.setTextViewText(R.id.tvCompactBadge, snapshot.compactBadgeText)
-            rv.setTextViewText(R.id.tvCompactHeroValue, snapshot.turnBacksToday.toString())
-            rv.setTextViewText(R.id.tvCompactHeroLabel, context.getString(R.string.widget_compact_turnbacks_label))
-            rv.setTextViewText(
-                R.id.tvCompactStreak,
-                context.getString(R.string.widget_compact_streak, snapshot.streakDays)
-            )
-            rv.setTextViewText(R.id.tvCompactAction, snapshot.compactActionText)
-            rv.setOnClickPendingIntent(R.id.widgetCompactRoot, openAppPi)
-            rv.setOnClickPendingIntent(R.id.tvCompactAction, actionPi)
-            manager.updateAppWidget(id, rv)
-        }
-    }
-
-    fun updateStatusWidgets(
-        context: Context,
-        manager: AppWidgetManager = AppWidgetManager.getInstance(context),
-        snapshot: WidgetSnapshot = readSnapshot(context)
-    ) {
-        val ids = manager.getAppWidgetIds(ComponentName(context, ShieldStatusWidgetProvider::class.java))
-        if (ids.isEmpty()) return
-
-        val (badgeBg, badgeColor) = badgeStyleForTone(context, snapshot.tone)
-        val openAppPi = openTabPendingIntent(context, REQ_OPEN_OVERVIEW, MainActivity.TAB_OVERVIEW)
-
-        for (id in ids) {
-            val rv = RemoteViews(context.packageName, R.layout.widget_shield_status)
-            rv.setTextViewText(R.id.tvStatusWidgetBadge, snapshot.statusBadgeText)
-            rv.setInt(R.id.tvStatusWidgetBadge, "setBackgroundResource", badgeBg)
-            rv.setTextColor(R.id.tvStatusWidgetBadge, badgeColor)
-
-            rv.setTextViewText(R.id.tvStatusTurnBacks, snapshot.turnBacksToday.toString())
-            rv.setTextViewText(
-                R.id.tvStatusStreak,
-                context.getString(R.string.stat_days_value, snapshot.streakDays)
-            )
-            rv.setTextViewText(
-                R.id.tvStatusMinutes,
-                context.getString(R.string.stat_minutes_value, snapshot.minutesUsedToday)
-            )
-            rv.setTextViewText(R.id.tvStatusFooterText, snapshot.footerText)
-
-            val activeSession = snapshot.activeSession
-            when {
-                activeSession != null -> {
-                    rv.setViewVisibility(R.id.btnStatusWidgetAction, View.VISIBLE)
-                    rv.setTextViewText(R.id.btnStatusWidgetAction, context.getString(R.string.btn_lock_now))
-                    rv.setInt(R.id.btnStatusWidgetAction, "setBackgroundResource", R.drawable.bg_widget_pill_lock)
-                    rv.setOnClickPendingIntent(
-                        R.id.btnStatusWidgetAction,
-                        broadcastPendingIntent(
-                            context,
-                            REQ_LOCK_SESSION,
-                            ACTION_LOCK_SESSION,
-                            activeSession.packageName
-                        )
-                    )
-                }
-                snapshot.canQuickResume -> {
-                    rv.setViewVisibility(R.id.btnStatusWidgetAction, View.VISIBLE)
-                    rv.setTextViewText(R.id.btnStatusWidgetAction, context.getString(R.string.widget_btn_resume_short))
-                    rv.setInt(R.id.btnStatusWidgetAction, "setBackgroundResource", R.drawable.bg_widget_pill_indigo)
-                    rv.setOnClickPendingIntent(
-                        R.id.btnStatusWidgetAction,
-                        broadcastPendingIntent(context, REQ_RESUME_NOW, ACTION_RESUME_NOW)
-                    )
-                }
-                else -> {
-                    rv.setViewVisibility(R.id.btnStatusWidgetAction, View.GONE)
-                }
-            }
-
-            rv.setOnClickPendingIntent(R.id.widgetStatusRoot, openAppPi)
-            manager.updateAppWidget(id, rv)
-        }
-    }
-
-    fun updateGroupsWidgets(
-        context: Context,
-        manager: AppWidgetManager = AppWidgetManager.getInstance(context),
-        snapshot: WidgetSnapshot = readSnapshot(context)
-    ) {
-        val ids = manager.getAppWidgetIds(ComponentName(context, ShieldGroupsWidgetProvider::class.java))
-        if (ids.isEmpty()) return
-
-        val openGroupsPi = openTabPendingIntent(context, REQ_OPEN_GROUPS, MainActivity.TAB_GROUPS)
-
-        val rowIds = intArrayOf(R.id.rowWidgetGroup1, R.id.rowWidgetGroup2, R.id.rowWidgetGroup3)
-        val dotIds = intArrayOf(R.id.dotWidgetGroup1, R.id.dotWidgetGroup2, R.id.dotWidgetGroup3)
-        val nameIds = intArrayOf(R.id.tvWidgetGroupName1, R.id.tvWidgetGroupName2, R.id.tvWidgetGroupName3)
-        val timeIds = intArrayOf(R.id.tvWidgetGroupTime1, R.id.tvWidgetGroupTime2, R.id.tvWidgetGroupTime3)
-        val statusIds = intArrayOf(R.id.tvWidgetGroupStatus1, R.id.tvWidgetGroupStatus2, R.id.tvWidgetGroupStatus3)
-
-        for (id in ids) {
-            val rv = RemoteViews(context.packageName, R.layout.widget_shield_groups)
-            if (snapshot.hiddenGroupsCount > 0) {
-                rv.setViewVisibility(R.id.tvGroupsWidgetMore, View.VISIBLE)
-                rv.setTextViewText(
-                    R.id.tvGroupsWidgetMore,
-                    context.getString(R.string.widget_groups_more, snapshot.hiddenGroupsCount)
-                )
-            } else {
-                rv.setViewVisibility(R.id.tvGroupsWidgetMore, View.GONE)
-            }
-
-            if (snapshot.topGroups.isEmpty()) {
-                rv.setViewVisibility(R.id.tvWidgetGroupsEmpty, View.VISIBLE)
-                for (rowId in rowIds) rv.setViewVisibility(rowId, View.GONE)
-            } else {
-                rv.setViewVisibility(R.id.tvWidgetGroupsEmpty, View.GONE)
-                for (i in 0 until WidgetStateBuilder.MAX_WIDGET_GROUPS) {
-                    val item = snapshot.topGroups.getOrNull(i)
-                    if (item == null) {
-                        rv.setViewVisibility(rowIds[i], View.GONE)
-                    } else {
-                        rv.setViewVisibility(rowIds[i], View.VISIBLE)
-                        rv.setImageViewResource(dotIds[i], dotDrawableForKey(item.colorKey))
-                        rv.setTextViewText(nameIds[i], item.name)
-                        rv.setTextColor(
-                            nameIds[i],
-                            ContextCompat.getColor(
-                                context,
-                                if (item.isMuted) R.color.text_secondary else R.color.text_primary
-                            )
-                        )
-                        rv.setTextViewText(timeIds[i], item.timeText)
-                        rv.setTextViewText(statusIds[i], item.statusText)
-                        val (pillBg, pillTextColor) = badgeStyleForTone(context, item.tone)
-                        rv.setInt(statusIds[i], "setBackgroundResource", pillBg)
-                        rv.setTextColor(statusIds[i], pillTextColor)
-                    }
-                }
-            }
-
-            rv.setOnClickPendingIntent(R.id.widgetGroupsRoot, openGroupsPi)
-            manager.updateAppWidget(id, rv)
-        }
-    }
-
-    fun updateMiniWidgets(
-        context: Context,
-        manager: AppWidgetManager = AppWidgetManager.getInstance(context),
-        snapshot: WidgetSnapshot = readSnapshot(context)
-    ) {
-        val ids = manager.getAppWidgetIds(ComponentName(context, ShieldMiniWidgetProvider::class.java))
-        if (ids.isEmpty()) return
-
-        val bgRes = when (snapshot.tone) {
-            WidgetShieldTone.OFF -> R.drawable.bg_hero_off
-            WidgetShieldTone.PAUSED -> R.drawable.bg_hero_paused
-            WidgetShieldTone.DETOX, WidgetShieldTone.STRICT -> R.drawable.bg_hero_strict
-            WidgetShieldTone.ACTIVE -> R.drawable.bg_widget_hero_active
-        }
-        val openAppPi = openTabPendingIntent(context, REQ_OPEN_OVERVIEW, MainActivity.TAB_OVERVIEW)
-        val resumePi = broadcastPendingIntent(context, REQ_RESUME_NOW, ACTION_RESUME_NOW)
-
-        for (id in ids) {
-            val rv = RemoteViews(context.packageName, R.layout.widget_shield_mini)
-            rv.setInt(R.id.widgetMiniRoot, "setBackgroundResource", bgRes)
-            rv.setTextViewText(R.id.tvMiniBadge, snapshot.compactBadgeText)
-            val subtitle = if (snapshot.canQuickResume) {
-                context.getString(R.string.widget_btn_resume_short)
-            } else {
-                context.getString(R.string.widget_mini_subtitle, snapshot.turnBacksToday, snapshot.streakDays)
-            }
-            rv.setTextViewText(R.id.tvMiniSubtitle, subtitle)
-            rv.setOnClickPendingIntent(
-                R.id.widgetMiniRoot,
-                if (snapshot.canQuickResume) resumePi else openAppPi
-            )
-            manager.updateAppWidget(id, rv)
-        }
-    }
-
     fun updateQuickLockBarWidgets(
         context: Context,
         manager: AppWidgetManager = AppWidgetManager.getInstance(context),
@@ -350,7 +114,7 @@ object ShieldWidgetUpdater {
         if (ids.isEmpty()) return
 
         val presets = snapshot.quickLockPresetsMinutes
-        val chipIds = intArrayOf(R.id.btnQLBar_1, R.id.btnQLBar_2, R.id.btnQLBar_3, R.id.btnQLBar_4)
+        val chipIds = intArrayOf(R.id.btnQLBar_1, R.id.btnQLBar_2)
         val openGroupsPi = openTabPendingIntent(context, REQ_OPEN_GROUPS, MainActivity.TAB_GROUPS)
 
         for (id in ids) {
@@ -434,9 +198,9 @@ object ShieldWidgetUpdater {
         val nameIds = intArrayOf(R.id.tvQuickLockName1, R.id.tvQuickLockName2, R.id.tvQuickLockName3)
         val statusIds = intArrayOf(R.id.tvQuickLockStatus1, R.id.tvQuickLockStatus2, R.id.tvQuickLockStatus3)
         val chipIds = arrayOf(
-            intArrayOf(R.id.btnQL1_30m, R.id.btnQL1_1h, R.id.btnQL1_2h, R.id.btnQL1_4h),
-            intArrayOf(R.id.btnQL2_30m, R.id.btnQL2_1h, R.id.btnQL2_2h, R.id.btnQL2_4h),
-            intArrayOf(R.id.btnQL3_30m, R.id.btnQL3_1h, R.id.btnQL3_2h, R.id.btnQL3_4h)
+            intArrayOf(R.id.btnQL1_1, R.id.btnQL1_2),
+            intArrayOf(R.id.btnQL2_1, R.id.btnQL2_2),
+            intArrayOf(R.id.btnQL3_1, R.id.btnQL3_2)
         )
         val moreIds = intArrayOf(R.id.btnQL1_more, R.id.btnQL2_more, R.id.btnQL3_more)
 
@@ -479,11 +243,11 @@ object ShieldWidgetUpdater {
         val nameIds = intArrayOf(R.id.tvQLLName1, R.id.tvQLLName2, R.id.tvQLLName3, R.id.tvQLLName4, R.id.tvQLLName5)
         val statusIds = intArrayOf(R.id.tvQLLStatus1, R.id.tvQLLStatus2, R.id.tvQLLStatus3, R.id.tvQLLStatus4, R.id.tvQLLStatus5)
         val chipIds = arrayOf(
-            intArrayOf(R.id.btnQLL1_1, R.id.btnQLL1_2, R.id.btnQLL1_3, R.id.btnQLL1_4),
-            intArrayOf(R.id.btnQLL2_1, R.id.btnQLL2_2, R.id.btnQLL2_3, R.id.btnQLL2_4),
-            intArrayOf(R.id.btnQLL3_1, R.id.btnQLL3_2, R.id.btnQLL3_3, R.id.btnQLL3_4),
-            intArrayOf(R.id.btnQLL4_1, R.id.btnQLL4_2, R.id.btnQLL4_3, R.id.btnQLL4_4),
-            intArrayOf(R.id.btnQLL5_1, R.id.btnQLL5_2, R.id.btnQLL5_3, R.id.btnQLL5_4)
+            intArrayOf(R.id.btnQLL1_1, R.id.btnQLL1_2),
+            intArrayOf(R.id.btnQLL2_1, R.id.btnQLL2_2),
+            intArrayOf(R.id.btnQLL3_1, R.id.btnQLL3_2),
+            intArrayOf(R.id.btnQLL4_1, R.id.btnQLL4_2),
+            intArrayOf(R.id.btnQLL5_1, R.id.btnQLL5_2)
         )
         val moreIds = intArrayOf(R.id.btnQLL1_more, R.id.btnQLL2_more, R.id.btnQLL3_more, R.id.btnQLL4_more, R.id.btnQLL5_more)
 
@@ -510,6 +274,148 @@ object ShieldWidgetUpdater {
             dialogBaseReq = REQ_QL_LARGE_DIALOG_BASE,
             providerClass = ShieldQuickLockLargeWidgetProvider::class.java
         )
+    }
+
+    /**
+     * Populates an inflated widget View inside Tab 3 so users can see an exact live preview
+     * (using their real groups and current 2 custom duration buttons) before pinning.
+     */
+    fun bindInAppPreview(context: Context, view: View, maxRows: Int) {
+        val snapshot = readSnapshot(context)
+        val presets = snapshot.quickLockPresetsMinutes
+        val sampleGroups = listOf(
+            WidgetGroupRow("s1", "Mạng xã hội", "coral", "", "Khóa cứng", WidgetShieldTone.STRICT, isMuted = false),
+            WidgetGroupRow("s2", "Giải trí & Video", "violet", "", "Detox 2g", WidgetShieldTone.DETOX, isMuted = false, isDetoxActive = true),
+            WidgetGroupRow("s3", "Game đêm", "blue", "", "Nhắc nhở", WidgetShieldTone.ACTIVE, isMuted = false),
+            WidgetGroupRow("s4", "Mua sắm", "amber", "", "Tự do", WidgetShieldTone.OFF, isMuted = true),
+            WidgetGroupRow("s5", "Tin tức", "teal", "", "Tự do", WidgetShieldTone.OFF, isMuted = true)
+        )
+        val source = when {
+            snapshot.largeGroups.isNotEmpty() -> snapshot.largeGroups.take(maxRows)
+            else -> sampleGroups.take(maxRows)
+        }
+        val useSample = snapshot.largeGroups.isEmpty()
+
+        when (maxRows) {
+            1 -> {
+                val item = source.first()
+                bindPreviewRow(
+                    context = context,
+                    dot = view.findViewById(R.id.dotQuickLockBar),
+                    name = view.findViewById(R.id.tvQuickLockBarName),
+                    status = view.findViewById(R.id.tvQuickLockBarStatus),
+                    chip1 = view.findViewById(R.id.btnQLBar_1),
+                    chip2 = view.findViewById(R.id.btnQLBar_2),
+                    item = item,
+                    presets = presets
+                )
+            }
+            3 -> {
+                val rowIds = intArrayOf(R.id.rowQuickLock1, R.id.rowQuickLock2, R.id.rowQuickLock3)
+                val dotIds = intArrayOf(R.id.dotQuickLock1, R.id.dotQuickLock2, R.id.dotQuickLock3)
+                val nameIds = intArrayOf(R.id.tvQuickLockName1, R.id.tvQuickLockName2, R.id.tvQuickLockName3)
+                val statusIds = intArrayOf(R.id.tvQuickLockStatus1, R.id.tvQuickLockStatus2, R.id.tvQuickLockStatus3)
+                val chip1Ids = intArrayOf(R.id.btnQL1_1, R.id.btnQL2_1, R.id.btnQL3_1)
+                val chip2Ids = intArrayOf(R.id.btnQL1_2, R.id.btnQL2_2, R.id.btnQL3_2)
+                view.findViewById<TextView?>(R.id.btnQuickLockPickGroup)?.text =
+                    if (!useSample && snapshot.hiddenGroupsCount > 0) {
+                        context.getString(R.string.widget_groups_more, snapshot.hiddenGroupsCount)
+                    } else {
+                        context.getString(R.string.widget_quick_lock_pick_any)
+                    }
+                for (i in 0 until 3) {
+                    val rowView = view.findViewById<View>(rowIds[i])
+                    val item = source.getOrNull(i)
+                    if (item == null) {
+                        rowView.visibility = View.GONE
+                    } else {
+                        rowView.visibility = View.VISIBLE
+                        bindPreviewRow(
+                            context = context,
+                            dot = view.findViewById(dotIds[i]),
+                            name = view.findViewById(nameIds[i]),
+                            status = view.findViewById(statusIds[i]),
+                            chip1 = view.findViewById(chip1Ids[i]),
+                            chip2 = view.findViewById(chip2Ids[i]),
+                            item = item,
+                            presets = presets
+                        )
+                    }
+                }
+            }
+            else -> {
+                val rowIds = intArrayOf(R.id.rowQLL1, R.id.rowQLL2, R.id.rowQLL3, R.id.rowQLL4, R.id.rowQLL5)
+                val dotIds = intArrayOf(R.id.dotQLL1, R.id.dotQLL2, R.id.dotQLL3, R.id.dotQLL4, R.id.dotQLL5)
+                val nameIds = intArrayOf(R.id.tvQLLName1, R.id.tvQLLName2, R.id.tvQLLName3, R.id.tvQLLName4, R.id.tvQLLName5)
+                val statusIds = intArrayOf(R.id.tvQLLStatus1, R.id.tvQLLStatus2, R.id.tvQLLStatus3, R.id.tvQLLStatus4, R.id.tvQLLStatus5)
+                val chip1Ids = intArrayOf(R.id.btnQLL1_1, R.id.btnQLL2_1, R.id.btnQLL3_1, R.id.btnQLL4_1, R.id.btnQLL5_1)
+                val chip2Ids = intArrayOf(R.id.btnQLL1_2, R.id.btnQLL2_2, R.id.btnQLL3_2, R.id.btnQLL4_2, R.id.btnQLL5_2)
+                view.findViewById<TextView?>(R.id.btnQLLargePickGroup)?.text =
+                    if (!useSample && snapshot.hiddenLargeGroupsCount > 0) {
+                        context.getString(R.string.widget_groups_more, snapshot.hiddenLargeGroupsCount)
+                    } else {
+                        context.getString(R.string.widget_quick_lock_pick_any)
+                    }
+                for (i in 0 until 5) {
+                    val rowView = view.findViewById<View>(rowIds[i])
+                    val item = source.getOrNull(i)
+                    if (item == null) {
+                        rowView.visibility = View.GONE
+                    } else {
+                        rowView.visibility = View.VISIBLE
+                        bindPreviewRow(
+                            context = context,
+                            dot = view.findViewById(dotIds[i]),
+                            name = view.findViewById(nameIds[i]),
+                            status = view.findViewById(statusIds[i]),
+                            chip1 = view.findViewById(chip1Ids[i]),
+                            chip2 = view.findViewById(chip2Ids[i]),
+                            item = item,
+                            presets = presets
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun bindPreviewRow(
+        context: Context,
+        dot: ImageView,
+        name: TextView,
+        status: TextView,
+        chip1: TextView,
+        chip2: TextView,
+        item: WidgetGroupRow,
+        presets: List<Int>
+    ) {
+        dot.setImageResource(dotDrawableForKey(item.colorKey))
+        name.text = item.name
+        name.setTextColor(
+            ContextCompat.getColor(context, if (item.isMuted) R.color.text_secondary else R.color.text_primary)
+        )
+        status.text = item.statusText
+        val (pillBg, pillTextColor) = badgeStyleForTone(context, item.tone)
+        status.setBackgroundResource(pillBg)
+        status.setTextColor(pillTextColor)
+
+        val chipBg = if (item.isDetoxActive) {
+            R.drawable.bg_widget_chip_extend_detox
+        } else {
+            R.drawable.bg_widget_chip_quick_lock
+        }
+        val chipColor = ContextCompat.getColor(
+            context,
+            if (item.isDetoxActive) R.color.status_missing else R.color.accent_dark
+        )
+        val m1 = presets.getOrElse(0) { WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES[0] }
+        val m2 = presets.getOrElse(1) { WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES[1] }
+        chip1.text = WidgetStateBuilder.formatQuickLockChipLabel(m1, item.isDetoxActive)
+        chip1.setBackgroundResource(chipBg)
+        chip1.setTextColor(chipColor)
+        chip2.text = WidgetStateBuilder.formatQuickLockChipLabel(m2, item.isDetoxActive)
+        chip2.setBackgroundResource(chipBg)
+        chip2.setTextColor(chipColor)
     }
 
     private fun bindQuickLockMatrix(
@@ -712,26 +618,6 @@ object ShieldWidgetUpdater {
             putExtra(MainActivity.EXTRA_OPEN_TAB, tabKey)
         }
         return PendingIntent.getActivity(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-    }
-
-    private fun broadcastPendingIntent(
-        context: Context,
-        requestCode: Int,
-        action: String,
-        packageNameExtra: String? = null
-    ): PendingIntent {
-        val intent = Intent(context, ShieldStatusWidgetProvider::class.java).apply {
-            this.action = action
-            if (packageNameExtra != null) {
-                putExtra(EXTRA_PACKAGE_NAME, packageNameExtra)
-            }
-        }
-        return PendingIntent.getBroadcast(
             context,
             requestCode,
             intent,

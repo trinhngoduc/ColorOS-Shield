@@ -49,12 +49,13 @@ object WidgetStateBuilder {
 
     const val MAX_WIDGET_GROUPS = 3
     const val MAX_LARGE_WIDGET_GROUPS = 5
+    const val QUICK_LOCK_PRESET_COUNT = 2
     const val MIN_QUICK_LOCK_MINUTES = 1
     const val MAX_QUICK_LOCK_MINUTES = GroupTimerHelper.MAX_CUSTOM_DAYS * 1440
-    val DEFAULT_QUICK_LOCK_MINUTES: List<Int> = listOf(30, 60, 120, 240)
+    val DEFAULT_QUICK_LOCK_MINUTES: List<Int> = listOf(60, 240)
 
     fun sanitizeQuickLockPresets(raw: List<Int>): List<Int> {
-        return List(4) { idx ->
+        return List(QUICK_LOCK_PRESET_COUNT) { idx ->
             val candidate = raw.getOrNull(idx)
             if (candidate != null && candidate >= MIN_QUICK_LOCK_MINUTES) {
                 candidate.coerceAtMost(MAX_QUICK_LOCK_MINUTES)

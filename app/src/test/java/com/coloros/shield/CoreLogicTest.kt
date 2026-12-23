@@ -728,6 +728,41 @@ class CoreLogicTest {
     }
 
     @Test
+    fun floatingWindowCloser_recentsMatchingAndSwipeUpAreSafe() {
+        // Nhận diện package Lịch sử (Recents) của ColorOS/Android
+        assertTrue(FloatingWindowCloser.isRecentsPackage("com.android.launcher"))
+        assertTrue(FloatingWindowCloser.isRecentsPackage("com.oplus.launcher"))
+        assertFalse(FloatingWindowCloser.isRecentsPackage("com.shopee.vn"))
+
+        // Kích thước thẻ ứng dụng trong Recents
+        assertTrue(FloatingWindowCloser.isLikelyRecentsCardBounds(160, 420, 920, 1780, 1080, 2400))
+        assertFalse(FloatingWindowCloser.isLikelyRecentsCardBounds(0, 0, 1080, 2400, 1080, 2400))
+        assertFalse(FloatingWindowCloser.isLikelyRecentsCardBounds(100, 100, 240, 240, 1080, 2400))
+
+        // Khớp nhãn ứng dụng trong Recents nhưng tuyệt đối không khớp nút "Xóa tất cả"
+        assertTrue(FloatingWindowCloser.isRecentsTaskLabelMatch("Shopee", "Shopee", null))
+        assertTrue(FloatingWindowCloser.isRecentsTaskLabelMatch("Shopee", null, "Shopee, Đang chạy"))
+        assertTrue(FloatingWindowCloser.isRecentsTaskLabelMatch("TikTok", null, "Đóng TikTok"))
+        assertFalse(FloatingWindowCloser.isRecentsTaskLabelMatch("Shopee", "Đóng tất cả", null))
+        assertFalse(FloatingWindowCloser.isRecentsTaskLabelMatch("Shopee", "Xóa tất cả ứng dụng", null))
+        assertFalse(FloatingWindowCloser.isRecentsTaskLabelMatch("Shopee", "ShopeeFood", null))
+
+        // Nút đóng riêng của thẻ trong Recents — loại trừ Clear All
+        assertTrue(FloatingWindowCloser.isRecentsCloseButtonCandidate("com.oplus.launcher:id/task_close", null, null))
+        assertTrue(FloatingWindowCloser.isRecentsCloseButtonCandidate(null, "Xóa", null))
+        assertFalse(FloatingWindowCloser.isRecentsCloseButtonCandidate("com.oplus.launcher:id/btn_clear_all", "Xóa tất cả", null))
+        assertFalse(FloatingWindowCloser.isRecentsCloseButtonCandidate(null, "Đóng tất cả", null))
+
+        // Cử chỉ vuốt lên trên thẻ luôn đi từ giữa-dưới lên sát mép trên
+        val swipe = FloatingWindowCloser.computeRecentsSwipeUp(180, 460, 900, 1760, 1080, 2400)
+        assertNotNull(swipe)
+        assertEquals(540f, swipe!!.startX, 1f)
+        assertEquals(540f, swipe.endX, 1f)
+        assertTrue(swipe.startY > swipe.endY + 700f)
+        assertTrue(swipe.durationMs in 180L..320L)
+    }
+
+    @Test
     fun widgetStateBuilder_buildsTonesSessionsAndGroupPriority() {
         val nowCal = Calendar.getInstance().apply {
             set(2026, Calendar.DECEMBER, 22, 10, 0, 0)
@@ -868,8 +903,12 @@ class CoreLogicTest {
 
     @Test
     fun widgetStateBuilder_customPresetsAndLargeGroupsList() {
+        // Backward-compatible with legacy 4-item lists: keeps first 2 valid entries
         val sanitized = WidgetStateBuilder.sanitizeQuickLockPresets(listOf(15, 0, 90, 200_000))
-        assertEquals(listOf(15, 60, 90, WidgetStateBuilder.MAX_QUICK_LOCK_MINUTES), sanitized)
+        assertEquals(listOf(15, 240), sanitized)
+        assertEquals(listOf(60, 240), WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES)
+        assertEquals(listOf(60, 240), WidgetStateBuilder.sanitizeQuickLockPresets(emptyList()))
+        assertEquals(listOf(WidgetStateBuilder.MAX_QUICK_LOCK_MINUTES, 120), WidgetStateBuilder.sanitizeQuickLockPresets(listOf(200_000, 120)))
 
         assertEquals("15p", WidgetStateBuilder.formatQuickLockChipLabel(15, isExtend = false))
         assertEquals("+15p", WidgetStateBuilder.formatQuickLockChipLabel(15, isExtend = true))
@@ -905,6 +944,6 @@ class CoreLogicTest {
         assertEquals(3, snap.hiddenGroupsCount)
         assertEquals(5, snap.largeGroups.size)
         assertEquals(1, snap.hiddenLargeGroupsCount)
-        assertEquals(listOf(15, 45, 180, 1440), snap.quickLockPresetsMinutes)
+        assertEquals(listOf(15, 45), snap.quickLockPresetsMinutes)
     }
 }

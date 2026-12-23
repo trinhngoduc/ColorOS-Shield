@@ -109,13 +109,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
     private lateinit var btnEditCustomPrompts: MaterialButton
-    private lateinit var btnPinCompactWidget: MaterialButton
-    private lateinit var btnPinStatusWidget: MaterialButton
-    private lateinit var btnPinGroupsWidget: MaterialButton
-    private lateinit var btnPinQuickLockWidget: MaterialButton
-    private lateinit var btnPinMiniWidget: MaterialButton
     private lateinit var btnPinQuickLockBarWidget: MaterialButton
+    private lateinit var btnPinQuickLockWidget: MaterialButton
     private lateinit var btnPinQuickLockLargeWidget: MaterialButton
+    private lateinit var previewContainerQLBar: android.widget.FrameLayout
+    private lateinit var previewContainerQLMedium: android.widget.FrameLayout
+    private lateinit var previewContainerQLLarge: android.widget.FrameLayout
     private lateinit var btnEditQuickLockPresets: MaterialButton
     private lateinit var btnFilterAll: MaterialButton
     private lateinit var btnFilterBlock: MaterialButton
@@ -353,13 +352,12 @@ class MainActivity : AppCompatActivity() {
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
         btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
-        btnPinCompactWidget = findViewById(R.id.btnPinCompactWidget)
-        btnPinStatusWidget = findViewById(R.id.btnPinStatusWidget)
-        btnPinGroupsWidget = findViewById(R.id.btnPinGroupsWidget)
-        btnPinQuickLockWidget = findViewById(R.id.btnPinQuickLockWidget)
-        btnPinMiniWidget = findViewById(R.id.btnPinMiniWidget)
         btnPinQuickLockBarWidget = findViewById(R.id.btnPinQuickLockBarWidget)
+        btnPinQuickLockWidget = findViewById(R.id.btnPinQuickLockWidget)
         btnPinQuickLockLargeWidget = findViewById(R.id.btnPinQuickLockLargeWidget)
+        previewContainerQLBar = findViewById(R.id.previewContainerQLBar)
+        previewContainerQLMedium = findViewById(R.id.previewContainerQLMedium)
+        previewContainerQLLarge = findViewById(R.id.previewContainerQLLarge)
         btnEditQuickLockPresets = findViewById(R.id.btnEditQuickLockPresets)
         btnFilterAll = findViewById(R.id.btnFilterAll)
         btnFilterBlock = findViewById(R.id.btnFilterBlock)
@@ -1711,23 +1709,14 @@ class MainActivity : AppCompatActivity() {
                 Toast.LENGTH_LONG
             ).show()
         }
-        btnPinCompactWidget.setOnClickListener { triggerPinWidget(ShieldCompactWidgetProvider::class.java) }
-        btnPinStatusWidget.setOnClickListener { triggerPinWidget(ShieldStatusWidgetProvider::class.java) }
-        btnPinGroupsWidget.setOnClickListener { triggerPinWidget(ShieldGroupsWidgetProvider::class.java) }
-        btnPinQuickLockWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockWidgetProvider::class.java) }
-        btnPinMiniWidget.setOnClickListener { triggerPinWidget(ShieldMiniWidgetProvider::class.java) }
         btnPinQuickLockBarWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockBarWidgetProvider::class.java) }
+        btnPinQuickLockWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockWidgetProvider::class.java) }
         btnPinQuickLockLargeWidget.setOnClickListener { triggerPinWidget(ShieldQuickLockLargeWidgetProvider::class.java) }
 
-        fun refreshPresetsButtonLabel() {
-            val labels = prefs.getQuickLockPresetsMinutes()
-                .joinToString(" · ") { WidgetStateBuilder.formatQuickLockChipLabel(it, isExtend = false) }
-            btnEditQuickLockPresets.text = getString(R.string.btn_edit_quick_lock_presets, labels)
-        }
-        refreshPresetsButtonLabel()
+        refreshWidgetPreviews()
         btnEditQuickLockPresets.setOnClickListener {
             QuickLockPresetsDialogHelper.show(this, prefs) {
-                refreshPresetsButtonLabel()
+                refreshWidgetPreviews()
             }
         }
 
@@ -1822,11 +1811,49 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshWidgetPreviews() {
+        if (!::btnEditQuickLockPresets.isInitialized ||
+            !::previewContainerQLBar.isInitialized ||
+            !::previewContainerQLMedium.isInitialized ||
+            !::previewContainerQLLarge.isInitialized
+        ) {
+            return
+        }
+        val labels = prefs.getQuickLockPresetsMinutes()
+            .joinToString(" · ") { WidgetStateBuilder.formatQuickLockChipLabel(it, isExtend = false) }
+        btnEditQuickLockPresets.text = getString(R.string.btn_edit_quick_lock_presets, labels)
+
+        val inflater = layoutInflater
+        val previewSpecs = listOf(
+            Triple(previewContainerQLBar, R.layout.widget_shield_quick_lock_bar, 1),
+            Triple(previewContainerQLMedium, R.layout.widget_shield_quick_lock, 3),
+            Triple(previewContainerQLLarge, R.layout.widget_shield_quick_lock_large, 5)
+        )
+        for ((container, layoutRes, maxRows) in previewSpecs) {
+            val child = if (container.childCount == 1) {
+                container.getChildAt(0)
+            } else {
+                container.removeAllViews()
+                inflater.inflate(layoutRes, container, false).also { inflated ->
+                    inflated.layoutParams = android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    inflated.isClickable = false
+                    inflated.isFocusable = false
+                    container.addView(inflated)
+                }
+            }
+            ShieldWidgetUpdater.bindInAppPreview(this, child, maxRows)
+        }
+    }
+
     private fun refreshProtectionFrictionOverview() {
         val desiredSmartExclude = prefs.isSmartExcludeSubAppsEnabled()
         if (::switchSmartExcludeSubApps.isInitialized && switchSmartExcludeSubApps.isChecked != desiredSmartExclude) {
             switchSmartExcludeSubApps.isChecked = desiredSmartExclude
         }
+        refreshWidgetPreviews()
         val groups = prefs.getAppGroups()
         protectionGroupsFrictionContainer.removeAllViews()
         for (group in groups) {

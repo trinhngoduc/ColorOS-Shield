@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
- * Reusable dialog allowing users to configure each of the 4 quick-lock widget duration buttons
+ * Dialog allowing users to configure the 2 big quick-lock widget duration buttons
  * with any value in Minutes, Hours, or Days.
  */
 object QuickLockPresetsDialogHelper {
@@ -28,15 +28,16 @@ object QuickLockPresetsDialogHelper {
     }
 
     fun show(context: Context, prefs: PrefsManager, onSaved: (() -> Unit)? = null) {
+        val count = WidgetStateBuilder.QUICK_LOCK_PRESET_COUNT
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_quick_lock_presets, null)
         val rowsContainer = view.findViewById<LinearLayout>(R.id.presetEditorRows)
         val tvPreview = view.findViewById<TextView>(R.id.tvPresetEditorPreview)
         val density = context.resources.displayMetrics.density
 
         val current = prefs.getQuickLockPresetsMinutes()
-        val valueInputs = ArrayList<EditText>(4)
-        val selectedUnits = ArrayList<DurationUnit>(4)
-        val unitButtonsPerRow = ArrayList<List<TextView>>(4)
+        val valueInputs = ArrayList<EditText>(count)
+        val selectedUnits = ArrayList<DurationUnit>(count)
+        val unitButtonsPerRow = ArrayList<List<TextView>>(count)
 
         fun computeMinutes(index: Int): Int? {
             val raw = valueInputs[index].text?.toString()?.trim()?.toIntOrNull() ?: return null
@@ -47,10 +48,10 @@ object QuickLockPresetsDialogHelper {
         }
 
         fun updatePreview() {
-            val labels = (0 until 4).map { idx ->
+            val labels = (0 until count).map { idx ->
                 val m = computeMinutes(idx)
                 if (m != null) WidgetStateBuilder.formatQuickLockChipLabel(m, isExtend = false) else "?"
-            }
+            } + "Khác"
             tvPreview.text = context.getString(R.string.quick_lock_presets_preview, labels.joinToString("  ·  "))
         }
 
@@ -71,7 +72,7 @@ object QuickLockPresetsDialogHelper {
             }
         }
 
-        for (i in 0 until 4) {
+        for (i in 0 until count) {
             val minutes = current.getOrElse(i) { WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES[i] }
             val (initialValue, initialUnit) = when {
                 minutes % 1440 == 0 -> (minutes / 1440) to DurationUnit.DAYS
@@ -84,23 +85,23 @@ object QuickLockPresetsDialogHelper {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setBackgroundResource(R.drawable.bg_widget_row_surface)
-                val padH = (10 * density).toInt()
-                val padV = (7 * density).toInt()
+                val padH = (12 * density).toInt()
+                val padV = (10 * density).toInt()
                 setPadding(padH, padV, padH, padV)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    if (i > 0) topMargin = (8 * density).toInt()
+                    if (i > 0) topMargin = (10 * density).toInt()
                 }
             }
 
             val label = TextView(context).apply {
                 text = context.getString(R.string.quick_lock_preset_slot, i + 1)
-                textSize = 12.5f
+                textSize = 13.5f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                layoutParams = LinearLayout.LayoutParams((54 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                layoutParams = LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
             }
             row.addView(label)
 
@@ -109,14 +110,14 @@ object QuickLockPresetsDialogHelper {
                 inputType = InputType.TYPE_CLASS_NUMBER
                 filters = arrayOf(InputFilter.LengthFilter(4))
                 gravity = Gravity.CENTER
-                textSize = 13.5f
+                textSize = 15f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(context, R.color.accent_dark))
                 backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.accent_primary))
-                setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-                minHeight = (40 * density).toInt()
-                layoutParams = LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = (8 * density).toInt()
+                setPadding((4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+                minHeight = (44 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams((58 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = (10 * density).toInt()
                 }
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -133,13 +134,13 @@ object QuickLockPresetsDialogHelper {
             DurationUnit.values().forEachIndexed { uIdx, unit ->
                 val chip = TextView(context).apply {
                     text = unit.label
-                    textSize = 11.5f
+                    textSize = 12.5f
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    minHeight = (36 * density).toInt()
-                    setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
+                    minHeight = (40 * density).toInt()
+                    setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (uIdx > 0) marginStart = (4 * density).toInt()
+                        if (uIdx > 0) marginStart = (6 * density).toInt()
                     }
                     setOnClickListener {
                         selectedUnits[i] = unit
@@ -171,7 +172,7 @@ object QuickLockPresetsDialogHelper {
         dialog.setOnShowListener {
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val parsed = mutableListOf<Int>()
-                for (i in 0 until 4) {
+                for (i in 0 until count) {
                     val mins = computeMinutes(i)
                     if (mins == null) {
                         Toast.makeText(

@@ -219,7 +219,7 @@
     <string name="overlay_meta_minutes_free">Đã dùng hôm nay: %1$dp</string>
     <string name="overlay_schedule_current_label">Khung hiện tại</string>
     <string name="overlay_schedule_next_label">Mở lại lúc</string>
-    <string name="overlay_floating_close_manual_note">ColorOS chưa cho tự đóng cửa sổ nổi này — bạn hãy vuốt tắt thủ công nhé.</string>
+    <string name="overlay_floating_close_manual_note">ColorOS chưa cho tự xóa thẻ cửa sổ nổi — hãy mở Lịch sử ứng dụng và vuốt bỏ thẻ app này để tắt hẳn.</string>
 
     <!-- Quick Settings Tile -->
     <string name="tile_label">ColorOS Shield</string>
@@ -299,31 +299,29 @@
     <string name="toast_custom_prompts_saved">Đã lưu câu nhắc &amp; câu cam kết riêng.</string>
     <string name="toast_custom_prompts_reset">Đã khôi phục danh sách mặc định.</string>
 
-    <!-- Home screen widgets -->
-    <string name="widget_compact_label">Khiên tập trung (2×2)</string>
-    <string name="widget_compact_desc">Xem nhanh trạng thái bảo vệ, số lần tự chủ và chuỗi kỷ luật.</string>
-    <string name="widget_compact_turnbacks_label">lần tự chủ hôm nay</string>
-    <string name="widget_compact_streak">Chuỗi %1$d ngày</string>
-
-    <string name="widget_status_label">Tổng quan kỷ luật (4×2)</string>
-    <string name="widget_status_desc">Theo dõi 3 chỉ số trong ngày, lịch mở lại và nút khóa nhanh phiên mở tạm.</string>
-    <string name="widget_btn_resume_short">Bật lại</string>
-
-    <string name="widget_groups_label">Nhóm &amp; lịch hôm nay (4×2)</string>
-    <string name="widget_groups_desc">Xem nhanh trạng thái và khung giờ của 3 nhóm ứng dụng quan trọng nhất.</string>
-    <string name="widget_groups_header">Nhóm đang theo dõi</string>
+    <!-- Home screen widgets (pruned to clean Quick Lock suite) -->
     <string name="widget_groups_more">+%1$d khác</string>
     <string name="widget_groups_empty">Chưa có nhóm ứng dụng nào. Chạm để tạo nhóm mới.</string>
 
     <string name="widgets_section_title">Tiện ích màn hình chính</string>
-    <string name="widgets_section_desc">Ghim nhanh các bảng theo dõi ra màn hình chính (không có nút tắt nhanh để chống bấm bốc đồng).</string>
+    <string name="widgets_section_desc">Xem trước bố cục thật bên dưới rồi bấm Ghim. Mỗi hàng gồm 2 nút thời gian lớn (tự chỉnh được) và nút Khác.</string>
     <string name="btn_pin_widget">Ghim</string>
     <string name="toast_widget_pin_requested">Đã gửi yêu cầu ghim tiện ích ra màn hình chính.</string>
     <string name="toast_widget_pin_manual">Nhấn giữ màn hình chính → Tiện ích → ColorOS Shield để thêm.</string>
 
     <!-- Quick Lock Groups Widget & Dialog -->
-    <string name="widget_quick_lock_label">Khóa nhanh nhóm (4×3)</string>
-    <string name="widget_quick_lock_desc">Chọn nhanh 30p, 1g, 2g, 4g hoặc số giờ tùy chọn để khóa cứng từng nhóm ngay ngoài màn hình.</string>
+    <string name="widget_quick_lock_bar_label">Khóa nhanh gọn</string>
+    <string name="widget_quick_lock_bar_desc">1 hàng cho nhóm ưu tiên với 2 nút lớn tự chỉnh và Khác.</string>
+    <string name="widget_size_4x1">Cỡ 4×1 · 1 nhóm ưu tiên</string>
+
+    <string name="widget_quick_lock_label">Khóa nhanh vừa</string>
+    <string name="widget_quick_lock_desc">Tối đa 3 nhóm nổi bật với 2 nút lớn tự chỉnh và Khác.</string>
+    <string name="widget_size_4x3">Cỡ 4×3 · tối đa 3 nhóm</string>
+
+    <string name="widget_quick_lock_large_label">Khóa nhanh lớn</string>
+    <string name="widget_quick_lock_large_desc">Tối đa 5 nhóm với 2 nút lớn tự chỉnh và Khác.</string>
+    <string name="widget_size_4x4">Cỡ 4×4 · tối đa 5 nhóm</string>
+
     <string name="widget_quick_lock_header">Khóa nhanh nhóm</string>
     <string name="widget_quick_lock_pick_any">Chọn nhóm</string>
     <string name="quick_lock_dialog_title">Chọn thời gian khóa</string>
@@ -336,24 +334,13 @@
     <string name="toast_quick_lock_started">Đã khóa cứng “%1$s” trong %2$s.</string>
     <string name="toast_quick_lock_extended">Đã gia hạn “%1$s” thêm %2$s (còn %3$s).</string>
 
-    <!-- Extra widget sizes & custom duration presets -->
-    <string name="widget_mini_label">Khiên mini (2×1)</string>
-    <string name="widget_mini_desc">Thanh nhỏ gọn hiện trạng thái bảo vệ, số lần tự chủ và chuỗi.</string>
-    <string name="widget_mini_subtitle">%1$d tự chủ · %2$d ngày</string>
-
-    <string name="widget_quick_lock_bar_label">Khóa nhanh gọn (4×1)</string>
-    <string name="widget_quick_lock_bar_desc">Thanh 1 dòng cho nhóm ưu tiên với 4 nút giờ tự chỉnh.</string>
-
-    <string name="widget_quick_lock_large_label">Khóa nhanh lớn (4×4)</string>
-    <string name="widget_quick_lock_large_desc">Hiện tối đa 5 nhóm với 4 nút giờ tự chỉnh ngay ngoài màn hình.</string>
-
     <string name="widget_btn_edit_presets_short">Chỉnh nút</string>
-    <string name="btn_edit_quick_lock_presets">Tùy chỉnh 4 nút giờ khóa nhanh (%1$s)</string>
-    <string name="quick_lock_presets_dialog_title">Tùy chỉnh 4 nút giờ khóa nhanh</string>
-    <string name="quick_lock_presets_dialog_desc">Tự đặt thời gian cho từng nút (Phút, Giờ hoặc Ngày). Áp dụng ngay cho mọi kích cỡ tiện ích Khóa nhanh.</string>
+    <string name="btn_edit_quick_lock_presets">Tùy chỉnh 2 nút khóa nhanh (%1$s)</string>
+    <string name="quick_lock_presets_dialog_title">Tùy chỉnh 2 nút khóa nhanh</string>
+    <string name="quick_lock_presets_dialog_desc">Đặt thời gian bất kỳ (Phút, Giờ hoặc Ngày) cho 2 nút lớn. Nút Khác luôn mở hộp chọn thêm giờ.</string>
     <string name="quick_lock_preset_slot">Nút %1$d</string>
     <string name="quick_lock_presets_preview">Xem trước: %1$s</string>
-    <string name="toast_quick_lock_presets_saved">Đã cập nhật 4 nút thời gian trên tiện ích.</string>
-    <string name="toast_quick_lock_presets_reset">Đã khôi phục 4 nút mặc định (30p · 1g · 2g · 4g).</string>
+    <string name="toast_quick_lock_presets_saved">Đã cập nhật 2 nút thời gian trên tiện ích.</string>
+    <string name="toast_quick_lock_presets_reset">Đã khôi phục 2 nút mặc định (1g · 4g).</string>
     <string name="toast_quick_lock_preset_invalid">Nút %1$d cần nhập số lớn hơn 0.</string>
 </resources>

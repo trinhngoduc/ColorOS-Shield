@@ -15,8 +15,7 @@ import com.google.android.material.textfield.TextInputEditText
 
 /**
  * Translucent popup Activity launched from the Quick Lock home screen widget.
- * Allows picking any group, choosing a preset (30p / 1g / 2g / 4g / 8g / Hết ngày),
- * or entering custom days/hours/minutes to lock or extend Detox immediately.
+ * Shows the user's 2 custom preset buttons prominently, plus 8g / Hết ngày and custom Ngày/Giờ/Phút.
  */
 class QuickLockGroupActivity : AppCompatActivity() {
 
@@ -100,10 +99,8 @@ class QuickLockGroupActivity : AppCompatActivity() {
     private fun bindPresetButtons() {
         val presets = prefs.getQuickLockPresetsMinutes()
         val presetButtons = listOf(
-            findViewById<MaterialButton>(R.id.btnPreset30m),
-            findViewById<MaterialButton>(R.id.btnPreset1h),
-            findViewById<MaterialButton>(R.id.btnPreset2h),
-            findViewById<MaterialButton>(R.id.btnPreset4h)
+            findViewById<MaterialButton>(R.id.btnPreset1),
+            findViewById<MaterialButton>(R.id.btnPreset2)
         )
         presetButtons.forEachIndexed { idx, button ->
             val mins = presets.getOrElse(idx) { WidgetStateBuilder.DEFAULT_QUICK_LOCK_MINUTES[idx] }
@@ -116,17 +113,17 @@ class QuickLockGroupActivity : AppCompatActivity() {
         groupsScroll.visibility = if (groups.size > 1) View.VISIBLE else View.GONE
         groupsContainer.removeAllViews()
         val density = resources.displayMetrics.density
-        val padH = (12 * density).toInt()
-        val padV = (7 * density).toInt()
-        val gap = (6 * density).toInt()
+        val padH = (14 * density).toInt()
+        val padV = (8 * density).toInt()
+        val gap = (8 * density).toInt()
 
         for (group in groups) {
             val isSelected = group.id == selectedGroupId
             val chip = TextView(this).apply {
                 text = group.name
-                textSize = 12.5f
+                textSize = 13f
                 setPadding(padH, padV, padH, padV)
-                minHeight = (36 * density).toInt()
+                minHeight = (40 * density).toInt()
                 gravity = android.view.Gravity.CENTER
                 setTypeface(typeface, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
                 setBackgroundResource(

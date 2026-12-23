@@ -2,6 +2,7 @@ package com.coloros.shield
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Path
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -41,7 +43,16 @@ class AppBlockerService : AccessibilityService() {
     private var isDismissingOverlay = false
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
+    private enum class FloatingClosePhase {
+        IDLE,
+        WAIT_RECENTS_OPEN,
+        SWIPE_TARGET_CARD,
+        VERIFY_AND_HOME
+    }
+
     private var pendingCloseFloatingPkg: String? = null
+    private var pendingCloseFloatingLabel: String? = null
+    private var floatingClosePhase: FloatingClosePhase = FloatingClosePhase.IDLE
     private var floatingCloseRetryCount: Int = 0
     private var pendingHomeAfterExpand: Boolean = false
 
@@ -55,6 +66,7 @@ class AppBlockerService : AccessibilityService() {
     private val hideOverlayAfterHomeRunnable = object : Runnable {
         override fun run() {
             val targetPkg = pendingCloseFloatingPkg
+            val targetLabel = pendingCloseFloatingLabel.orEmpty()
             val screenW = resources.displayMetrics.widthPixels
             val screenH = resources.displayMetrics.heightPixels
             val currentWindows = try {
@@ -65,61 +77,158 @@ class AppBlockerService : AccessibilityService() {
 
             if (pendingHomeAfterExpand) {
                 pendingHomeAfterExpand = false
-                // App đã được phóng to khỏi cửa sổ nổi -> gửi Home lúc này sẽ thoát sạch, không còn khung nhỏ ở góc
                 performGlobalAction(GLOBAL_ACTION_HOME)
                 mainHandler.postDelayed(this, HIDE_AFTER_HOME_DELAY_MS)
                 return
             }
 
+            when (floatingClosePhase) {
+                FloatingClosePhase.WAIT_RECENTS_OPEN -> {
+                    val recentsOpen = FloatingWindowCloser.isRecentsVisible(currentWindows, packageName)
+                    if (!recentsOpen && floatingCloseRetryCount < 2) {
+                        floatingCloseRetryCount++
+                        mainHandler.postDelayed(this, RECENTS_RETRY_MS)
+                        return
+                    }
+                    // Ẩn lớp phủ sau khi Recents đã mở để cử chỉ vuốt chạm đúng thẻ ứng dụng
+                    if (::overlayBlocker.isInitialized) {
+                        overlayBlocker.hide()
+                    }
+                    floatingClosePhase = FloatingClosePhase.SWIPE_TARGET_CARD
+                    floatingCloseRetryCount = 0
+                    mainHandler.postDelayed(this, RECENTS_SETTLE_MS)
+                    return
+                }
+
+                FloatingClosePhase.SWIPE_TARGET_CARD -> {
+                    if (!targetPkg.isNullOrBlank()) {
+                        val recentsTarget = FloatingWindowCloser.findRecentsTarget(
+                            windows = currentWindows,
+                            ownPackage = packageName,
+                            targetLabel = targetLabel,
+                            screenWidth = screenW,
+                            screenHeight = screenH
+                        )
+                        if (recentsTarget != null) {
+                            // Ưu tiên nút đóng riêng của thẻ (nếu launcher hỗ trợ)
+                            if (FloatingWindowCloser.tryClickCloseNode(recentsTarget.closeNode)) {
+                                floatingClosePhase = FloatingClosePhase.VERIFY_AND_HOME
+                                mainHandler.postDelayed(this, RECENTS_AFTER_DISMISS_MS)
+                                return
+                            }
+                            // ColorOS mặc định dùng cử chỉ vuốt lên trên thẻ để xóa khỏi Lịch sử & tắt cửa sổ nổi
+                            val swipe = FloatingWindowCloser.computeRecentsSwipeUp(
+                                cardLeft = recentsTarget.cardBounds.left,
+                                cardTop = recentsTarget.cardBounds.top,
+                                cardRight = recentsTarget.cardBounds.right,
+                                cardBottom = recentsTarget.cardBounds.bottom,
+                                screenWidth = screenW,
+                                screenHeight = screenH
+                            )
+                            if (swipe != null && dispatchSwipeGesture(swipe)) {
+                                floatingClosePhase = FloatingClosePhase.VERIFY_AND_HOME
+                                mainHandler.postDelayed(this, swipe.durationMs + RECENTS_AFTER_DISMISS_MS)
+                                return
+                            }
+                        }
+
+                        if (floatingCloseRetryCount < 1) {
+                            floatingCloseRetryCount++
+                            mainHandler.postDelayed(this, RECENTS_RETRY_MS)
+                            return
+                        }
+
+                        // Dự phòng cuối nếu không tìm thấy thẻ trong Lịch sử
+                        if (FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, targetPkg, screenW, screenH)) {
+                            floatingClosePhase = FloatingClosePhase.VERIFY_AND_HOME
+                            mainHandler.postDelayed(this, FLOATING_CLOSE_VERIFY_MS)
+                            return
+                        }
+                        if (FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, targetPkg, screenW, screenH)) {
+                            pendingHomeAfterExpand = true
+                            floatingClosePhase = FloatingClosePhase.IDLE
+                            mainHandler.postDelayed(this, FLOATING_EXPAND_WAIT_MS)
+                            return
+                        }
+
+                        // Vẫn không tự đóng được -> quay về và báo người dùng vuốt tắt trong Lịch sử
+                        showFloatingManualWarning(targetPkg)
+                        return
+                    }
+                }
+
+                FloatingClosePhase.VERIFY_AND_HOME -> {
+                    floatingClosePhase = FloatingClosePhase.IDLE
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    mainHandler.postDelayed(this, HIDE_AFTER_HOME_DELAY_MS)
+                    return
+                }
+
+                FloatingClosePhase.IDLE -> Unit
+            }
+
             if (!targetPkg.isNullOrBlank() &&
                 FloatingWindowCloser.hasFloatingWindowForPackage(currentWindows, targetPkg, screenW, screenH)
             ) {
-                if (floatingCloseRetryCount < 1) {
-                    floatingCloseRetryCount++
-                    val closed = FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, targetPkg, screenW, screenH)
-                    if (closed) {
-                        mainHandler.postDelayed(this, FLOATING_CLOSE_VERIFY_MS)
-                        return
-                    }
-                    val expanded = FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, targetPkg, screenW, screenH)
-                    if (expanded) {
-                        pendingHomeAfterExpand = true
-                        mainHandler.postDelayed(this, FLOATING_EXPAND_WAIT_MS)
-                        return
-                    }
-                }
-                // ColorOS không cho tự đóng / phóng to cửa sổ nổi -> KHÔNG bấm Home để khỏi thu nhỏ vào góc, giữ lớp phủ báo vuốt tắt
-                pendingCloseFloatingPkg = null
-                floatingCloseRetryCount = 0
-                pendingHomeAfterExpand = false
-                isDismissingOverlay = false
-                lastEventPackage = targetPkg
-                val nowMs = System.currentTimeMillis()
-                val activeGroup = prefs.findActiveGroupForPackage(targetPkg, nowMs)
-                if (activeGroup != null && ::overlayBlocker.isInitialized) {
-                    val label = OverlayDataFactory.resolveAppLabel(this@AppBlockerService, targetPkg)
-                    val baseData = OverlayDataFactory.buildLaunchData(prefs, targetPkg, label, nowMs, activeGroup)
-                    overlayBlocker.hide()
-                    overlayBlocker.show(
-                        baseData.copy(
-                            floatingWindowNote = getString(R.string.overlay_floating_close_manual_note)
-                        )
-                    )
-                }
+                showFloatingManualWarning(targetPkg)
                 return
             }
 
-            try {
-                if (::overlayBlocker.isInitialized) {
-                    overlayBlocker.hide()
-                }
-            } finally {
-                pendingCloseFloatingPkg = null
-                floatingCloseRetryCount = 0
-                pendingHomeAfterExpand = false
-                lastEventPackage = null
-                isDismissingOverlay = false
+            resetOverlayDismissState()
+        }
+    }
+
+    private fun dispatchSwipeGesture(spec: FloatingWindowCloser.SwipeSpec): Boolean {
+        return try {
+            val path = Path().apply {
+                moveTo(spec.startX, spec.startY)
+                lineTo(spec.endX, spec.endY)
             }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, spec.durationMs))
+                .build()
+            dispatchGesture(gesture, null, mainHandler)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể vuốt tắt thẻ trong Lịch sử: ${t.message}")
+            false
+        }
+    }
+
+    private fun showFloatingManualWarning(targetPkg: String) {
+        pendingCloseFloatingPkg = null
+        pendingCloseFloatingLabel = null
+        floatingClosePhase = FloatingClosePhase.IDLE
+        floatingCloseRetryCount = 0
+        pendingHomeAfterExpand = false
+        isDismissingOverlay = false
+        lastEventPackage = targetPkg
+        val nowMs = System.currentTimeMillis()
+        val activeGroup = prefs.findActiveGroupForPackage(targetPkg, nowMs)
+        if (activeGroup != null && ::overlayBlocker.isInitialized) {
+            val label = OverlayDataFactory.resolveAppLabel(this@AppBlockerService, targetPkg)
+            val baseData = OverlayDataFactory.buildLaunchData(prefs, targetPkg, label, nowMs, activeGroup)
+            overlayBlocker.hide()
+            overlayBlocker.show(
+                baseData.copy(
+                    floatingWindowNote = getString(R.string.overlay_floating_close_manual_note)
+                )
+            )
+        }
+    }
+
+    private fun resetOverlayDismissState() {
+        try {
+            if (::overlayBlocker.isInitialized) {
+                overlayBlocker.hide()
+            }
+        } finally {
+            pendingCloseFloatingPkg = null
+            pendingCloseFloatingLabel = null
+            floatingClosePhase = FloatingClosePhase.IDLE
+            floatingCloseRetryCount = 0
+            pendingHomeAfterExpand = false
+            lastEventPackage = null
+            isDismissingOverlay = false
         }
     }
 
@@ -462,26 +571,25 @@ class AppBlockerService : AccessibilityService() {
 
         if (wasFloating) {
             pendingCloseFloatingPkg = pkg
-            // Tầng 1: Bấm nút đóng × trực tiếp (tuyệt đối KHÔNG gọi Home ngay vì ColorOS sẽ thu nhỏ vào góc)
-            val closed = FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, pkg, screenW, screenH)
-            if (closed) {
-                mainHandler.postDelayed(hideOverlayAfterHomeRunnable, FLOATING_CLOSE_VERIFY_MS)
+            pendingCloseFloatingLabel = label.ifBlank { resolveAppLabel(pkg) }
+            // Trên ColorOS không có nút ×: mở Lịch sử (Recents) và vuốt bỏ đúng thẻ app để tắt hẳn cửa sổ nổi
+            floatingClosePhase = FloatingClosePhase.WAIT_RECENTS_OPEN
+            floatingCloseRetryCount = 0
+            val openedRecents = performGlobalAction(GLOBAL_ACTION_RECENTS)
+            if (openedRecents) {
+                mainHandler.postDelayed(hideOverlayAfterHomeRunnable, RECENTS_OPEN_WAIT_MS)
                 return
             }
-            // Tầng 2: Phóng to khỏi cửa sổ nổi rồi mới gọi Home
-            val expanded = FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, pkg, screenW, screenH)
-            if (expanded) {
-                pendingHomeAfterExpand = true
-                mainHandler.postDelayed(hideOverlayAfterHomeRunnable, FLOATING_EXPAND_WAIT_MS)
-                return
-            }
-            // Không tìm thấy cả × lẫn phóng to -> giữ lớp phủ cảnh báo để tránh thu nhỏ app lơ lửng ở góc
+            // Dự phòng nếu máy từ chối mở Recents
+            floatingClosePhase = FloatingClosePhase.SWIPE_TARGET_CARD
             floatingCloseRetryCount = 1
             mainHandler.postDelayed(hideOverlayAfterHomeRunnable, 120L)
             return
         }
 
         pendingCloseFloatingPkg = null
+        pendingCloseFloatingLabel = null
+        floatingClosePhase = FloatingClosePhase.IDLE
         performGlobalAction(GLOBAL_ACTION_HOME)
         mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
     }
@@ -646,6 +754,10 @@ class AppBlockerService : AccessibilityService() {
         private const val NOTIFICATION_TIMEOUT_MS = 100L
         private const val EVENT_DEBOUNCE_MS = 180L
         private const val HIDE_AFTER_HOME_DELAY_MS = 400L
+        private const val RECENTS_OPEN_WAIT_MS = 420L
+        private const val RECENTS_RETRY_MS = 280L
+        private const val RECENTS_SETTLE_MS = 110L
+        private const val RECENTS_AFTER_DISMISS_MS = 380L
         private const val FLOATING_CLOSE_VERIFY_MS = 420L
         private const val FLOATING_EXPAND_WAIT_MS = 280L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L

@@ -7,7 +7,7 @@
     android:minHeight="52dp"
     android:minResizeWidth="220dp"
     android:minResizeHeight="48dp"
-    android:previewImage="@mipmap/ic_launcher"
+    android:previewImage="@drawable/preview_widget_ql_bar"
     android:previewLayout="@layout/widget_shield_quick_lock_bar"
     android:resizeMode="horizontal"
     android:targetCellWidth="4"
