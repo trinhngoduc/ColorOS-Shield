@@ -102,7 +102,15 @@ object GroupScheduleEditorHelper {
     ) {
         container.removeAllViews()
         val inflater = LayoutInflater.from(context)
-        val overlappingIds = ScheduleHelper.detectOverlappingWindowIds(editWindows)
+        val overlapHintViews = mutableMapOf<String, TextView>()
+
+        fun updateAllOverlapHints() {
+            val overlappingIds = ScheduleHelper.detectOverlappingWindowIds(editWindows)
+            for (win in editWindows) {
+                overlapHintViews[win.id]?.visibility =
+                    if (win.enabled && overlappingIds.contains(win.id)) View.VISIBLE else View.GONE
+            }
+        }
 
         editWindows.forEachIndexed { _, initialWin ->
             val winId = initialWin.id
@@ -114,7 +122,12 @@ object GroupScheduleEditorHelper {
             val btnRemove = winView.findViewById<MaterialButton>(R.id.btnRemoveWindow)
             val etLabel = winView.findViewById<EditText>(R.id.etWindowLabel)
             val btnStart = winView.findViewById<MaterialButton>(R.id.btnWindowStart)
+            val btnSwap = winView.findViewById<MaterialButton>(R.id.btnSwapWindowTime)
+            val tvEndLabel = winView.findViewById<TextView>(R.id.tvWindowEndLabel)
             val btnEnd = winView.findViewById<MaterialButton>(R.id.btnWindowEnd)
+            val layoutSuspicious = winView.findViewById<View>(R.id.layoutSuspiciousOvernightHint)
+            val tvSuspiciousText = winView.findViewById<TextView>(R.id.tvSuspiciousOvernightText)
+            val btnFixSwap = winView.findViewById<MaterialButton>(R.id.btnFixSwapWindowTime)
             val btnAllow = winView.findViewById<MaterialButton>(R.id.btnWinActionAllow)
             val btnMindful = winView.findViewById<MaterialButton>(R.id.btnWinActionMindful)
             val btnStrict = winView.findViewById<MaterialButton>(R.id.btnWinActionStrict)
@@ -122,6 +135,8 @@ object GroupScheduleEditorHelper {
             val btnAllDays = winView.findViewById<TextView>(R.id.btnDaysPresetAll)
             val btnWeekdays = winView.findViewById<TextView>(R.id.btnDaysPresetWeekdays)
             val btnWeekend = winView.findViewById<TextView>(R.id.btnDaysPresetWeekend)
+
+            overlapHintViews[winId] = tvOverlap
 
             val dayChecks = mapOf(
                 Calendar.MONDAY to winView.findViewById<CheckBox>(R.id.cbWinMon),
@@ -133,6 +148,8 @@ object GroupScheduleEditorHelper {
                 Calendar.SUNDAY to winView.findViewById<CheckBox>(R.id.cbWinSun)
             )
 
+            var suppressDayListener = false
+
             fun currentIndex(): Int = editWindows.indexOfFirst { it.id == winId }
 
             fun refreshRowUi() {
@@ -140,15 +157,69 @@ object GroupScheduleEditorHelper {
                 if (idx < 0) return
                 val cur = editWindows[idx]
                 tvTitle.text = "Khung ${idx + 1}"
+                val startMin = cur.startHour * 60 + cur.startMinute
+                val endMin = cur.endHour * 60 + cur.endMinute
+                val isAllDay = startMin == endMin
+                val isOvernight = startMin > endMin
+                val isSuspicious = ScheduleHelper.isSuspiciousOvernight(cur)
                 val durMin = ScheduleHelper.windowDurationMinutes(cur)
-                val overnight = (cur.endHour * 60 + cur.endMinute) < (cur.startHour * 60 + cur.startMinute)
                 val durText = ScheduleHelper.formatDurationHoursMinutes(durMin)
-                tvDuration.text = if (overnight) "· $durText (qua đêm)" else "· $durText"
-                btnStart.text = ScheduleHelper.formatTime(cur.startHour, cur.startMinute)
-                btnEnd.text = ScheduleHelper.formatTime(cur.endHour, cur.endMinute)
+                val startStr = ScheduleHelper.formatTime(cur.startHour, cur.startMinute)
+                val endStr = ScheduleHelper.formatTime(cur.endHour, cur.endMinute)
+
+                tvDuration.text = when {
+                    isAllDay -> "· 24g (cả ngày)"
+                    isOvernight -> "· $durText (qua đêm)"
+                    else -> "· $durText"
+                }
+                tvDuration.setTextColor(
+                    ContextCompat.getColor(
+                        context,
+                        if (isSuspicious) R.color.status_missing else R.color.text_secondary
+                    )
+                )
+
+                tvEndLabel.text = if (isOvernight) "Kết thúc (hôm sau)" else "Kết thúc"
+                tvEndLabel.setTextColor(
+                    ContextCompat.getColor(
+                        context,
+                        if (isSuspicious) R.color.status_missing else R.color.text_secondary
+                    )
+                )
+
+                btnStart.text = startStr
+                btnEnd.text = endStr
+                btnSwap.isEnabled = !isAllDay
+                btnSwap.alpha = if (isAllDay) 0.35f else 1f
+
+                if (isSuspicious) {
+                    val revText = ScheduleHelper.formatDurationHoursMinutes(ScheduleHelper.reversedDurationMinutes(cur))
+                    layoutSuspicious.visibility = View.VISIBLE
+                    tvSuspiciousText.text =
+                        "⚠ Đang tính qua đêm $durText ($startStr hôm nay → $endStr hôm sau). Có phải bạn muốn đặt $endStr → $startStr ($revText)?"
+                    btnFixSwap.text = "⇄ Đổi thành $endStr → $startStr ($revText)"
+                } else {
+                    layoutSuspicious.visibility = View.GONE
+                }
+
                 styleThreeWayButtons(context, btnAllow, btnMindful, btnStrict, cur.action)
                 cardRoot.alpha = if (cur.enabled) 1f else 0.58f
-                tvOverlap.visibility = if (cur.enabled && overlappingIds.contains(cur.id)) View.VISIBLE else View.GONE
+            }
+
+            fun swapStartEndTime() {
+                val idx = currentIndex()
+                if (idx < 0) return
+                val cur = editWindows[idx]
+                editWindows[idx] = cur.copy(
+                    startHour = cur.endHour,
+                    startMinute = cur.endMinute,
+                    endHour = cur.startHour,
+                    endMinute = cur.startMinute
+                )
+                cardRoot.requestFocus()
+                refreshRowUi()
+                updateAllOverlapHints()
+                onChanged()
             }
 
             swEnabled.isChecked = initialWin.enabled
@@ -172,6 +243,7 @@ object GroupScheduleEditorHelper {
                 if (idx >= 0) {
                     editWindows[idx] = editWindows[idx].copy(enabled = isChecked)
                     refreshRowUi()
+                    updateAllOverlapHints()
                     onChanged()
                 }
             }
@@ -190,10 +262,14 @@ object GroupScheduleEditorHelper {
                     val upd = currentIndex()
                     if (upd >= 0) {
                         editWindows[upd] = editWindows[upd].copy(startHour = h, startMinute = m)
-                        renderWindows(context, container, editWindows, onChanged)
+                        cardRoot.requestFocus()
+                        refreshRowUi()
+                        updateAllOverlapHints()
                         onChanged()
                     }
-                }, cur.startHour, cur.startMinute, true).show()
+                }, cur.startHour, cur.startMinute, true).apply {
+                    setTitle("Giờ bắt đầu — Khung ${idx + 1}")
+                }.show()
             }
 
             btnEnd.setOnClickListener {
@@ -204,11 +280,18 @@ object GroupScheduleEditorHelper {
                     val upd = currentIndex()
                     if (upd >= 0) {
                         editWindows[upd] = editWindows[upd].copy(endHour = h, endMinute = m)
-                        renderWindows(context, container, editWindows, onChanged)
+                        cardRoot.requestFocus()
+                        refreshRowUi()
+                        updateAllOverlapHints()
                         onChanged()
                     }
-                }, cur.endHour, cur.endMinute, true).show()
+                }, cur.endHour, cur.endMinute, true).apply {
+                    setTitle("Giờ kết thúc — Khung ${idx + 1}")
+                }.show()
             }
+
+            btnSwap.setOnClickListener { swapStartEndTime() }
+            btnFixSwap.setOnClickListener { swapStartEndTime() }
 
             fun setAction(next: WindowAction) {
                 val idx = currentIndex()
@@ -218,6 +301,7 @@ object GroupScheduleEditorHelper {
                         strictDuringWindow = next == WindowAction.STRICT
                     )
                     refreshRowUi()
+                    updateAllOverlapHints()
                     onChanged()
                 }
             }
@@ -229,11 +313,13 @@ object GroupScheduleEditorHelper {
             for ((day, cb) in dayChecks) {
                 cb.isChecked = initialWin.activeDays.contains(day)
                 cb.setOnCheckedChangeListener { _, isChecked ->
+                    if (suppressDayListener) return@setOnCheckedChangeListener
                     val idx = currentIndex()
                     if (idx >= 0) {
                         val nextDays = editWindows[idx].activeDays.toMutableSet()
                         if (isChecked) nextDays.add(day) else nextDays.remove(day)
                         editWindows[idx] = editWindows[idx].copy(activeDays = nextDays)
+                        updateAllOverlapHints()
                         onChanged()
                     }
                 }
@@ -243,7 +329,12 @@ object GroupScheduleEditorHelper {
                 val idx = currentIndex()
                 if (idx >= 0) {
                     editWindows[idx] = editWindows[idx].copy(activeDays = days)
-                    renderWindows(context, container, editWindows, onChanged)
+                    suppressDayListener = true
+                    for ((day, cb) in dayChecks) {
+                        cb.isChecked = days.contains(day)
+                    }
+                    suppressDayListener = false
+                    updateAllOverlapHints()
                     onChanged()
                 }
             }
@@ -254,5 +345,7 @@ object GroupScheduleEditorHelper {
 
             container.addView(winView)
         }
+
+        updateAllOverlapHints()
     }
 }

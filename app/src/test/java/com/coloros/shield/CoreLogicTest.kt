@@ -227,6 +227,56 @@ class CoreLogicTest {
     }
 
     @Test
+    fun scheduleHelper_detectsSuspiciousOvernightAndYesterdayEndWakeup() {
+        val reversedEvening = ScheduleWindow(
+            id = "rev",
+            startHour = 18, startMinute = 45, endHour = 17, endMinute = 30,
+            activeDays = ScheduleHelper.DAY_ORDER.toSet(),
+            action = WindowAction.MINDFUL
+        )
+        assertTrue(ScheduleHelper.isOvernightWindow(reversedEvening))
+        assertTrue(ScheduleHelper.isSuspiciousOvernight(reversedEvening))
+        assertEquals(22 * 60 + 45, ScheduleHelper.windowDurationMinutes(reversedEvening))
+        assertEquals(75, ScheduleHelper.reversedDurationMinutes(reversedEvening))
+
+        val normalSleep = ScheduleWindow(
+            id = "sleep",
+            startHour = 22, startMinute = 0, endHour = 7, endMinute = 0,
+            activeDays = setOf(Calendar.MONDAY),
+            action = WindowAction.STRICT
+        )
+        assertTrue(ScheduleHelper.isOvernightWindow(normalSleep))
+        assertFalse(ScheduleHelper.isSuspiciousOvernight(normalSleep))
+        assertEquals(9 * 60, ScheduleHelper.windowDurationMinutes(normalSleep))
+
+        // Đang ở 02:00 Thứ Ba, khung ngủ chỉ bật Thứ Hai (22:00→07:00) -> vẫn phải bắt mốc 07:00 sáng Thứ Ba
+        val group = AppGroup(
+            id = "g_sleep",
+            name = "Ngủ",
+            colorKey = "blue",
+            enabled = true,
+            packages = setOf("com.example.app"),
+            rules = ScreenZenRules(BlockMode.MINDFUL, 5, 0, 15, 0, 0),
+            schedule = ScheduleConfig(
+                enabled = true,
+                strictDuringSchedule = true,
+                startHour = 22, startMinute = 0, endHour = 7, endMinute = 0,
+                activeDays = setOf(Calendar.MONDAY),
+                windows = listOf(normalSleep),
+                outsideAction = WindowAction.ALLOW
+            )
+        )
+        val tuesday2am = calAt(Calendar.TUESDAY, 2, 0)
+        val expectedEnd = (tuesday2am.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 7)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        assertEquals(expectedEnd, ScheduleHelper.findNextWindowStartMs(listOf(group), tuesday2am.timeInMillis))
+    }
+
+    @Test
     fun screenZenLogic_enforcesCooldownBetweenSessions() {
         val rules = ScreenZenRules(
             mode = BlockMode.MINDFUL,

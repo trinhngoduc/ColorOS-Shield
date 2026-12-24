@@ -215,6 +215,26 @@ object ScheduleHelper {
         }
     }
 
+    fun isOvernightWindow(window: ScheduleWindow): Boolean {
+        val startMinutes = window.startHour.coerceIn(0, 23) * 60 + window.startMinute.coerceIn(0, 59)
+        val endMinutes = window.endHour.coerceIn(0, 23) * 60 + window.endMinute.coerceIn(0, 59)
+        return startMinutes > endMinutes
+    }
+
+    /**
+     * Khung qua đêm kéo dài hơn 12 giờ (ví dụ 18:45 → 17:30 = 22g45p) thường do người dùng
+     * chọn ngược giờ bắt đầu và kết thúc thay vì đặt khung ngủ qua đêm thông thường (22:00 → 07:00 = 9g).
+     */
+    fun isSuspiciousOvernight(window: ScheduleWindow): Boolean {
+        return isOvernightWindow(window) && windowDurationMinutes(window) > 12 * 60
+    }
+
+    fun reversedDurationMinutes(window: ScheduleWindow): Int {
+        val startMinutes = window.startHour.coerceIn(0, 23) * 60 + window.startMinute.coerceIn(0, 59)
+        val endMinutes = window.endHour.coerceIn(0, 23) * 60 + window.endMinute.coerceIn(0, 59)
+        return if (startMinutes > endMinutes) startMinutes - endMinutes else 0
+    }
+
     fun isWithinWindow(window: ScheduleWindow, calendar: Calendar = Calendar.getInstance()): Boolean {
         if (!window.enabled || window.activeDays.isEmpty()) return false
 
@@ -508,7 +528,7 @@ object ScheduleHelper {
                 if (!win.enabled || win.activeDays.isEmpty()) continue
                 val isAllDay = win.startHour == win.endHour && win.startMinute == win.endMinute
                 val isOvernight = (win.endHour * 60 + win.endMinute) < (win.startHour * 60 + win.startMinute)
-                for (dayOffset in 0..7) {
+                for (dayOffset in -1..7) {
                     val startCal = (baseCal.clone() as Calendar).apply {
                         add(Calendar.DAY_OF_YEAR, dayOffset)
                         set(Calendar.HOUR_OF_DAY, if (isAllDay) 0 else win.startHour)

@@ -6,6 +6,8 @@
     android:layout_height="wrap_content"
     android:layout_marginTop="10dp"
     android:background="@drawable/bg_input_surface"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
     android:orientation="vertical"
     android:padding="12dp">
 
@@ -76,56 +78,134 @@
         android:textColorHint="@color/text_secondary"
         android:textSize="12.5sp" />
 
-    <!-- Chọn giờ bắt đầu -> kết thúc -->
+    <!-- Chọn giờ bắt đầu -> kết thúc (có nhãn rõ ràng và nút đổi chiều ⇄) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:baselineAligned="false"
-        android:gravity="center_vertical"
+        android:gravity="bottom"
         android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnWindowStart"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="08:00"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="3dp"
+                android:text="Bắt đầu"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWindowStart"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:insetTop="2dp"
+                android:insetBottom="2dp"
+                android:text="08:00"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/card_bg"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/divider_soft"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSwapWindowTime"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="Đổi chỗ giờ bắt đầu và giờ kết thúc"
+            android:insetTop="2dp"
+            android:insetBottom="2dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="⇄"
+            android:textColor="@color/accent_primary"
+            android:textSize="17sp"
             android:textStyle="bold"
-            app:backgroundTint="@color/card_bg"
-            app:cornerRadius="12dp"
-            app:strokeColor="@color/divider_soft"
-            app:strokeWidth="1dp" />
+            app:cornerRadius="12dp" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvWindowEndLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginBottom="3dp"
+                android:text="Kết thúc"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWindowEnd"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:insetTop="2dp"
+                android:insetBottom="2dp"
+                android:text="22:00"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/card_bg"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/divider_soft"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Cảnh báo khi chọn ngược giờ (qua đêm > 12h) + nút đổi 1 chạm -->
+    <LinearLayout
+        android:id="@+id/layoutSuspiciousOvernightHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_card_rose"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
 
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/tvSuspiciousOvernightText"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="10dp"
-            android:text="→"
-            android:textColor="@color/text_secondary"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/status_missing"
+            android:textSize="11.5sp" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnWindowEnd"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="0dp"
-            android:layout_height="42dp"
-            android:layout_weight="1"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="22:00"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
+            android:id="@+id/btnFixSwapWindowTime"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="4dp"
+            android:insetTop="4dp"
+            android:insetBottom="4dp"
+            android:textAllCaps="false"
+            android:textColor="@color/status_missing"
+            android:textSize="12sp"
             android:textStyle="bold"
             app:backgroundTint="@color/card_bg"
-            app:cornerRadius="12dp"
-            app:strokeColor="@color/divider_soft"
+            app:cornerRadius="10dp"
+            app:strokeColor="@color/status_missing"
             app:strokeWidth="1dp" />
     </LinearLayout>
 
