@@ -87,21 +87,21 @@ class MainActivity : AppCompatActivity() {
 
     // Tab 3: Per-group Friction Overview, Permissions & ColorOS Setup
     private lateinit var protectionGroupsFrictionContainer: LinearLayout
-    private lateinit var btnModeAccessibility: MaterialButton
-    private lateinit var btnModeUsageStats: MaterialButton
     private lateinit var tvMonitoringModeHint: TextView
-    private lateinit var rowAutoFallbackUsage: View
-    private lateinit var switchAutoFallbackUsage: MaterialSwitch
     private lateinit var rowPermissionUsageAccess: View
     private lateinit var tvUsageAccessStatus: TextView
     private lateinit var btnGrantUsageAccess: MaterialButton
     private lateinit var rowPermissionAccessibility: View
     private lateinit var tvAccessibilityStatus: TextView
     private lateinit var btnGrantAccessibility: MaterialButton
+    private lateinit var rowPermissionOverlay: View
     private lateinit var tvOverlayStatus: TextView
     private lateinit var btnGrantOverlay: MaterialButton
+    private lateinit var rowPermissionBattery: View
     private lateinit var tvBatteryStatus: TextView
     private lateinit var btnGrantBattery: MaterialButton
+    private lateinit var btnToggleGrantedPermissions: MaterialButton
+    private var showGrantedPermissions = false
     private lateinit var btnAutoLaunch: MaterialButton
     private lateinit var btnTestOverlay: MaterialButton
     private lateinit var cardSmartExcludeSubApps: View
@@ -330,21 +330,20 @@ class MainActivity : AppCompatActivity() {
         tvFreeAppsSummary = findViewById(R.id.tvFreeAppsSummary)
 
         protectionGroupsFrictionContainer = findViewById(R.id.protectionGroupsFrictionContainer)
-        btnModeAccessibility = findViewById(R.id.btnModeAccessibility)
-        btnModeUsageStats = findViewById(R.id.btnModeUsageStats)
         tvMonitoringModeHint = findViewById(R.id.tvMonitoringModeHint)
-        rowAutoFallbackUsage = findViewById(R.id.rowAutoFallbackUsage)
-        switchAutoFallbackUsage = findViewById(R.id.switchAutoFallbackUsage)
         rowPermissionUsageAccess = findViewById(R.id.rowPermissionUsageAccess)
         tvUsageAccessStatus = findViewById(R.id.tvUsageAccessStatus)
         btnGrantUsageAccess = findViewById(R.id.btnGrantUsageAccess)
         rowPermissionAccessibility = findViewById(R.id.rowPermissionAccessibility)
         tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         btnGrantAccessibility = findViewById(R.id.btnGrantAccessibility)
+        rowPermissionOverlay = findViewById(R.id.rowPermissionOverlay)
         tvOverlayStatus = findViewById(R.id.tvOverlayStatus)
         btnGrantOverlay = findViewById(R.id.btnGrantOverlay)
+        rowPermissionBattery = findViewById(R.id.rowPermissionBattery)
         tvBatteryStatus = findViewById(R.id.tvBatteryStatus)
         btnGrantBattery = findViewById(R.id.btnGrantBattery)
+        btnToggleGrantedPermissions = findViewById(R.id.btnToggleGrantedPermissions)
         btnAutoLaunch = findViewById(R.id.btnAutoLaunch)
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
         cardSmartExcludeSubApps = findViewById(R.id.cardSmartExcludeSubApps)
@@ -1589,50 +1588,17 @@ class MainActivity : AppCompatActivity() {
     private fun setupProtectionTab() {
         refreshProtectionFrictionOverview()
 
-        fun applyMonitoringMode(mode: MonitoringMode) {
-            prefs.setMonitoringMode(mode)
-            if (mode == MonitoringMode.USAGE_STATS) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }
-                UsageStatsBlockerService.syncState(this)
-                if (!ColorOSIntents.hasUsageStatsPermission(this)) {
-                    Toast.makeText(
-                        this,
-                        "Hãy cấp quyền Truy cập dữ liệu sử dụng để chạy không cần Trợ năng.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } else {
-                UsageStatsBlockerService.syncState(this)
+        btnGrantUsageAccess.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
-            refreshPermissionStatuses()
+            ColorOSIntents.openUsageAccessSettings(this)
         }
 
-        btnModeAccessibility.setOnClickListener { applyMonitoringMode(MonitoringMode.ACCESSIBILITY) }
-        btnModeUsageStats.setOnClickListener { applyMonitoringMode(MonitoringMode.USAGE_STATS) }
-        btnGrantUsageAccess.setOnClickListener { ColorOSIntents.openUsageAccessSettings(this) }
-
-        switchAutoFallbackUsage.isChecked = prefs.isAutoFallbackEnabled()
-        switchAutoFallbackUsage.setOnCheckedChangeListener { _, isChecked ->
-            prefs.setAutoFallbackEnabled(isChecked)
-            if (isChecked) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }
-                if (!ColorOSIntents.hasUsageStatsPermission(this)) {
-                    Toast.makeText(
-                        this,
-                        "Hãy cấp thêm quyền Truy cập dữ liệu sử dụng để sẵn sàng tự dự phòng.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-            UsageStatsBlockerService.syncState(this)
+        btnToggleGrantedPermissions.setOnClickListener {
+            showGrantedPermissions = !showGrantedPermissions
             refreshPermissionStatuses()
         }
 
@@ -2150,99 +2116,152 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshPermissionStatuses() {
-        val mode = prefs.getMonitoringMode()
-        val isUsageMode = mode == MonitoringMode.USAGE_STATS
         val accSettingOn = isAccessibilityServiceEnabled()
         val accAlive = AppBlockerService.isServiceConnected
         val accOk = accSettingOn && accAlive
         val usagePermOk = ColorOSIntents.hasUsageStatsPermission(this)
         val usageAlive = UsageStatsBlockerService.isServiceRunning
-        val usageOk = usagePermOk && (!prefs.isBlockingEnabled() || usageAlive)
         val overlayOk = Settings.canDrawOverlays(this)
         val batteryOk = ColorOSIntents.isIgnoringBatteryOptimizations(this)
+        val blockingEnabled = prefs.isBlockingEnabled()
 
-        // Cập nhật giao diện nút chọn cơ chế phát hiện app
-        fun styleModeBtn(btn: MaterialButton, selected: Boolean) {
-            if (selected) {
-                btn.backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent_primary))
-                btn.strokeColor = ColorStateList.valueOf(getColor(R.color.accent_primary))
-                btn.setTextColor(Color.WHITE)
-            } else {
-                btn.backgroundTintList = ColorStateList.valueOf(getColor(R.color.card_bg))
-                btn.strokeColor = ColorStateList.valueOf(getColor(R.color.divider_soft))
-                btn.setTextColor(getColor(R.color.text_secondary))
-            }
-        }
-        val autoFallback = prefs.isAutoFallbackEnabled()
-        if (switchAutoFallbackUsage.isChecked != autoFallback) {
-            switchAutoFallbackUsage.isChecked = autoFallback
-        }
         val failoverActive = MonitoringModeHelper.isFailoverActive(
-            preferredMode = mode,
+            preferredMode = MonitoringMode.ACCESSIBILITY,
             accessibilityConnected = accAlive,
             usageStatsGranted = usagePermOk,
-            autoFallbackEnabled = autoFallback,
-            blockingEnabled = prefs.isBlockingEnabled()
+            autoFallbackEnabled = true,
+            blockingEnabled = blockingEnabled
         )
 
-        styleModeBtn(btnModeAccessibility, !isUsageMode)
-        styleModeBtn(btnModeUsageStats, isUsageMode)
-        tvMonitoringModeHint.setText(
-            if (isUsageMode) R.string.monitoring_mode_hint_usage else R.string.monitoring_mode_hint_acc
-        )
-        rowAutoFallbackUsage.visibility = if (isUsageMode) View.GONE else View.VISIBLE
-        rowPermissionUsageAccess.visibility = if (isUsageMode || autoFallback) View.VISIBLE else View.GONE
-        rowPermissionAccessibility.visibility = if (isUsageMode) View.GONE else View.VISIBLE
-        cardSmartExcludeSubApps.visibility = if (isUsageMode || failoverActive) View.GONE else View.VISIBLE
+        val usageHealthy = usagePermOk && (!failoverActive || !blockingEnabled || usageAlive)
+        val grantedCount = listOf(accOk, usageHealthy, overlayOk, batteryOk).count { it }
 
-        if (isUsageMode) {
-            cardPermissionsWarning.visibility = if (usagePermOk && overlayOk) View.GONE else View.VISIBLE
-            tvPermWarningSubtitle.setText(R.string.perm_warning_usage_subtitle)
-            if (usagePermOk && prefs.isBlockingEnabled() && !usageAlive) {
+        // Trạng thái gộp bảo vệ 2 lớp tự động (luôn ưu tiên Trợ năng, tự chuyển Dữ liệu sử dụng khi tắt)
+        val (bannerTextRes, bannerBgRes, bannerColorRes) = when {
+            accOk && usagePermOk -> Triple(
+                R.string.two_layer_status_both_ready,
+                R.drawable.bg_card_cream,
+                R.color.accent_dark
+            )
+            accOk && !usagePermOk -> Triple(
+                R.string.two_layer_status_acc_only,
+                R.drawable.bg_card_cream,
+                R.color.accent_dark
+            )
+            failoverActive && (!blockingEnabled || usageAlive) -> Triple(
+                R.string.two_layer_status_usage_failover,
+                R.drawable.bg_card_cream,
+                R.color.accent_dark
+            )
+            failoverActive && blockingEnabled && !usageAlive -> Triple(
+                R.string.two_layer_status_usage_killed,
+                R.drawable.bg_card_rose,
+                R.color.status_warning
+            )
+            !accOk && usagePermOk -> Triple(
+                R.string.two_layer_status_usage_ready_paused,
+                R.drawable.bg_card_cream,
+                R.color.accent_dark
+            )
+            accSettingOn && !accAlive -> Triple(
+                R.string.two_layer_status_acc_killed,
+                R.drawable.bg_card_rose,
+                R.color.status_warning
+            )
+            else -> Triple(
+                R.string.two_layer_status_none,
+                R.drawable.bg_card_rose,
+                R.color.status_missing
+            )
+        }
+        tvMonitoringModeHint.setText(bannerTextRes)
+        tvMonitoringModeHint.setBackgroundResource(bannerBgRes)
+        tvMonitoringModeHint.setTextColor(getColor(bannerColorRes))
+
+        // Cảnh báo ở Tab Tổng quan chỉ hiện khi cả 2 lớp chưa sẵn sàng hoặc thiếu Overlay
+        val protectionCovered = (accOk || failoverActive) && overlayOk
+        cardPermissionsWarning.visibility = if (protectionCovered) View.GONE else View.VISIBLE
+        tvPermWarningSubtitle.setText(
+            when {
+                accSettingOn && !accAlive && !usagePermOk -> R.string.perm_warning_failover_ready
+                accSettingOn && !accAlive -> R.string.perm_warning_killed_subtitle
+                !accOk && !usagePermOk -> R.string.perm_warning_failover_ready
+                else -> R.string.perm_warning_subtitle
+            }
+        )
+
+        cardSmartExcludeSubApps.visibility = if (failoverActive) View.GONE else View.VISIBLE
+
+        // Cập nhật nội dung từng dòng quyền
+        when {
+            failoverActive -> {
+                tvAccessibilityStatus.setText(R.string.status_accessibility_failover)
+                tvAccessibilityStatus.setTextColor(getColor(R.color.accent_primary))
+                btnGrantAccessibility.setText(R.string.btn_open_settings)
+            }
+            accSettingOn && !accAlive -> {
+                tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
+                tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
+                btnGrantAccessibility.setText(R.string.btn_open_settings)
+            }
+            accOk -> {
+                tvAccessibilityStatus.setText(R.string.perm_hint_layer_primary)
+                tvAccessibilityStatus.setTextColor(getColor(R.color.status_ok))
+                btnGrantAccessibility.setText(R.string.btn_open_settings)
+            }
+            else -> {
+                tvAccessibilityStatus.setText(R.string.status_missing)
+                tvAccessibilityStatus.setTextColor(getColor(R.color.status_missing))
+                btnGrantAccessibility.setText(R.string.btn_grant_permission)
+            }
+        }
+
+        when {
+            usagePermOk && failoverActive && blockingEnabled && !usageAlive -> {
                 tvUsageAccessStatus.setText(R.string.status_usage_killed)
                 tvUsageAccessStatus.setTextColor(getColor(R.color.status_warning))
                 btnGrantUsageAccess.setText(R.string.btn_open_settings)
-            } else {
-                applyPermissionRow(usageOk || usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
             }
-        } else {
-            // Nếu đang tự chạy dự phòng Dữ liệu sử dụng (và có Overlay) -> không hiện cảnh báo đỏ!
-            val protectionCovered = (accOk || failoverActive) && overlayOk
-            cardPermissionsWarning.visibility = if (protectionCovered) View.GONE else View.VISIBLE
-            when {
-                failoverActive -> {
-                    tvAccessibilityStatus.setText(R.string.status_accessibility_failover)
-                    tvAccessibilityStatus.setTextColor(getColor(R.color.accent_primary))
-                    btnGrantAccessibility.setText(R.string.btn_open_settings)
-                    applyPermissionRow(true, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
-                }
-                accSettingOn && !accAlive -> {
-                    tvPermWarningSubtitle.setText(
-                        if (autoFallback && !usagePermOk) R.string.perm_warning_failover_ready
-                        else R.string.perm_warning_killed_subtitle
-                    )
-                    tvAccessibilityStatus.setText(R.string.status_accessibility_killed)
-                    tvAccessibilityStatus.setTextColor(getColor(R.color.status_warning))
-                    btnGrantAccessibility.setText(R.string.btn_open_settings)
-                    if (autoFallback) {
-                        applyPermissionRow(usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
-                    }
-                }
-                else -> {
-                    tvPermWarningSubtitle.setText(
-                        if (!accOk && autoFallback && !usagePermOk) R.string.perm_warning_failover_ready
-                        else R.string.perm_warning_subtitle
-                    )
-                    applyPermissionRow(accOk, tvAccessibilityStatus, btnGrantAccessibility, R.string.status_granted, R.string.status_missing)
-                    if (autoFallback) {
-                        applyPermissionRow(usagePermOk, tvUsageAccessStatus, btnGrantUsageAccess, R.string.status_granted, R.string.status_missing)
-                    }
-                }
+            usagePermOk -> {
+                tvUsageAccessStatus.setText(R.string.perm_hint_layer_backup)
+                tvUsageAccessStatus.setTextColor(getColor(R.color.status_ok))
+                btnGrantUsageAccess.setText(R.string.btn_open_settings)
+            }
+            else -> {
+                tvUsageAccessStatus.setText(R.string.perm_hint_missing_backup)
+                tvUsageAccessStatus.setTextColor(getColor(R.color.status_missing))
+                btnGrantUsageAccess.setText(R.string.btn_grant_permission)
             }
         }
 
         applyPermissionRow(overlayOk, tvOverlayStatus, btnGrantOverlay, R.string.status_granted, R.string.status_missing)
         applyPermissionRow(batteryOk, tvBatteryStatus, btnGrantBattery, R.string.status_battery_ok, R.string.status_battery_restricted)
+
+        // Ẩn mặc định các quyền đã bật xong; chỉ hiện các quyền còn thiếu (có nút Xem lại nếu muốn mở cài đặt)
+        rowPermissionAccessibility.visibility = if (!accOk || showGrantedPermissions) View.VISIBLE else View.GONE
+        rowPermissionUsageAccess.visibility = if (!usageHealthy || showGrantedPermissions) View.VISIBLE else View.GONE
+        rowPermissionOverlay.visibility = if (!overlayOk || showGrantedPermissions) View.VISIBLE else View.GONE
+        rowPermissionBattery.visibility = if (!batteryOk || showGrantedPermissions) View.VISIBLE else View.GONE
+
+        if (grantedCount == 0) {
+            btnToggleGrantedPermissions.visibility = View.GONE
+        } else {
+            btnToggleGrantedPermissions.visibility = View.VISIBLE
+            when {
+                showGrantedPermissions -> {
+                    btnToggleGrantedPermissions.text = getString(R.string.perm_toggle_hide_granted, grantedCount)
+                    btnToggleGrantedPermissions.setTextColor(getColor(R.color.text_secondary))
+                }
+                grantedCount == 4 -> {
+                    btnToggleGrantedPermissions.text = getString(R.string.perm_toggle_all_ready, grantedCount, 4)
+                    btnToggleGrantedPermissions.setTextColor(getColor(R.color.status_ok))
+                }
+                else -> {
+                    btnToggleGrantedPermissions.text = getString(R.string.perm_toggle_show_granted, grantedCount, 4)
+                    btnToggleGrantedPermissions.setTextColor(getColor(R.color.text_secondary))
+                }
+            }
+        }
     }
 
     private fun applyPermissionRow(

@@ -99,19 +99,19 @@ class PrefsManager private constructor(context: Context) {
     }
 
     fun getMonitoringMode(): MonitoringMode {
-        return MonitoringMode.fromKey(prefs.getString(KEY_MONITORING_MODE, MonitoringMode.ACCESSIBILITY.key))
+        return MonitoringMode.ACCESSIBILITY
     }
 
-    fun setMonitoringMode(mode: MonitoringMode) {
-        prefs.edit().putString(KEY_MONITORING_MODE, mode.key).apply()
+    fun setMonitoringMode(@Suppress("UNUSED_PARAMETER") mode: MonitoringMode) {
+        prefs.edit().putString(KEY_MONITORING_MODE, MonitoringMode.ACCESSIBILITY.key).apply()
     }
 
     fun isAutoFallbackEnabled(): Boolean {
-        return prefs.getBoolean(KEY_AUTO_FALLBACK_USAGE, true)
+        return true
     }
 
-    fun setAutoFallbackEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUTO_FALLBACK_USAGE, enabled).apply()
+    fun setAutoFallbackEnabled(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_FALLBACK_USAGE, true).apply()
     }
 
     // --- Câu nhắc tỉnh thức & Câu cam kết tùy chỉnh ---
@@ -858,8 +858,8 @@ class PrefsManager private constructor(context: Context) {
                 .putString(KEY_APP_GROUPS_JSON, serializeAppGroups(parsedGroups).toString())
                 .putBoolean(KEY_BLOCKING_ENABLED, root.optBoolean("blockingEnabled", true))
                 .putBoolean(KEY_SMART_EXCLUDE_SUB_APPS, root.optBoolean("smartExcludeSubApps", true))
-                .putString(KEY_MONITORING_MODE, MonitoringMode.fromKey(root.optString("monitoringMode", null)).key)
-                .putBoolean(KEY_AUTO_FALLBACK_USAGE, root.optBoolean("autoFallbackUsage", true))
+                .putString(KEY_MONITORING_MODE, MonitoringMode.ACCESSIBILITY.key)
+                .putBoolean(KEY_AUTO_FALLBACK_USAGE, true)
                 .putLong(KEY_PAUSED_UNTIL_MS, 0L)
                 .putString(KEY_BLOCK_HISTORY_JSON, serializeHistory(sanitizedHistory).toString())
                 .putInt(KEY_STREAK_DAYS, root.optInt("streakDays", 0).coerceAtLeast(0))
