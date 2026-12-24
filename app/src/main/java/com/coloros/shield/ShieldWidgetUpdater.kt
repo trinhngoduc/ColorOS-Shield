@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.widget.ImageView
@@ -116,10 +117,17 @@ object ShieldWidgetUpdater {
         val presets = snapshot.quickLockPresetsMinutes
         val chipIds = intArrayOf(R.id.btnQLBar_1, R.id.btnQLBar_2)
         val openGroupsPi = openTabPendingIntent(context, REQ_OPEN_GROUPS, MainActivity.TAB_GROUPS)
+        val prefs = PrefsManager.getInstance(context)
 
         for (id in ids) {
             val rv = RemoteViews(context.packageName, R.layout.widget_shield_quick_lock_bar)
-            val item = snapshot.topGroups.firstOrNull()
+            val pinnedId = prefs.getQuickLockBarGroupId(id)
+            val item = (if (!pinnedId.isNullOrBlank()) {
+                snapshot.allGroups.firstOrNull { it.id == pinnedId }
+            } else {
+                null
+            }) ?: snapshot.allGroups.firstOrNull() ?: snapshot.topGroups.firstOrNull()
+
             if (item == null) {
                 rv.setViewVisibility(R.id.dotQuickLockBar, View.GONE)
                 rv.setTextViewText(R.id.tvQuickLockBarName, context.getString(R.string.widget_groups_empty))
@@ -147,10 +155,17 @@ object ShieldWidgetUpdater {
                 }
                 rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.VISIBLE)
 
+                val dialogIntent = QuickLockGroupActivity.createIntent(
+                    context = context,
+                    groupId = item.id,
+                    appWidgetId = id
+                ).apply {
+                    data = Uri.parse("colorosshield://qlbar/$id/dialog")
+                }
                 val dialogPi = PendingIntent.getActivity(
                     context,
                     REQ_QL_BAR_DIALOG,
-                    QuickLockGroupActivity.createIntent(context, item.id),
+                    dialogIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 rv.setOnClickPendingIntent(R.id.widgetQuickLockBarRoot, dialogPi)
@@ -175,11 +190,12 @@ object ShieldWidgetUpdater {
                     rv.setOnClickPendingIntent(
                         chipId,
                         quickLockBroadcastPendingIntent(
-                            context,
-                            REQ_QL_BAR_BASE + slotIdx,
-                            item.id,
-                            mins,
-                            ShieldQuickLockBarWidgetProvider::class.java
+                            context = context,
+                            requestCode = REQ_QL_BAR_BASE + slotIdx,
+                            groupId = item.id,
+                            durationMinutes = mins,
+                            providerClass = ShieldQuickLockBarWidgetProvider::class.java,
+                            dataUri = Uri.parse("colorosshield://qlbar/$id/slot/$slotIdx")
                         )
                     )
                 }
@@ -521,7 +537,6 @@ object ShieldWidgetUpdater {
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     rv.setOnClickPendingIntent(rowIds[rowIdx], openGroupDialogPi)
-                    rv.setOnClickPendingIntent(rowIds[rowIdx], openGroupDialogPi)
                     rv.setOnClickPendingIntent(headerIds[rowIdx], openGroupDialogPi)
                     rv.setOnClickPendingIntent(moreIds[rowIdx], openGroupDialogPi)
 
@@ -562,12 +577,16 @@ object ShieldWidgetUpdater {
         requestCode: Int,
         groupId: String,
         durationMinutes: Int,
-        providerClass: Class<*> = ShieldQuickLockWidgetProvider::class.java
+        providerClass: Class<*> = ShieldQuickLockWidgetProvider::class.java,
+        dataUri: Uri? = null
     ): PendingIntent {
         val intent = Intent(context, providerClass).apply {
             action = ACTION_QUICK_LOCK_GROUP
             putExtra(EXTRA_GROUP_ID, groupId)
             putExtra(EXTRA_DURATION_MINUTES, durationMinutes)
+            if (dataUri != null) {
+                data = dataUri
+            }
         }
         return PendingIntent.getBroadcast(
             context,

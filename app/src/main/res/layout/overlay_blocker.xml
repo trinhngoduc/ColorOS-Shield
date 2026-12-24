@@ -12,8 +12,8 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="24dp">
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -22,15 +22,15 @@
             android:background="@drawable/bg_overlay_card"
             android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:paddingHorizontal="22dp"
-            android:paddingTop="18dp"
-            android:paddingBottom="22dp">
+            android:paddingHorizontal="18dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="16dp">
 
-            <!-- Quả cầu ánh sáng Indigo hòa vào nền #12192C không đường viền -->
+            <!-- Quả cầu ánh sáng Indigo gọn gàng để cả lịch giờ lẫn nút bấm vừa 1 màn hình -->
             <ImageView
                 android:id="@+id/ivOverlayOrb"
-                android:layout_width="176dp"
-                android:layout_height="132dp"
+                android:layout_width="108dp"
+                android:layout_height="76dp"
                 android:contentDescription="@string/app_name"
                 android:scaleType="fitCenter"
                 android:src="@drawable/img_focus_orb_1797935349171" />
@@ -40,14 +40,14 @@
                 android:id="@+id/tvOverlayTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:background="@drawable/bg_overlay_pill"
                 android:letterSpacing="0.04"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="5dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="4dp"
                 android:text="@string/overlay_title_mindful"
                 android:textColor="@color/overlay_pill_text"
-                android:textSize="11.5sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <!-- Tên ứng dụng nổi bật trắng sáng -->
@@ -55,10 +55,12 @@
                 android:id="@+id/tvBlockedAppName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="8dp"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:maxLines="1"
                 android:textColor="@color/overlay_text_primary"
-                android:textSize="27sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <!-- Thống kê nhóm & lượt mở hôm nay dạng chip gọn -->
@@ -66,25 +68,27 @@
                 android:id="@+id/tvOverlayContextMeta"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="6dp"
                 android:background="@drawable/bg_overlay_glass_panel"
+                android:ellipsize="end"
                 android:gravity="center"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="5dp"
+                android:maxLines="1"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
                 android:textColor="@color/overlay_text_secondary"
-                android:textSize="11.5sp" />
+                android:textSize="11sp" />
 
-            <!-- Thẻ lịch giờ gọn: chỉ hiện giờ bắt đầu–kết thúc và mốc mở lại theo phút -->
+            <!-- Thẻ lịch giờ gọn -->
             <LinearLayout
                 android:id="@+id/layoutScheduleCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_overlay_glass_panel"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="11dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
                 android:visibility="gone">
 
                 <TextView
@@ -95,13 +99,13 @@
                     android:gravity="center"
                     android:maxLines="1"
                     android:textColor="@color/overlay_text_primary"
-                    android:textSize="15sp"
+                    android:textSize="13.5sp"
                     android:textStyle="bold" />
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginVertical="8dp"
+                    android:layout_marginVertical="5dp"
                     android:background="#263156" />
 
                 <TextView
@@ -110,9 +114,9 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:gravity="center"
-                    android:maxLines="2"
+                    android:maxLines="1"
                     android:textColor="@color/overlay_accent_bright"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -121,14 +125,14 @@
                 android:id="@+id/tvFloatingCloseNote"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_overlay_glass_panel"
                 android:gravity="center"
-                android:lineSpacingExtra="2dp"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp"
+                android:lineSpacingExtra="1dp"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="6dp"
                 android:textColor="@color/overlay_warning_text"
-                android:textSize="11.5sp"
+                android:textSize="11sp"
                 android:visibility="gone" />
 
             <!-- Câu hỏi tỉnh thức / thông điệp chính -->
@@ -136,24 +140,25 @@
                 android:id="@+id/tvOverlayMessage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:lineSpacingExtra="4dp"
-                android:paddingHorizontal="6dp"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="3"
+                android:paddingHorizontal="4dp"
                 android:textColor="#D8E0F5"
-                android:textSize="15sp" />
+                android:textSize="13.5sp" />
 
-            <!-- GIAI ĐOẠN 1: Đếm ngược hít thở trong panel kính mờ -->
+            <!-- GIAI ĐOẠN 1: Đếm ngược hít thở -->
             <LinearLayout
                 android:id="@+id/layoutPauseSection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_overlay_glass_panel"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:paddingHorizontal="18dp"
-                android:paddingVertical="16dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="12dp"
                 android:visibility="gone">
 
                 <TextView
@@ -162,7 +167,7 @@
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:textColor="@color/overlay_pill_text"
-                    android:textSize="15.5sp"
+                    android:textSize="14.5sp"
                     android:textStyle="bold" />
 
                 <ProgressBar
@@ -170,7 +175,7 @@
                     style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
                     android:layout_height="8dp"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:progressDrawable="@drawable/bg_overlay_progress" />
             </LinearLayout>
 
@@ -179,10 +184,10 @@
                 android:id="@+id/layoutUnlockSection"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_overlay_glass_panel"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="12dp">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -190,20 +195,20 @@
                     android:gravity="center"
                     android:text="@string/overlay_pick_minutes_label"
                     android:textColor="@color/overlay_text_secondary"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnPreset1"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="40dp"
                         android:layout_marginEnd="3dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
@@ -212,10 +217,10 @@
                         android:padding="0dp"
                         android:text="1p"
                         android:textColor="@color/overlay_text_primary"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         app:backgroundTint="@color/overlay_card_bg"
-                        app:cornerRadius="14dp"
+                        app:cornerRadius="12dp"
                         app:strokeColor="#34416E"
                         app:strokeWidth="1dp" />
 
@@ -223,7 +228,7 @@
                         android:id="@+id/btnPreset3"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="40dp"
                         android:layout_marginHorizontal="2dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
@@ -232,10 +237,10 @@
                         android:padding="0dp"
                         android:text="3p"
                         android:textColor="@color/overlay_text_primary"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         app:backgroundTint="@color/overlay_card_bg"
-                        app:cornerRadius="14dp"
+                        app:cornerRadius="12dp"
                         app:strokeColor="#34416E"
                         app:strokeWidth="1dp" />
 
@@ -243,7 +248,7 @@
                         android:id="@+id/btnPreset5"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="40dp"
                         android:layout_marginHorizontal="2dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
@@ -252,10 +257,10 @@
                         android:padding="0dp"
                         android:text="5p"
                         android:textColor="@color/overlay_text_primary"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         app:backgroundTint="@color/overlay_card_bg"
-                        app:cornerRadius="14dp"
+                        app:cornerRadius="12dp"
                         app:strokeColor="#34416E"
                         app:strokeWidth="1dp" />
 
@@ -263,7 +268,7 @@
                         android:id="@+id/btnPreset10"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="40dp"
                         android:layout_marginHorizontal="2dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
@@ -272,10 +277,10 @@
                         android:padding="0dp"
                         android:text="10p"
                         android:textColor="@color/overlay_text_primary"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         app:backgroundTint="@color/overlay_card_bg"
-                        app:cornerRadius="14dp"
+                        app:cornerRadius="12dp"
                         app:strokeColor="#34416E"
                         app:strokeWidth="1dp" />
 
@@ -283,7 +288,7 @@
                         android:id="@+id/btnPreset15"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="40dp"
                         android:layout_marginStart="3dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
@@ -292,10 +297,10 @@
                         android:padding="0dp"
                         android:text="15p"
                         android:textColor="@color/overlay_text_primary"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         android:textStyle="bold"
                         app:backgroundTint="@color/overlay_card_bg"
-                        app:cornerRadius="14dp"
+                        app:cornerRadius="12dp"
                         app:strokeColor="#34416E"
                         app:strokeWidth="1dp" />
                 </LinearLayout>
@@ -303,8 +308,8 @@
                 <EditText
                     android:id="@+id/etSessionMinutes"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="12dp"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_overlay_input"
                     android:gravity="center"
                     android:hint="@string/overlay_hint_custom_minutes"
@@ -313,48 +318,48 @@
                     android:maxLength="3"
                     android:textColor="@color/overlay_text_primary"
                     android:textColorHint="@color/overlay_text_secondary"
-                    android:textSize="18sp"
+                    android:textSize="16.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/tvSessionBudgetHint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="6dp"
                     android:gravity="center"
                     android:textColor="@color/overlay_text_secondary"
-                    android:textSize="11.5sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Nút hành động chính: Trắng tương phản cao (kiểu Opal / Apple Focus) -->
+            <!-- Nút hành động chính -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOverlayGoHome"
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
-                android:layout_marginTop="20dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="12dp"
                 android:elevation="0dp"
                 android:text="@string/overlay_button_turn_back"
                 android:textAllCaps="false"
                 android:textColor="#0F172A"
-                android:textSize="15sp"
+                android:textSize="14.5sp"
                 android:textStyle="bold"
                 app:backgroundTint="#F8FAFC"
-                app:cornerRadius="27dp" />
+                app:cornerRadius="24dp" />
 
             <!-- Nút phụ kính mờ tinh tế -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOverlayUnlock"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="46dp"
+                android:layout_marginTop="8dp"
                 android:text="@string/overlay_button_enter_minutes"
                 android:textAllCaps="false"
                 android:textColor="@color/overlay_pill_text"
                 android:textSize="13.5sp"
                 android:textStyle="bold"
                 app:backgroundTint="#1E2747"
-                app:cornerRadius="24dp"
+                app:cornerRadius="23dp"
                 app:strokeColor="#3A497D"
                 app:strokeWidth="1dp" />
 

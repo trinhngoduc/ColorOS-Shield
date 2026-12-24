@@ -18,6 +18,11 @@ class ShieldQuickLockBarWidgetProvider : AppWidgetProvider() {
             super.onReceive(context, intent)
         }
     }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        PrefsManager.getInstance(context).removeQuickLockBarGroupIds(appWidgetIds)
+    }
 }
 
 /**

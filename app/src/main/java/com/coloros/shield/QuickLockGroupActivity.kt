@@ -1,5 +1,6 @@
 package com.coloros.shield
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -38,6 +39,7 @@ class QuickLockGroupActivity : AppCompatActivity() {
     private lateinit var tvSubtitle: TextView
     private lateinit var groupsScroll: View
     private lateinit var groupsContainer: LinearLayout
+    private lateinit var tvBarPinHint: TextView
     private lateinit var btnPreset1: MaterialButton
     private lateinit var btnPreset2: MaterialButton
     private lateinit var btnPreset8h: MaterialButton
@@ -49,6 +51,7 @@ class QuickLockGroupActivity : AppCompatActivity() {
 
     private var groups: List<AppGroup> = emptyList()
     private var selectedGroupId: String? = null
+    private var targetBarWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var isStandalonePresetsMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +67,7 @@ class QuickLockGroupActivity : AppCompatActivity() {
         tvSubtitle = findViewById(R.id.tvQuickLockDialogSubtitle)
         groupsScroll = findViewById(R.id.scrollQuickLockGroups)
         groupsContainer = findViewById(R.id.quickLockGroupsContainer)
+        tvBarPinHint = findViewById(R.id.tvQuickLockBarPinHint)
         btnPreset1 = findViewById(R.id.btnPreset1)
         btnPreset2 = findViewById(R.id.btnPreset2)
         btnPreset8h = findViewById(R.id.btnPreset8h)
@@ -138,6 +142,7 @@ class QuickLockGroupActivity : AppCompatActivity() {
         val openPresetsEditor = incoming?.getBooleanExtra(EXTRA_OPEN_PRESETS_EDITOR, false) == true
         if (openPresetsEditor) {
             isStandalonePresetsMode = true
+            targetBarWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
             // Avoid stacking two visible dialogs/scrims when launched from the widget's "Chỉnh nút" pill.
             scrim.setBackgroundColor(Color.TRANSPARENT)
             card.visibility = View.GONE
@@ -152,6 +157,10 @@ class QuickLockGroupActivity : AppCompatActivity() {
         isStandalonePresetsMode = false
         scrim.setBackgroundColor(Color.parseColor("#80070B16"))
         card.visibility = View.VISIBLE
+        targetBarWidgetId = incoming?.getIntExtra(
+            EXTRA_APP_WIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID
+        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         val initialGroupId = incoming?.getStringExtra(EXTRA_GROUP_ID)
         selectedGroupId = initialGroupId ?: selectedGroupId
         reloadGroupsAndUi()
@@ -234,6 +243,13 @@ class QuickLockGroupActivity : AppCompatActivity() {
 
     private fun renderGroupChips() {
         groupsScroll.visibility = if (groups.size > 1) View.VISIBLE else View.GONE
+        tvBarPinHint.visibility = if (
+            groups.size > 1 && targetBarWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         groupsContainer.removeAllViews()
         val density = resources.displayMetrics.density
         val padH = (12 * density).toInt()
@@ -253,6 +269,10 @@ class QuickLockGroupActivity : AppCompatActivity() {
                 }
                 setOnClickListener {
                     selectedGroupId = group.id
+                    if (targetBarWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                        prefs.saveQuickLockBarGroupId(targetBarWidgetId, group.id)
+                        ShieldWidgetUpdater.requestRefresh(this@QuickLockGroupActivity)
+                    }
                     renderGroupChips()
                     renderSelectedGroupInfo()
                     bindPresetButtons()
@@ -398,8 +418,14 @@ class QuickLockGroupActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_GROUP_ID = "extra_quick_lock_group_id"
         const val EXTRA_OPEN_PRESETS_EDITOR = "extra_open_presets_editor"
+        const val EXTRA_APP_WIDGET_ID = "extra_quick_lock_app_widget_id"
 
-        fun createIntent(context: Context, groupId: String?, openPresetsEditor: Boolean = false): Intent {
+        fun createIntent(
+            context: Context,
+            groupId: String?,
+            openPresetsEditor: Boolean = false,
+            appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+        ): Intent {
             return Intent(context, QuickLockGroupActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 if (!groupId.isNullOrBlank()) {
@@ -407,6 +433,9 @@ class QuickLockGroupActivity : AppCompatActivity() {
                 }
                 if (openPresetsEditor) {
                     putExtra(EXTRA_OPEN_PRESETS_EDITOR, true)
+                }
+                if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    putExtra(EXTRA_APP_WIDGET_ID, appWidgetId)
                 }
             }
         }

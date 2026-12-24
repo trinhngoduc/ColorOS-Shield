@@ -110,16 +110,27 @@ object QuickLockPresetsDialogHelper {
             selectedUnits.add(initialUnit)
 
             // 2-row card so number box and Phút/Giờ/Ngày segmented tabs always stay on 1 clean line
+            val isHorizontal = rowsContainer.orientation == LinearLayout.HORIZONTAL
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundResource(R.drawable.bg_widget_row_surface)
                 val pad = (12 * density).toInt()
                 setPadding(pad, pad, pad, pad)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    if (i > 0) topMargin = (10 * density).toInt()
+                layoutParams = if (isHorizontal) {
+                    LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    ).apply {
+                        if (i > 0) marginStart = (10 * density).toInt()
+                    }
+                } else {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        if (i > 0) topMargin = (10 * density).toInt()
+                    }
                 }
             }
 
@@ -280,9 +291,10 @@ object QuickLockPresetsDialogHelper {
         }
 
         dialog.show()
-        // Give the dialog comfortable breathing room on 360dp phones so Phút/Giờ/Ngày never crowd
-        val targetWidth = (context.resources.displayMetrics.widthPixels - (28 * density).toInt())
-            .coerceAtMost((420 * density).toInt())
+        val dm = context.resources.displayMetrics
+        val isLandscape = dm.widthPixels > dm.heightPixels
+        val maxW = if (isLandscape) (660 * density).toInt() else (420 * density).toInt()
+        val targetWidth = (dm.widthPixels - (28 * density).toInt()).coerceAtMost(maxW)
         dialog.window?.setLayout(targetWidth, WindowManager.LayoutParams.WRAP_CONTENT)
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
