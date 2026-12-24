@@ -172,6 +172,49 @@ class PrefsManager private constructor(context: Context) {
         ShieldWidgetUpdater.requestRefresh(appContext)
     }
 
+    // --- Ghim nhóm hiển thị riêng cho từng tiện ích 2×1 ---
+    fun getQuickLockBarGroupId(appWidgetId: Int): String? {
+        if (appWidgetId == android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID) return null
+        val raw = prefs.getString(KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON, null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            obj.optString(appWidgetId.toString()).takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveQuickLockBarGroupId(appWidgetId: Int, groupId: String) {
+        if (appWidgetId == android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID || groupId.isBlank()) return
+        val obj = try {
+            JSONObject(prefs.getString(KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON, null) ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        obj.put(appWidgetId.toString(), groupId)
+        prefs.edit().putString(KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON, obj.toString()).apply()
+    }
+
+    fun removeQuickLockBarGroupIds(appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
+        val raw = prefs.getString(KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON, null) ?: return
+        val obj = try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            return
+        }
+        var changed = false
+        for (id in appWidgetIds) {
+            if (obj.has(id.toString())) {
+                obj.remove(id.toString())
+                changed = true
+            }
+        }
+        if (changed) {
+            prefs.edit().putString(KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON, obj.toString()).apply()
+        }
+    }
+
     private fun readStringListJson(key: String): List<String> {
         val raw = prefs.getString(key, null) ?: return emptyList()
         return try {
@@ -1166,6 +1209,7 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_CUSTOM_PROMPTS_JSON = "custom_prompts_json"
         const val KEY_CUSTOM_PHRASES_JSON = "custom_phrases_json"
         const val KEY_QUICK_LOCK_PRESETS_JSON = "quick_lock_presets_json"
+        const val KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON = "quick_lock_bar_widget_groups_json"
         const val KEY_BLOCK_HISTORY_JSON = "block_history_json"
         const val KEY_SMART_EXCLUDE_SUB_APPS = "smart_exclude_sub_apps"
         const val KEY_MONITORING_MODE = "monitoring_mode"

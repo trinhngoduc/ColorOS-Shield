@@ -38,7 +38,8 @@ data class WidgetSnapshot(
     val largeGroups: List<WidgetGroupRow>,
     val hiddenGroupsCount: Int,
     val hiddenLargeGroupsCount: Int,
-    val quickLockPresetsMinutes: List<Int>
+    val quickLockPresetsMinutes: List<Int>,
+    val allGroups: List<WidgetGroupRow> = largeGroups
 )
 
 /**
@@ -240,7 +241,8 @@ object WidgetStateBuilder {
             largeGroups = largeGroups,
             hiddenGroupsCount = hiddenGroupsCount,
             hiddenLargeGroupsCount = hiddenLargeGroupsCount,
-            quickLockPresetsMinutes = sanitizedPresets
+            quickLockPresetsMinutes = sanitizedPresets,
+            allGroups = rankedGroups.map { it.second }
         )
     }
 
