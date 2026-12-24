@@ -147,13 +147,14 @@ object ShieldWidgetUpdater {
                     )
                 )
                 if (item.isDetoxActive) {
-                    val shortRem = item.statusText.removePrefix("Detox ").trim()
+                    val shortRem = item.statusText.removePrefix("Detox ").replace(" ", "").trim()
                     rv.setViewVisibility(R.id.tvQuickLockBarDetox, View.VISIBLE)
                     rv.setTextViewText(R.id.tvQuickLockBarDetox, shortRem)
+                    rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.GONE)
                 } else {
                     rv.setViewVisibility(R.id.tvQuickLockBarDetox, View.GONE)
+                    rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.VISIBLE)
                 }
-                rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.VISIBLE)
 
                 val dialogIntent = QuickLockGroupActivity.createIntent(
                     context = context,
@@ -320,11 +321,14 @@ object ShieldWidgetUpdater {
             1 -> {
                 val item = source.first()
                 val tvDetox = view.findViewById<TextView?>(R.id.tvQuickLockBarDetox)
+                val tvChevron = view.findViewById<View?>(R.id.tvQuickLockBarChevron)
                 if (item.isDetoxActive) {
                     tvDetox?.visibility = View.VISIBLE
-                    tvDetox?.text = item.statusText.removePrefix("Detox ").trim()
+                    tvDetox?.text = item.statusText.removePrefix("Detox ").replace(" ", "").trim()
+                    tvChevron?.visibility = View.GONE
                 } else {
                     tvDetox?.visibility = View.GONE
+                    tvChevron?.visibility = View.VISIBLE
                 }
                 bindPreviewRow(
                     context = context,

@@ -12,6 +12,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -37,7 +38,7 @@ class QuickLockGroupActivity : AppCompatActivity() {
     private lateinit var tvTitle: TextView
     private lateinit var tvStatusBadge: TextView
     private lateinit var tvSubtitle: TextView
-    private lateinit var groupsScroll: View
+    private lateinit var groupsScroll: HorizontalScrollView
     private lateinit var groupsContainer: LinearLayout
     private lateinit var tvBarPinHint: TextView
     private lateinit var btnPreset1: MaterialButton
@@ -252,10 +253,11 @@ class QuickLockGroupActivity : AppCompatActivity() {
         }
         groupsContainer.removeAllViews()
         val density = resources.displayMetrics.density
-        val padH = (12 * density).toInt()
+        val padH = (10 * density).toInt()
         val padV = (7 * density).toInt()
-        val gap = (8 * density).toInt()
+        val gap = (6 * density).toInt()
         val dotSize = (8 * density).toInt()
+        var selectedView: View? = null
 
         for (group in groups) {
             val isSelected = group.id == selectedGroupId
@@ -305,7 +307,7 @@ class QuickLockGroupActivity : AppCompatActivity() {
 
             val label = TextView(this).apply {
                 text = group.name
-                textSize = 13f
+                textSize = 12.5f
                 maxLines = 1
                 includeFontPadding = false
                 setTypeface(typeface, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
@@ -320,7 +322,16 @@ class QuickLockGroupActivity : AppCompatActivity() {
             pill.addView(dot)
             pill.addView(label)
             touchWrapper.addView(pill)
+            if (isSelected) selectedView = touchWrapper
             groupsContainer.addView(touchWrapper)
+        }
+
+        val targetChip = selectedView
+        if (targetChip != null) {
+            groupsScroll.post {
+                val targetX = (targetChip.left - (groupsScroll.width - targetChip.width) / 2).coerceAtLeast(0)
+                groupsScroll.smoothScrollTo(targetX, 0)
+            }
         }
     }
 
@@ -378,18 +389,21 @@ class QuickLockGroupActivity : AppCompatActivity() {
     private fun updateConfirmButtonState() {
         val isDetox = isSelectedGroupDetoxNow()
         val durationMs = readCustomDurationMs()
-        btnConfirm.backgroundTintList = ColorStateList.valueOf(
-            getColor(if (isDetox) R.color.status_missing else R.color.accent_primary)
-        )
         if (durationMs < 60_000L) {
             btnConfirm.isEnabled = false
-            btnConfirm.alpha = 0.55f
+            btnConfirm.alpha = 1f
+            btnConfirm.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#E8ECF4"))
+            btnConfirm.setTextColor(Color.parseColor("#64748B"))
             btnConfirm.text = getString(
                 if (isDetox) R.string.btn_quick_lock_enter_extend else R.string.btn_quick_lock_enter_duration
             )
         } else {
             btnConfirm.isEnabled = true
             btnConfirm.alpha = 1f
+            btnConfirm.backgroundTintList = ColorStateList.valueOf(
+                getColor(if (isDetox) R.color.status_missing else R.color.accent_primary)
+            )
+            btnConfirm.setTextColor(Color.WHITE)
             val totalLabel = GroupTimerHelper.formatRemainingDuration(durationMs)
             btnConfirm.text = getString(
                 if (isDetox) R.string.btn_quick_lock_extend_duration else R.string.btn_quick_lock_confirm_duration,

@@ -1,42 +1,31 @@
 package com.coloros.shield
 
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
-import android.animation.ValueAnimator
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
+import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.Build
-import android.os.CountDownTimer
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.Editable
-import android.text.TextWatcher
 import android.util.Log
 import android.view.ContextThemeWrapper
+import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.widget.EditText
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
+import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.button.MaterialButton
 
 /**
  * Lớp phủ toàn màn hình (TYPE_APPLICATION_OVERLAY) thiết kế lại theo phong cách ScreenZen:
- * - Giai đoạn 1: Đếm ngược hít thở + câu hỏi nhắc nhở tỉnh thức + thống kê hôm nay.
- * - Giai đoạn 2: Chọn nhanh (1p, 3p, 5p, 10p, 15p) hoặc NHẬP số phút mong muốn.
- * - Hết giờ phiên: AppBlockerService tự bật lại lớp phủ này ngay lập tức.
+ * - Tự nhận đúng hướng ngang/dọc theo màn hình thực tế (không bị kẹt cache hướng của Service).
+ * - Phủ kín màu nền ở cả vùng tai thỏ/thanh điều hướng để không lộ ứng dụng bên dưới.
  */
 class OverlayBlocker(
     private val context: Context,
@@ -63,7 +52,6 @@ class OverlayBlocker(
             return false
         }
 
-        // Nguyên tắc 2: Đã mở thì dừng ngay — không addView(), không updateViewLayout().
         if (currentlyShowing || overlayView != null) {
             return false
         }
@@ -73,14 +61,15 @@ class OverlayBlocker(
             return false
         }
 
-        val themedContext = ContextThemeWrapper(context, R.style.Theme_ColorOSShield)
-        val contentView = LayoutInflater.from(themedContext).inflate(R.layout.overlay_blocker, null)
+        val isLandscape = isDisplayCurrentlyLandscape()
+        val configContext = createOrientedThemedContext(isLandscape)
+        val contentView = LayoutInflater.from(configContext).inflate(R.layout.overlay_blocker, null)
 
         val handleBackAction: () -> Unit = {
             onTurnBackHomeRequested(data.packageName, data.appLabel, data.unlockAllowed && !data.isPreviewMode)
         }
 
-        val view = object : android.widget.FrameLayout(themedContext) {
+        val view = object : FrameLayout(configContext) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
                     handleBackAction()
@@ -89,11 +78,13 @@ class OverlayBlocker(
                 return super.dispatchKeyEvent(event)
             }
         }.apply {
+            // Paint solid dark scrim behind cutout/system-bar insets so the blocked game never peeks through.
+            setBackgroundColor(ContextCompat.getColor(configContext, R.color.overlay_scrim))
             addView(
                 contentView,
-                android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
                 )
             )
             isClickable = true
@@ -116,14 +107,14 @@ class OverlayBlocker(
             onUnlockMinutesRequested = onUnlockMinutesRequested
         )
         contentController = controller
-        controller.bind(themedContext, contentView, data)
+        controller.bind(configContext, contentView, data)
 
         return try {
             windowManager.addView(view, createOverlayLayoutParams())
             view.requestFocus()
             overlayView = view
             currentlyShowing = true
-            Log.i(TAG, "Đã bật lớp phủ ScreenZen cho ${data.packageName} (preview=${data.isPreviewMode})")
+            Log.i(TAG, "Đã bật lớp phủ ScreenZen cho ${data.packageName} (landscape=$isLandscape, preview=${data.isPreviewMode})")
             true
         } catch (e: Exception) {
             controller.release()
@@ -131,6 +122,34 @@ class OverlayBlocker(
             Log.e(TAG, "Không thể mở lớp phủ: ${e.message}")
             false
         }
+    }
+
+    private fun isDisplayCurrentlyLandscape(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            if (bounds.width() != bounds.height()) {
+                return bounds.width() > bounds.height()
+            }
+        }
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+        val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
+        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+            return true
+        }
+        val dm = context.resources.displayMetrics
+        return dm.widthPixels > dm.heightPixels
+    }
+
+    private fun createOrientedThemedContext(isLandscape: Boolean): Context {
+        val baseConfig = Configuration(context.resources.configuration).apply {
+            orientation = if (isLandscape) {
+                Configuration.ORIENTATION_LANDSCAPE
+            } else {
+                Configuration.ORIENTATION_PORTRAIT
+            }
+        }
+        val oriented = context.createConfigurationContext(baseConfig)
+        return ContextThemeWrapper(oriented, R.style.Theme_ColorOSShield)
     }
 
     fun hide() {
@@ -159,8 +178,6 @@ class OverlayBlocker(
     }
 
     private fun createOverlayLayoutParams(): WindowManager.LayoutParams {
-        // KHÔNG đặt FLAG_NOT_TOUCHABLE (chặn toàn bộ chạm bên dưới)
-        // và KHÔNG đặt FLAG_NOT_FOCUSABLE (cho phép nhập số phút trực tiếp vào EditText).
         val flags = (WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) and

@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card_compact"
     android:orientation="vertical"
-    android:paddingHorizontal="9dp"
+    android:paddingHorizontal="8dp"
     android:paddingVertical="5dp">
 
     <!-- Header: dot + group name + optional Detox remaining time + chevron -->
@@ -28,27 +28,26 @@
             android:id="@+id/tvQuickLockBarName"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="4dp"
+            android:layout_marginStart="5dp"
+            android:layout_marginEnd="3dp"
             android:layout_weight="1"
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="Mạng xã hội"
             android:textColor="@color/text_primary"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvQuickLockBarDetox"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="3dp"
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text="2g"
             android:textColor="@color/status_missing"
-            android:textSize="10sp"
+            android:textSize="9.5sp"
             android:textStyle="bold"
             android:visibility="gone" />
 
