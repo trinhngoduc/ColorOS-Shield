@@ -1833,6 +1833,12 @@ class MainActivity : AppCompatActivity() {
             val heightPx: Int,
             val gravity: Int
         )
+        val totalGroupsCount = prefs.getAppGroups().size
+        val mediumRows = if (totalGroupsCount == 0) 3 else totalGroupsCount.coerceIn(1, 3)
+        val largeRows = if (totalGroupsCount == 0) 5 else totalGroupsCount.coerceIn(1, 5)
+        val mediumHeightDp = (46 + mediumRows * 68).coerceAtMost(248)
+        val largeHeightDp = (46 + largeRows * 59).coerceAtMost(340)
+
         val previewSpecs = listOf(
             PreviewSpec(
                 container = previewContainerQLBar,
@@ -1847,7 +1853,7 @@ class MainActivity : AppCompatActivity() {
                 layoutRes = R.layout.widget_shield_quick_lock,
                 maxRows = 3,
                 widthPx = android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                heightPx = (248 * density).toInt(),
+                heightPx = (mediumHeightDp * density).toInt(),
                 gravity = android.view.Gravity.CENTER
             ),
             PreviewSpec(
@@ -1855,13 +1861,19 @@ class MainActivity : AppCompatActivity() {
                 layoutRes = R.layout.widget_shield_quick_lock_large,
                 maxRows = 5,
                 widthPx = android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                heightPx = (340 * density).toInt(),
+                heightPx = (largeHeightDp * density).toInt(),
                 gravity = android.view.Gravity.CENTER
             )
         )
         for (spec in previewSpecs) {
             val child = if (spec.container.childCount == 1) {
-                spec.container.getChildAt(0)
+                spec.container.getChildAt(0).also { existing ->
+                    existing.layoutParams = android.widget.FrameLayout.LayoutParams(
+                        spec.widthPx,
+                        spec.heightPx,
+                        spec.gravity
+                    )
+                }
             } else {
                 spec.container.removeAllViews()
                 inflater.inflate(spec.layoutRes, spec.container, false).also { inflated ->

@@ -123,6 +123,7 @@ object ShieldWidgetUpdater {
             if (item == null) {
                 rv.setViewVisibility(R.id.dotQuickLockBar, View.GONE)
                 rv.setTextViewText(R.id.tvQuickLockBarName, context.getString(R.string.widget_groups_empty))
+                rv.setViewVisibility(R.id.tvQuickLockBarDetox, View.GONE)
                 rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.GONE)
                 for (chipId in chipIds) rv.setViewVisibility(chipId, View.GONE)
                 rv.setOnClickPendingIntent(R.id.widgetQuickLockBarRoot, openGroupsPi)
@@ -137,6 +138,13 @@ object ShieldWidgetUpdater {
                         if (item.isMuted) R.color.text_secondary else R.color.text_primary
                     )
                 )
+                if (item.isDetoxActive) {
+                    val shortRem = item.statusText.removePrefix("Detox ").trim()
+                    rv.setViewVisibility(R.id.tvQuickLockBarDetox, View.VISIBLE)
+                    rv.setTextViewText(R.id.tvQuickLockBarDetox, shortRem)
+                } else {
+                    rv.setViewVisibility(R.id.tvQuickLockBarDetox, View.GONE)
+                }
                 rv.setViewVisibility(R.id.tvQuickLockBarChevron, View.VISIBLE)
 
                 val dialogPi = PendingIntent.getActivity(
@@ -145,6 +153,7 @@ object ShieldWidgetUpdater {
                     QuickLockGroupActivity.createIntent(context, item.id),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
+                rv.setOnClickPendingIntent(R.id.widgetQuickLockBarRoot, dialogPi)
                 rv.setOnClickPendingIntent(R.id.headerQuickLockBar, dialogPi)
 
                 val chipBg = if (item.isDetoxActive) {
@@ -294,6 +303,13 @@ object ShieldWidgetUpdater {
         when (maxRows) {
             1 -> {
                 val item = source.first()
+                val tvDetox = view.findViewById<TextView?>(R.id.tvQuickLockBarDetox)
+                if (item.isDetoxActive) {
+                    tvDetox?.visibility = View.VISIBLE
+                    tvDetox?.text = item.statusText.removePrefix("Detox ").trim()
+                } else {
+                    tvDetox?.visibility = View.GONE
+                }
                 bindPreviewRow(
                     context = context,
                     dot = view.findViewById(R.id.dotQuickLockBar),
@@ -504,6 +520,8 @@ object ShieldWidgetUpdater {
                         QuickLockGroupActivity.createIntent(context, item.id),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
+                    rv.setOnClickPendingIntent(rowIds[rowIdx], openGroupDialogPi)
+                    rv.setOnClickPendingIntent(rowIds[rowIdx], openGroupDialogPi)
                     rv.setOnClickPendingIntent(headerIds[rowIdx], openGroupDialogPi)
                     rv.setOnClickPendingIntent(moreIds[rowIdx], openGroupDialogPi)
 
