@@ -169,7 +169,7 @@
     <string name="usage_alert_channel_name">Cảnh báo chặn Cài đặt</string>
     <string name="usage_alert_channel_desc">Cảnh báo khi ColorOS chặn tự động mở màn hình khóa trên trang Thông tin ứng dụng.</string>
     <string name="usage_bal_alert_title">%1$s đang bị khóa</string>
-    <string name="usage_bal_alert_body">ColorOS đã chặn mở màn hình khóa từ nền. Nhấn để chặn lại, hoặc bật Trợ năng để tự đá về màn hình chính.</string>
+    <string name="usage_bal_alert_body">Android 12+ / ColorOS chặn lớp phủ thường trên Cài đặt và Thông tin ứng dụng (đặc biệt khi mở dạng cửa sổ nổi). Nhấn để chặn lại, hoặc bật Trợ năng để tự che kín hoàn toàn.</string>
     <string name="auto_fallback_title">Tự chuyển sang Dữ liệu sử dụng khi tắt Trợ năng</string>
     <string name="auto_fallback_desc">Khi Trợ năng bị tắt hoặc dừng nền, app tự nhảy sang Dữ liệu sử dụng để không gián đoạn chặn. Bật lại Trợ năng sẽ tự quay về.</string>
     <string name="status_accessibility_failover">Đã tắt — đang tự chạy dự phòng bằng Dữ liệu sử dụng</string>

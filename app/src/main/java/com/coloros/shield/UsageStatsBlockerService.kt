@@ -47,6 +47,7 @@ class UsageStatsBlockerService : Service() {
     private var lastActivityBlockLogMs: Long = 0L
     private var lastBalAlertMs: Long = 0L
     private var lastActivityRelaunchMs: Long = 0L
+    private val recentEventKeys = LinkedHashMap<String, Long>()
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -223,26 +224,36 @@ class UsageStatsBlockerService : Service() {
 
     private fun checkForegroundAndEnforce() {
         val nowMs = System.currentTimeMillis()
-        val queryStart = lastQueryEndMs.coerceAtLeast(nowMs - MAX_LOOKBACK_MS)
+        val queryStart = (lastQueryEndMs - QUERY_OVERLAP_MS).coerceAtLeast(nowMs - MAX_LOOKBACK_MS)
         ingestUsageEvents(queryStart, nowMs)
         lastQueryEndMs = nowMs
 
         if (overlayBlocker.isShowing() || isDismissingOverlay) return
 
-        // Chỉ bỏ qua khi người dùng đang thực sự thao tác trong màn hình cấu hình chính (MainActivity).
-        if (MainActivity.isForeground) return
-
         // Nếu BlockerActivity đang ở trên cùng và không có cửa sổ nổi khác vừa nổi lên đè lên nó -> không làm phiền.
         if (BlockerActivity.isActive && windowTracker.getLastResumedPackage() == packageName) return
 
-        val visiblePackages = windowTracker.getVisiblePackages(excludePackage = packageName)
-        if (visiblePackages.isEmpty()) return
+        val visibleEntries = windowTracker.getVisibleEntries(excludePackage = packageName)
+        if (visibleEntries.isEmpty()) return
+
+        val mainIsForeground = MainActivity.isForeground
+        val mainHasFocus = MainActivity.hasFocus
+        val mainLastResumedTs = windowTracker.getLatestResumedTimestamp(packageName)
+            ?: MainActivity.lastResumeMs.takeIf { it > 0L }
 
         val isPackageBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
         var matchedRulePkg: String? = null
         var matchedObservedPkg: String? = null
         var matchedGroup: AppGroup? = null
-        for (candidatePkg in visiblePackages) {
+        for ((candidatePkg, candidateTs) in visibleEntries) {
+            if (mainIsForeground && !ForegroundWindowTracker.shouldAllowCandidateWhileHostResumed(
+                    candidateTs = candidateTs,
+                    hostLastResumedTs = mainLastResumedTs,
+                    hostHasFocus = mainHasFocus
+                )
+            ) {
+                continue
+            }
             val rulePkg = SystemGuardPackages.resolveEffectiveRulePackage(candidatePkg, isPackageBlocked) ?: continue
             val activeGroup = prefs.findActiveGroupForPackage(rulePkg, nowMs) ?: continue
             val inDetox = GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
@@ -256,7 +267,7 @@ class UsageStatsBlockerService : Service() {
         val currentRulePkg = matchedRulePkg ?: return
         val label = OverlayDataFactory.resolveAppLabel(this, currentRulePkg)
         val baseLaunchData = OverlayDataFactory.buildLaunchData(prefs, currentRulePkg, label, nowMs, matchedGroup)
-        val likelyFloatingOverBlocker = BlockerActivity.isActive || visiblePackages.size > 1
+        val likelyFloatingOverBlocker = BlockerActivity.isActive || visibleEntries.size > 1
         val launchData = if (likelyFloatingOverBlocker) {
             baseLaunchData.copy(floatingWindowNote = getString(R.string.overlay_floating_close_manual_note))
         } else {
@@ -359,6 +370,11 @@ class UsageStatsBlockerService : Service() {
                         else -> continue
                     }
                 }
+                val eventKey = "${event.packageName}|${event.className}|$mappedType|${event.timeStamp}"
+                if (recentEventKeys.containsKey(eventKey)) {
+                    continue
+                }
+                recentEventKeys[eventKey] = event.timeStamp
                 windowTracker.onEvent(
                     packageName = event.packageName,
                     className = event.className,
@@ -366,6 +382,13 @@ class UsageStatsBlockerService : Service() {
                     timestampMs = event.timeStamp,
                     trackMultiWindow = trackMultiWindow
                 )
+            }
+            val pruneBefore = startMs - QUERY_OVERLAP_MS
+            val iterator = recentEventKeys.entries.iterator()
+            while (iterator.hasNext()) {
+                if (iterator.next().value < pruneBefore || recentEventKeys.size > MAX_RECENT_EVENT_KEYS) {
+                    iterator.remove()
+                }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Lỗi đọc UsageEvents: ${t.message}")
@@ -555,6 +578,7 @@ class UsageStatsBlockerService : Service() {
         isDismissingOverlay = false
         stopPolling()
         windowTracker.clear()
+        recentEventKeys.clear()
         mainHandler.removeCallbacksAndMessages(null)
         try {
             alarmManager.cancel(wakeupPendingIntent())
@@ -595,6 +619,8 @@ class UsageStatsBlockerService : Service() {
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
         private const val BAL_ALERT_COOLDOWN_MS = 8000L
         private const val BAL_RELAUNCH_COOLDOWN_MS = 1200L
+        private const val QUERY_OVERLAP_MS = 1000L
+        private const val MAX_RECENT_EVENT_KEYS = 256
 
         @Volatile
         var isServiceRunning: Boolean = false

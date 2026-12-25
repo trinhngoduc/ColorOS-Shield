@@ -417,6 +417,47 @@ class CoreLogicTest {
     }
 
     @Test
+    fun foregroundWindowTracker_multiResumeHostFiltering() {
+        val tracker = ForegroundWindowTracker()
+        val hostPkg = "com.coloros.shield"
+        tracker.onEvent(hostPkg, "MainActivity", ForegroundWindowTracker.EVENT_ACTIVITY_RESUMED, 10_000L)
+        assertEquals(10_000L, tracker.getLatestResumedTimestamp(hostPkg))
+
+        // App cũ (stale) từ trước khi mở MainActivity -> KHÔNG chặn nhầm kể cả khi mở hộp thoại mất focus
+        assertFalse(
+            ForegroundWindowTracker.shouldAllowCandidateWhileHostResumed(
+                candidateTs = 5_000L,
+                hostLastResumedTs = 10_000L,
+                hostHasFocus = false
+            )
+        )
+        // Cửa sổ nổi mở ngay trên MainActivity (chênh 1ms trong multi-resume) -> PHẢI chặn
+        assertTrue(
+            ForegroundWindowTracker.shouldAllowCandidateWhileHostResumed(
+                candidateTs = 9_999L,
+                hostLastResumedTs = 10_000L,
+                hostHasFocus = false
+            )
+        )
+        // App mới hơn MainActivity kể cả khi MainActivity còn giữ focus -> PHẢI chặn
+        assertTrue(
+            ForegroundWindowTracker.shouldAllowCandidateWhileHostResumed(
+                candidateTs = 10_500L,
+                hostLastResumedTs = 10_000L,
+                hostHasFocus = true
+            )
+        )
+        // App cũ hơn khi MainActivity đang giữ focus -> KHÔNG chặn
+        assertFalse(
+            ForegroundWindowTracker.shouldAllowCandidateWhileHostResumed(
+                candidateTs = 9_500L,
+                hostLastResumedTs = 10_000L,
+                hostHasFocus = true
+            )
+        )
+    }
+
+    @Test
     fun monitoringModeHelper_handlesAutoFailoverAndRecovery() {
         // Trợ năng đang bật -> dùng Trợ năng, không failover
         assertEquals(

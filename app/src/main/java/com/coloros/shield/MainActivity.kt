@@ -265,6 +265,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        lastResumeMs = System.currentTimeMillis()
         UsageStatsBlockerService.syncState(this)
         refreshPermissionStatuses()
         refreshProtectionFrictionOverview()
@@ -277,9 +278,15 @@ class MainActivity : AppCompatActivity() {
         uiHandler.postDelayed(liveTickerRunnable, 1000L)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Companion.hasFocus = hasFocus
+    }
+
     override fun onPause() {
         super.onPause()
         isForeground = false
+        hasFocus = false
         uiHandler.removeCallbacks(liveTickerRunnable)
     }
 
@@ -2419,6 +2426,14 @@ class MainActivity : AppCompatActivity() {
 
         @Volatile
         var isForeground: Boolean = false
+            private set
+
+        @Volatile
+        var hasFocus: Boolean = false
+            private set
+
+        @Volatile
+        var lastResumeMs: Long = 0L
             private set
     }
 }
