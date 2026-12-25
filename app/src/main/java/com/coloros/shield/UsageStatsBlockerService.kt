@@ -47,6 +47,7 @@ class UsageStatsBlockerService : Service() {
     private var lastActivityBlockLogMs: Long = 0L
     private var lastBalAlertMs: Long = 0L
     private var lastActivityRelaunchMs: Long = 0L
+    private var lastHomePushMs: Long = 0L
     private val recentEventKeys = LinkedHashMap<String, Long>()
 
     private val pollRunnable = object : Runnable {
@@ -281,38 +282,73 @@ class UsageStatsBlockerService : Service() {
             // Không bao giờ dùng TYPE_APPLICATION_OVERLAY cho Settings/Thông tin ứng dụng:
             // Android 12+ sẽ tự ẩn lớp phủ qua HIDE_OVERLAY_WINDOWS nhưng addView() vẫn trả về true,
             // khiến service ngừng quét trong khi màn hình bên dưới vẫn lộ hoàn toàn.
+            val pushHomeFirst = shouldPushHomeForSensitiveWindow(
+                likelyFloating = likelyFloatingOverBlocker,
+                unlockAllowed = baseLaunchData.unlockAllowed,
+                blockerAlreadyActive = BlockerActivity.isActive
+            )
             val canAttemptLaunch = !BlockerActivity.isActive ||
                 (nowMs - lastActivityRelaunchMs >= BAL_RELAUNCH_COOLDOWN_MS)
             if (canAttemptLaunch) {
                 lastActivityRelaunchMs = nowMs
-                val launched = BlockerActivity.launch(this, currentRulePkg)
-                if (launched && !BlockerActivity.isActive) {
-                    val rulePkgForVerify = currentRulePkg
-                    val labelForVerify = label
+                val rulePkgForVerify = currentRulePkg
+                val labelForVerify = label
+                if (pushHomeFirst && nowMs - lastHomePushMs >= HOME_PUSH_COOLDOWN_MS) {
+                    lastHomePushMs = nowMs
+                    sendHomeIntent()
+                    // Đợi ColorOS kịp thu gọn/đẩy cửa sổ nổi xuống rồi mới mở BlockerActivity.
                     mainHandler.postDelayed({
-                        if (isServiceRunning &&
-                            !BlockerActivity.isActive &&
-                            !MainActivity.isForeground
-                        ) {
-                            val checkNow = System.currentTimeMillis()
-                            val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
-                            val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
-                            if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
-                                try {
-                                    startActivity(BlockerActivity.buildLaunchIntent(this, rulePkgForVerify))
-                                } catch (_: Throwable) {
-                                    // Ignore.
-                                }
-                                if (checkNow - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
-                                    lastBalAlertMs = checkNow
-                                    postSettingsBlockFallbackNotification(rulePkgForVerify, labelForVerify)
+                        if (!isServiceRunning) return@postDelayed
+                        val checkNow = System.currentTimeMillis()
+                        val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
+                        val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
+                        if (stillGroup == null || (!stillDetox && prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
+                            return@postDelayed
+                        }
+                        val launchedAfterHome = BlockerActivity.launch(this, rulePkgForVerify)
+                        if (!launchedAfterHome && checkNow - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                            lastBalAlertMs = checkNow
+                            postSettingsBlockFallbackNotification(rulePkgForVerify, labelForVerify)
+                        }
+                    }, HOME_THEN_BLOCKER_DELAY_MS)
+                } else {
+                    val launched = BlockerActivity.launch(this, currentRulePkg)
+                    if (launched && !BlockerActivity.isActive) {
+                        mainHandler.postDelayed({
+                            if (isServiceRunning &&
+                                !BlockerActivity.isActive &&
+                                !MainActivity.isForeground
+                            ) {
+                                val checkNow = System.currentTimeMillis()
+                                val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
+                                val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
+                                if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
+                                    if (checkNow - lastHomePushMs >= HOME_PUSH_COOLDOWN_MS) {
+                                        lastHomePushMs = checkNow
+                                        sendHomeIntent()
+                                    }
+                                    try {
+                                        startActivity(BlockerActivity.buildLaunchIntent(this, rulePkgForVerify))
+                                    } catch (_: Throwable) {
+                                        // Ignore.
+                                    }
+                                    if (checkNow - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                                        lastBalAlertMs = checkNow
+                                        postSettingsBlockFallbackNotification(rulePkgForVerify, labelForVerify)
+                                    }
                                 }
                             }
+                        }, 350L)
+                    } else if (!launched) {
+                        if (nowMs - lastHomePushMs >= HOME_PUSH_COOLDOWN_MS) {
+                            lastHomePushMs = nowMs
+                            sendHomeIntent()
                         }
-                    }, 350L)
-                } else if (!launched && nowMs - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
-                    lastBalAlertMs = nowMs
-                    postSettingsBlockFallbackNotification(currentRulePkg, label)
+                        if (nowMs - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                            lastBalAlertMs = nowMs
+                            postSettingsBlockFallbackNotification(currentRulePkg, label)
+                        }
+                    }
                 }
 
                 if (lastActivityBlockPkg != currentRulePkg || nowMs - lastActivityBlockLogMs >= BLOCK_LOG_DEDUPE_MS) {
@@ -395,6 +431,38 @@ class UsageStatsBlockerService : Service() {
         }
     }
 
+    private fun sendHomeIntent(): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val pi = PendingIntent.getActivity(
+                    this,
+                    HOME_PENDING_INTENT_CODE,
+                    homeIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val options = android.app.ActivityOptions.makeBasic().apply {
+                    pendingIntentBackgroundActivityStartMode =
+                        android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                }.toBundle()
+                pi.send(this, 0, null, null, null, null, options)
+                return true
+            } catch (t: Throwable) {
+                Log.w(TAG, "PendingIntent Home lỗi: ${t.message}")
+            }
+        }
+        return try {
+            startActivity(homeIntent)
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể mở Home intent: ${t.message}")
+            false
+        }
+    }
+
     private fun handleOverlayGoHome(pkg: String, label: String, countAsTurnBack: Boolean) {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
@@ -402,15 +470,7 @@ class UsageStatsBlockerService : Service() {
         if (countAsTurnBack) {
             prefs.recordTurnBack(pkg, label)
         }
-        try {
-            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            startActivity(homeIntent)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Không thể mở Home intent: ${t.message}")
-        }
+        sendHomeIntent()
         mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
     }
 
@@ -609,9 +669,11 @@ class UsageStatsBlockerService : Service() {
         private const val NOTIFICATION_ID = 3042
         private const val ALERT_NOTIFICATION_ID = 3049
         private const val ALARM_REQUEST_CODE = 3048
+        private const val HOME_PENDING_INTENT_CODE = 3051
         private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_USAGE_WAKEUP_CHECK"
         private const val POLL_INTERVAL_MS = 650L
         private const val HOME_SETTLE_DELAY_MS = 850L
+        private const val HOME_THEN_BLOCKER_DELAY_MS = 160L
         private const val INITIAL_LOOKBACK_MS = 120_000L
         private const val MAX_LOOKBACK_MS = 120_000L
         private const val HIDE_AFTER_HOME_DELAY_MS = 450L
@@ -619,8 +681,17 @@ class UsageStatsBlockerService : Service() {
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
         private const val BAL_ALERT_COOLDOWN_MS = 8000L
         private const val BAL_RELAUNCH_COOLDOWN_MS = 1200L
+        private const val HOME_PUSH_COOLDOWN_MS = 1200L
         private const val QUERY_OVERLAP_MS = 1000L
         private const val MAX_RECENT_EVENT_KEYS = 256
+
+        fun shouldPushHomeForSensitiveWindow(
+            likelyFloating: Boolean,
+            unlockAllowed: Boolean,
+            blockerAlreadyActive: Boolean
+        ): Boolean {
+            return likelyFloating || blockerAlreadyActive || !unlockAllowed
+        }
 
         @Volatile
         var isServiceRunning: Boolean = false

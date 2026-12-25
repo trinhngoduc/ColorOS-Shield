@@ -458,6 +458,42 @@ class CoreLogicTest {
     }
 
     @Test
+    fun usageStats_shouldPushHomeForSensitiveWindow() {
+        // Cửa sổ nổi -> luôn đẩy HOME trước
+        assertTrue(
+            UsageStatsBlockerService.shouldPushHomeForSensitiveWindow(
+                likelyFloating = true,
+                unlockAllowed = true,
+                blockerAlreadyActive = false
+            )
+        )
+        // Đang có BlockerActivity mà màn nhạy cảm vẫn lọt lên -> đẩy HOME trước
+        assertTrue(
+            UsageStatsBlockerService.shouldPushHomeForSensitiveWindow(
+                likelyFloating = false,
+                unlockAllowed = true,
+                blockerAlreadyActive = true
+            )
+        )
+        // Khóa cứng / Detox -> đẩy HOME trước
+        assertTrue(
+            UsageStatsBlockerService.shouldPushHomeForSensitiveWindow(
+                likelyFloating = false,
+                unlockAllowed = false,
+                blockerAlreadyActive = false
+            )
+        )
+        // Toàn màn hình nhắc nhở bình thường -> mở thẳng BlockerActivity trước
+        assertFalse(
+            UsageStatsBlockerService.shouldPushHomeForSensitiveWindow(
+                likelyFloating = false,
+                unlockAllowed = true,
+                blockerAlreadyActive = false
+            )
+        )
+    }
+
+    @Test
     fun monitoringModeHelper_handlesAutoFailoverAndRecovery() {
         // Trợ năng đang bật -> dùng Trợ năng, không failover
         assertEquals(
