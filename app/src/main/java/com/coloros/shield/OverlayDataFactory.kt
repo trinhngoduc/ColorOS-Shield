@@ -66,6 +66,12 @@ object OverlayDataFactory {
             nowMs = nowMs
         )
 
+        val showDailyQuota = ScreenZenLogic.shouldShowDailyQuota(
+            rules = rules,
+            detoxRemainingMs = detoxRemainingMs,
+            windowAction = resolvedAction
+        )
+
         return OverlayLaunchData(
             packageName = pkg,
             appLabel = label,
@@ -81,7 +87,8 @@ object OverlayDataFactory {
             turnBacksToday = prefs.getTodayTurnBacks(nowMs),
             isPreviewMode = false,
             groupName = group?.name.orEmpty(),
-            scheduleInfo = scheduleInfo
+            scheduleInfo = scheduleInfo,
+            showDailyQuota = showDailyQuota
         )
     }
 

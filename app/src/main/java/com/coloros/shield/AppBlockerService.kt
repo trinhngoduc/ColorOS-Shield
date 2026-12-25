@@ -10,10 +10,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -41,6 +43,7 @@ class AppBlockerService : AccessibilityService() {
     private var isDismissingOverlay = false
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
+    private var lastFloatingKickMs: Long = 0L
     private val debouncedScanRunnable = Runnable {
         scanPending = false
         if (!isDismissingOverlay && !overlayBlocker.isShowing()) {
@@ -219,11 +222,21 @@ class AppBlockerService : AccessibilityService() {
         scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
     }
 
+    private fun getScreenSizePx(): Pair<Int, Int> {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        return if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val b = wm.currentWindowMetrics.bounds
+            b.width() to b.height()
+        } else {
+            val dm = resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+
     private fun scanAndEnforce(eventPackage: String?) {
         if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
             !prefs.isBlockingActiveNow() ||
             overlayBlocker.isShowing() ||
-            BlockerActivity.isActive ||
             isDismissingOverlay
         ) {
             return
@@ -242,10 +255,13 @@ class AppBlockerService : AccessibilityService() {
             emptyList()
         }
 
+        val (screenW, screenH) = getScreenSizePx()
+        val windowBounds = Rect()
         val smartExclude = prefs.isSmartExcludeSubAppsEnabled()
         val isCompanionBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
         var matchedRulePackage: String? = null
         var matchedObservedPackage: String? = null
+        var matchedIsFloating = false
         var appWindowCount = 0
         var sawNullRootAppWindow = false
         var sawGoogleHostWindow = false
@@ -276,9 +292,18 @@ class AppBlockerService : AccessibilityService() {
                             rulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
                             sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
                         if (!exemptSharedHost) {
-                            matchedRulePackage = rulePkg
-                            matchedObservedPackage = pkg
-                            break
+                            window.getBoundsInScreen(windowBounds)
+                            val isFloating = FloatingWindowCloser.isLikelyFloatingWindowBounds(
+                                windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
+                                screenW, screenH
+                            )
+                            // Ưu tiên xử lý cửa sổ nổi trước (vì nó vẽ đè được lên cả BlockerActivity).
+                            if (matchedRulePackage == null || (isFloating && !matchedIsFloating)) {
+                                matchedRulePackage = rulePkg
+                                matchedObservedPackage = pkg
+                                matchedIsFloating = isFloating
+                                if (matchedIsFloating) break
+                            }
                         }
                     }
                 }
@@ -290,7 +315,12 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        if (matchedRulePackage == null && (sawNullRootAppWindow || appWindowCount == 0)) {
+        // Nếu BlockerActivity đang phủ toàn màn hình và KHÔNG có cửa sổ nổi bị chặn nào đè lên -> bỏ qua để tránh chớp.
+        if (BlockerActivity.isActive && !matchedIsFloating) {
+            return
+        }
+
+        if (matchedRulePackage == null && !BlockerActivity.isActive && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
                 if (eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
                     sawGoogleHostWindow = true
@@ -315,10 +345,42 @@ class AppBlockerService : AccessibilityService() {
         if (matchedRulePackage != null) {
             val activeGroup = prefs.findActiveGroupForPackage(matchedRulePackage, nowMs)
             val label = OverlayDataFactory.resolveAppLabel(this, matchedRulePackage)
-            val launchData = OverlayDataFactory.buildLaunchData(prefs, matchedRulePackage, label, nowMs, activeGroup)
+            val baseLaunchData = OverlayDataFactory.buildLaunchData(prefs, matchedRulePackage, label, nowMs, activeGroup)
+            val launchData = if (matchedIsFloating) {
+                baseLaunchData.copy(floatingWindowNote = getString(R.string.overlay_floating_close_manual_note))
+            } else {
+                baseLaunchData
+            }
             val useFullScreenActivity =
                 SystemGuardPackages.isHideOverlaySensitive(matchedObservedPackage) ||
                     SystemGuardPackages.isHideOverlaySensitive(matchedRulePackage)
+
+            // CỬA SỔ NỔI: thử đóng/phóng to nếu ColorOS hỗ trợ, đẩy về Home nếu là màn hệ thống,
+            // và LUÔN ưu tiên bật lớp phủ che kín để cửa sổ nổi không bao giờ lách qua BlockerActivity!
+            if (matchedIsFloating) {
+                val obsPkg = matchedObservedPackage ?: matchedRulePackage
+                val closedDirectly = FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, obsPkg, screenW, screenH)
+                if (!closedDirectly && useFullScreenActivity) {
+                    FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, obsPkg, screenW, screenH)
+                }
+                if (useFullScreenActivity && nowMs - lastFloatingKickMs >= FLOATING_KICK_COOLDOWN_MS) {
+                    lastFloatingKickMs = nowMs
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+                val shown = overlayBlocker.show(launchData)
+                if (shown) {
+                    prefs.recordLogEvent(
+                        type = "BLOCK",
+                        packageName = matchedRulePackage,
+                        label = label,
+                        minutes = 0,
+                        nowMs = nowMs
+                    )
+                } else if (useFullScreenActivity) {
+                    BlockerActivity.launch(this, matchedRulePackage)
+                }
+                return
+            }
 
             if (useFullScreenActivity) {
                 if (!launchData.unlockAllowed) {
@@ -334,8 +396,11 @@ class AppBlockerService : AccessibilityService() {
                                 prefs.isBlockingActiveNow()
                             ) {
                                 val nowCheck = System.currentTimeMillis()
-                                val stillBlocked = prefs.findActiveGroupForPackage(rulePkgForVerify, nowCheck) != null &&
-                                    !prefs.isTemporarilyUnlocked(rulePkgForVerify, nowCheck)
+                                val activeGroupCheck = prefs.findActiveGroupForPackage(rulePkgForVerify, nowCheck)
+                                val inDetoxCheck = activeGroupCheck != null &&
+                                    GroupTimerHelper.isDetoxActiveNow(activeGroupCheck, nowCheck)
+                                val stillBlocked = activeGroupCheck != null &&
+                                    (inDetoxCheck || !prefs.isTemporarilyUnlocked(rulePkgForVerify, nowCheck))
                                 if (stillBlocked) {
                                     performGlobalAction(GLOBAL_ACTION_HOME)
                                 }
@@ -552,6 +617,7 @@ class AppBlockerService : AccessibilityService() {
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
+        private const val FLOATING_KICK_COOLDOWN_MS = 900L
 
         @Volatile
         var isServiceConnected: Boolean = false

@@ -264,6 +264,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        isForeground = true
         UsageStatsBlockerService.syncState(this)
         refreshPermissionStatuses()
         refreshProtectionFrictionOverview()
@@ -278,6 +279,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        isForeground = false
         uiHandler.removeCallbacks(liveTickerRunnable)
     }
 
@@ -953,8 +955,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnToggleEnabled.setOnClickListener {
-            if (editDetoxUntilMs > System.currentTimeMillis()) {
-                showDetoxLockedDialog(savedGroupSnapshot.name, editDetoxUntilMs)
+            val nowMs = System.currentTimeMillis()
+            val liveGroup = prefs.getAppGroups().firstOrNull { it.id == groupId } ?: savedGroupSnapshot
+            val liveDetoxUntil = maxOf(editDetoxUntilMs, liveGroup.detoxUntilMs)
+            if (liveDetoxUntil > nowMs) {
+                editDetoxUntilMs = liveDetoxUntil
+                updateTimerControls()
+                showDetoxLockedDialog(liveGroup.name, liveDetoxUntil)
                 return@setOnClickListener
             }
             if (!editEnabled) {
@@ -962,13 +969,13 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, R.string.toast_group_enabled, Toast.LENGTH_SHORT).show()
             } else {
                 requestSensitiveAction(
-                    title = getString(R.string.friction_title_disable_group, savedGroupSnapshot.name),
+                    title = getString(R.string.friction_title_disable_group, liveGroup.name),
                     subtitle = getString(R.string.friction_subtitle_disable_group),
-                    frictionConfig = savedGroupSnapshot.friction,
+                    frictionConfig = liveGroup.friction,
                     scopedGroupId = groupId
                 ) { reason ->
                     persistGroupTimers(false, editPausedUntilMs, editDetoxUntilMs)
-                    prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${savedGroupSnapshot.name}", 0, reason = reason)
+                    prefs.recordLogEvent("FRICTION", groupId, "Tạm tắt ${liveGroup.name}", 0, reason = reason)
                     refreshHistoryList()
                     Toast.makeText(this, R.string.toast_group_disabled, Toast.LENGTH_SHORT).show()
                 }
@@ -976,8 +983,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnPauseCustom.setOnClickListener {
-            if (editDetoxUntilMs > System.currentTimeMillis()) {
-                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+            val nowMs = System.currentTimeMillis()
+            val liveGroup = prefs.getAppGroups().firstOrNull { it.id == groupId } ?: savedGroupSnapshot
+            val liveDetoxUntil = maxOf(editDetoxUntilMs, liveGroup.detoxUntilMs)
+            if (liveDetoxUntil > nowMs) {
+                editDetoxUntilMs = liveDetoxUntil
+                updateTimerControls()
+                showDetoxLockedDialog(liveGroup.name, liveDetoxUntil)
                 return@setOnClickListener
             }
             val d = etPauseDays.text.toString().toIntOrNull() ?: 0
@@ -1025,8 +1037,11 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(getString(R.string.detox_confirm_message, initialGroup.name, totalLabel))
                 .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(R.string.btn_confirm_detox) { _, _ ->
+                    // Đảm bảo bảo vệ toàn cục được bật lại và hủy tạm nghỉ ngay khi bắt đầu Detox.
+                    prefs.setBlockingEnabled(true)
                     prefs.revokeTimedSessionsForPackages(editPackages)
                     persistGroupTimers(newEnabled = true, newPausedUntil = 0L, newDetoxUntil = nextUntil)
+                    UsageStatsBlockerService.syncState(this)
                     prefs.recordLogEvent("BLOCK", groupId, "Bật Detox ${initialGroup.name} ($totalLabel)", 0)
                     refreshHistoryList()
                     Toast.makeText(this, getString(R.string.toast_detox_started, totalLabel), Toast.LENGTH_SHORT).show()
@@ -1309,13 +1324,18 @@ class MainActivity : AppCompatActivity() {
             },
             onToggleBlocked = { pkg, shouldInclude ->
                 val nowMs = System.currentTimeMillis()
-                if (!shouldInclude && editDetoxUntilMs > nowMs) {
+                val latestGroups = prefs.getAppGroups()
+                val liveSelf = latestGroups.firstOrNull { it.id == groupId }
+                val liveDetoxUntil = maxOf(editDetoxUntilMs, liveSelf?.detoxUntilMs ?: 0L)
+                if (!shouldInclude && liveDetoxUntil > nowMs) {
+                    editDetoxUntilMs = liveDetoxUntil
+                    updateTimerControls()
                     editPackages.add(pkg)
-                    showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+                    showDetoxLockedDialog(liveSelf?.name ?: initialGroup.name, liveDetoxUntil)
                     rvGroupApps.post { rvGroupApps.adapter?.notifyDataSetChanged() }
                 } else {
-                    val lockedOwner = otherGroups.firstOrNull {
-                        it.packages.contains(pkg) && GroupTimerHelper.isDetoxActiveNow(it, nowMs)
+                    val lockedOwner = latestGroups.firstOrNull {
+                        it.id != groupId && it.packages.contains(pkg) && GroupTimerHelper.isDetoxActiveNow(it, nowMs)
                     }
                     if (shouldInclude && lockedOwner != null) {
                         editPackages.remove(pkg)
@@ -1448,11 +1468,24 @@ class MainActivity : AppCompatActivity() {
             )
 
             val performSave = {
-                val nextGroups = prefs.getAppGroups().map { g ->
-                    if (g.id == groupId) updatedGroup
-                    else g.copy(packages = g.packages - updatedGroup.packages)
+                val saveNowMs = System.currentTimeMillis()
+                val latestGroups = prefs.getAppGroups()
+                val liveSelf = latestGroups.firstOrNull { it.id == groupId }
+                val effectiveDetoxUntil = maxOf(updatedGroup.detoxUntilMs, liveSelf?.detoxUntilMs ?: 0L)
+                val finalGroup = updatedGroup.copy(detoxUntilMs = effectiveDetoxUntil)
+                val nextGroups = latestGroups.map { g ->
+                    if (g.id == groupId) finalGroup
+                    else g.copy(packages = g.packages - finalGroup.packages)
                 }
                 prefs.saveAppGroups(nextGroups)
+                // Nếu nhóm vừa lưu đang ở Detox hoặc khung Khóa cứng, thu hồi ngay các phiên mở tạm của app trong nhóm.
+                val shouldLockNow = GroupTimerHelper.isDetoxActiveNow(finalGroup, saveNowMs) ||
+                    (finalGroup.enabled && !GroupTimerHelper.isPausedNow(finalGroup, saveNowMs) &&
+                        ScheduleHelper.resolveActionAt(finalGroup, Calendar.getInstance().apply { timeInMillis = saveNowMs }) == WindowAction.STRICT)
+                if (shouldLockNow && finalGroup.packages.isNotEmpty()) {
+                    prefs.revokeTimedSessionsForPackages(finalGroup.packages, saveNowMs)
+                }
+                UsageStatsBlockerService.syncState(this)
                 refreshGroupsLists()
                 refreshOverviewStatus()
                 Toast.makeText(this, R.string.toast_group_saved, Toast.LENGTH_SHORT).show()
@@ -1462,21 +1495,24 @@ class MainActivity : AppCompatActivity() {
             fun proceedSaveWithFrictionCheck() {
                 // Đánh giá "tinh tế": chỉ bật ma sát / chặn Detox khi có thay đổi NỚI LỎNG bảo vệ.
                 // Thêm app mới, thêm/mở rộng khung giờ, đổi tên/màu, tăng độ khó -> lưu ngay miễn phí!
+                val nowMs = System.currentTimeMillis()
+                val latestGroups = prefs.getAppGroups()
+                val liveSelf = latestGroups.firstOrNull { it.id == groupId } ?: savedGroupSnapshot
+                val liveDetoxUntil = maxOf(editDetoxUntilMs, liveSelf.detoxUntilMs)
                 val eval = ProtectionChangeEvaluator.evaluateGroupEdit(
-                    oldGroup = savedGroupSnapshot,
-                    newGroup = updatedGroup,
+                    oldGroup = liveSelf,
+                    newGroup = updatedGroup.copy(detoxUntilMs = liveDetoxUntil),
                     appLabels = appLabelsByPackage
                 )
                 val allReasons = eval.weakeningReasons.toMutableList()
-                var requiredFriction = savedGroupSnapshot.friction
-                val nowMs = System.currentTimeMillis()
+                var requiredFriction = liveSelf.friction
                 var blockingDetoxGroup: AppGroup? =
-                    if (editDetoxUntilMs > nowMs && eval.requiresFriction) savedGroupSnapshot else null
+                    if (liveDetoxUntil > nowMs && eval.requiresFriction) liveSelf.copy(detoxUntilMs = liveDetoxUntil) else null
 
                 // Kiểm tra chuyển app từ nhóm khác vào nhóm này: chỉ bật ma sát nếu nhóm đích nhẹ hơn nhóm nguồn!
-                val addedPkgs = updatedGroup.packages - savedGroupSnapshot.packages
+                val addedPkgs = updatedGroup.packages - liveSelf.packages
                 if (addedPkgs.isNotEmpty()) {
-                    val latestOthers = prefs.getAppGroups().filter { it.id != groupId }
+                    val latestOthers = latestGroups.filter { it.id != groupId }
                     for (other in latestOthers) {
                         val movedFromOther = other.packages.intersect(addedPkgs)
                         if (movedFromOther.isEmpty()) continue
@@ -1553,8 +1589,13 @@ class MainActivity : AppCompatActivity() {
 
         btnDeleteGroup.visibility = if (currentGroups.size > 1) View.VISIBLE else View.GONE
         btnDeleteGroup.setOnClickListener {
-            if (editDetoxUntilMs > System.currentTimeMillis()) {
-                showDetoxLockedDialog(initialGroup.name, editDetoxUntilMs)
+            val nowMs = System.currentTimeMillis()
+            val liveGroup = prefs.getAppGroups().firstOrNull { it.id == groupId } ?: savedGroupSnapshot
+            val liveDetoxUntil = maxOf(editDetoxUntilMs, liveGroup.detoxUntilMs)
+            if (liveDetoxUntil > nowMs) {
+                editDetoxUntilMs = liveDetoxUntil
+                updateTimerControls()
+                showDetoxLockedDialog(liveGroup.name, liveDetoxUntil)
                 return@setOnClickListener
             }
             val doDelete = {
@@ -1564,14 +1605,14 @@ class MainActivity : AppCompatActivity() {
                 refreshOverviewStatus()
                 Toast.makeText(this, R.string.toast_group_deleted, Toast.LENGTH_SHORT).show()
             }
-            if (initialGroup.enabled && initialGroup.packages.isNotEmpty()) {
+            if (liveGroup.enabled && liveGroup.packages.isNotEmpty()) {
                 requestSensitiveAction(
-                    title = getString(R.string.friction_title_delete_group, initialGroup.name),
+                    title = getString(R.string.friction_title_delete_group, liveGroup.name),
                     subtitle = getString(R.string.friction_subtitle_delete_group),
-                    frictionConfig = initialFric,
+                    frictionConfig = liveGroup.friction,
                     scopedGroupId = groupId
                 ) { reason ->
-                    prefs.recordLogEvent("FRICTION", groupId, "Xóa nhóm ${initialGroup.name}", 0, reason = reason)
+                    prefs.recordLogEvent("FRICTION", groupId, "Xóa nhóm ${liveGroup.name}", 0, reason = reason)
                     doDelete()
                     refreshHistoryList()
                 }
@@ -1718,7 +1759,7 @@ class MainActivity : AppCompatActivity() {
             val activeWithCaps = prefs.getAppGroups().filter {
                 it.enabled && (it.rules.maxDailyOpensPerApp > 0 || it.rules.maxDailyMinutesPerApp > 0)
             }
-            if (activeWithCaps.isNotEmpty() && prefs.isBlockingActiveNow()) {
+            if (activeWithCaps.isNotEmpty()) {
                 val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(activeWithCaps)
                 val hint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
                 requestSensitiveAction(
@@ -1912,16 +1953,27 @@ class MainActivity : AppCompatActivity() {
         scopedGroupId: String? = null,
         onApproved: (reason: String) -> Unit
     ) {
+        val nowMs = System.currentTimeMillis()
         val strictGroup = FrictionLogic.findActiveStrictGroup(
             groups = prefs.getAppGroups(),
+            nowMs = nowMs,
             scopedGroupId = scopedGroupId
         )
         if (strictGroup != null) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.strict_lock_refused_title)
-                .setMessage(getString(R.string.strict_lock_refused_message, strictGroup.name))
-                .setPositiveButton(R.string.btn_understand, null)
-                .show()
+            if (GroupTimerHelper.isDetoxActiveNow(strictGroup, nowMs)) {
+                val rem = GroupTimerHelper.formatRemainingDuration(strictGroup.detoxUntilMs - nowMs)
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.detox_locked_title)
+                    .setMessage(getString(R.string.detox_locked_message, strictGroup.name, rem))
+                    .setPositiveButton(R.string.btn_understand, null)
+                    .show()
+            } else {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.strict_lock_refused_title)
+                    .setMessage(getString(R.string.strict_lock_refused_message, strictGroup.name))
+                    .setPositiveButton(R.string.btn_understand, null)
+                    .show()
+            }
             return
         }
 
@@ -2364,5 +2416,9 @@ class MainActivity : AppCompatActivity() {
         const val TAB_OVERVIEW = "overview"
         const val TAB_GROUPS = "groups"
         const val TAB_PROTECTION = "protection"
+
+        @Volatile
+        var isForeground: Boolean = false
+            private set
     }
 }

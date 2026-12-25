@@ -996,4 +996,65 @@ class CoreLogicTest {
         assertEquals(1, snap.hiddenLargeGroupsCount)
         assertEquals(listOf(15, 45), snap.quickLockPresetsMinutes)
     }
+
+    @Test
+    fun securityAudit_cooldownBackupMergeAndDetoxPrecedence() {
+        val nowMs = 1_700_000_000_000L
+
+        // 1) Cooldown normal, expired, disabled, and clock-rollback guard
+        assertEquals(0L, ScreenZenLogic.computeCooldownRemainingMs(nowMs - 5 * 60_000L, cooldownMinutes = 0, nowMs = nowMs))
+        assertEquals(0L, ScreenZenLogic.computeCooldownRemainingMs(0L, cooldownMinutes = 10, nowMs = nowMs))
+        assertEquals(7 * 60_000L, ScreenZenLogic.computeCooldownRemainingMs(nowMs - 3 * 60_000L, cooldownMinutes = 10, nowMs = nowMs))
+        assertEquals(0L, ScreenZenLogic.computeCooldownRemainingMs(nowMs - 12 * 60_000L, cooldownMinutes = 10, nowMs = nowMs))
+        // Clock rolled back after session ended -> keeps 1 full cooldown period instead of returning 0
+        assertEquals(10 * 60_000L, ScreenZenLogic.computeCooldownRemainingMs(nowMs + 5 * 60_000L, cooldownMinutes = 10, nowMs = nowMs))
+
+        // 2) Same-day backup merge never lowers existing usage counts and clamps negatives
+        val merged = BackupQuotaHelper.mergeMaxCounts(
+            existing = mapOf("com.tiktok" to 25, "com.fb" to 10),
+            incoming = mapOf("com.tiktok" to 5, "com.fb" to 18, "com.ig" to 7, "bad" to -3)
+        )
+        assertEquals(25, merged["com.tiktok"])
+        assertEquals(18, merged["com.fb"])
+        assertEquals(7, merged["com.ig"])
+        assertEquals(0, merged["bad"])
+
+        // 3) Active Detox takes precedence over global OFF/PAUSED and hides stale session for detoxed package
+        val rules = ScreenZenRules(BlockMode.MINDFUL, 5, 3, 15, 5, 30)
+        val sched = ScheduleConfig(false, false, 8, 0, 22, 0, PrefsManager.DEFAULT_ACTIVE_DAYS)
+        val detoxGroup = AppGroup(
+            id = "detox_g",
+            name = "Video",
+            colorKey = "violet",
+            enabled = true,
+            packages = setOf("com.video"),
+            rules = rules,
+            schedule = sched,
+            detoxUntilMs = nowMs + 3_600_000L
+        )
+        val snapDetoxOverOff = WidgetStateBuilder.buildSnapshot(
+            blockingEnabled = false,
+            pausedUntilMs = nowMs + 15 * 60_000L,
+            groups = listOf(detoxGroup),
+            legacyBlockedCount = 0,
+            turnBacksToday = 0,
+            streakDays = 0,
+            minutesUsedToday = 0,
+            activeSessions = listOf(ActiveSessionInfo("com.video", "Video", nowMs + 10 * 60_000L)),
+            nowMs = nowMs
+        )
+        assertEquals(WidgetShieldTone.DETOX, snapDetoxOverOff.tone)
+        assertFalse(snapDetoxOverOff.canQuickResume)
+        assertNull(snapDetoxOverOff.activeSession)
+
+        // 4) Daily quota bar is hidden during Detox, Strict mode, and Strict schedule windows
+        val strictRules = rules.copy(mode = BlockMode.STRICT, maxDailyMinutesPerApp = 45, maxDailyOpensPerApp = 4)
+        val mindfulRules = rules.copy(mode = BlockMode.MINDFUL, maxDailyMinutesPerApp = 45, maxDailyOpensPerApp = 4)
+        assertFalse(ScreenZenLogic.shouldShowDailyQuota(mindfulRules, detoxRemainingMs = 16 * 60_000L, windowAction = WindowAction.MINDFUL))
+        assertFalse(ScreenZenLogic.shouldShowDailyQuota(strictRules, detoxRemainingMs = 0L, windowAction = WindowAction.STRICT))
+        assertFalse(ScreenZenLogic.shouldShowDailyQuota(strictRules, detoxRemainingMs = 0L, windowAction = null))
+        assertFalse(ScreenZenLogic.shouldShowDailyQuota(mindfulRules, detoxRemainingMs = 0L, windowAction = WindowAction.STRICT))
+        assertTrue(ScreenZenLogic.shouldShowDailyQuota(mindfulRules, detoxRemainingMs = 0L, windowAction = WindowAction.MINDFUL))
+        assertTrue(ScreenZenLogic.shouldShowDailyQuota(strictRules, detoxRemainingMs = 0L, windowAction = WindowAction.MINDFUL))
+    }
 }

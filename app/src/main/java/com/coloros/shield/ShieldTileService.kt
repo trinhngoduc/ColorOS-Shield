@@ -18,7 +18,8 @@ class ShieldTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val prefs = PrefsManager.getInstance(applicationContext)
-        val currentlyActive = prefs.isBlockingEnabled() && !prefs.isPaused()
+        val hasDetox = prefs.hasActiveDetoxGroup()
+        val currentlyActive = hasDetox || (prefs.isBlockingEnabled() && !prefs.isPaused())
         if (!currentlyActive) {
             // Bật bảo vệ: cho phép 1 chạm ngay lập tức!
             prefs.setBlockingEnabled(true)
@@ -26,7 +27,7 @@ class ShieldTileService : TileService() {
             UsageStatsBlockerService.syncState(applicationContext)
             updateTileState()
         } else {
-            // Tắt / tạm nghỉ: bắt buộc mở app đi qua Khóa ma sát!
+            // Tắt / tạm nghỉ: bắt buộc mở app đi qua Khóa ma sát (hoặc báo đang Detox)!
             val openApp = Intent(this, MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_OPEN_FRICTION_PAUSE, true)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -50,14 +51,16 @@ class ShieldTileService : TileService() {
     private fun updateTileState() {
         val tile = qsTile ?: return
         val prefs = PrefsManager.getInstance(applicationContext)
+        val hasDetox = prefs.hasActiveDetoxGroup()
         val enabled = prefs.isBlockingEnabled()
         val paused = prefs.isPaused()
-        val active = enabled && !paused
+        val active = hasDetox || (enabled && !paused)
 
         tile.label = getString(R.string.tile_label)
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
+                hasDetox -> getString(R.string.tile_subtitle_detox)
                 !enabled -> getString(R.string.tile_subtitle_off)
                 paused -> getString(R.string.tile_subtitle_paused)
                 else -> getString(R.string.tile_subtitle_on)

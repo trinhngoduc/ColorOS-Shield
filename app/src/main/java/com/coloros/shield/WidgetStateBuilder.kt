@@ -131,9 +131,9 @@ object WidgetStateBuilder {
         }
 
         val tone = when {
+            detoxGroup != null -> WidgetShieldTone.DETOX
             !blockingEnabled -> WidgetShieldTone.OFF
             isGlobalPaused -> WidgetShieldTone.PAUSED
-            detoxGroup != null -> WidgetShieldTone.DETOX
             strictGroup != null -> WidgetShieldTone.STRICT
             else -> WidgetShieldTone.ACTIVE
         }
@@ -154,8 +154,12 @@ object WidgetStateBuilder {
             WidgetShieldTone.ACTIVE -> "ĐANG BẢO VỆ"
         }
 
+        val detoxPackages = enabledGroups
+            .filter { GroupTimerHelper.isDetoxActiveNow(it, nowMs) }
+            .flatMap { it.packages }
+            .toSet()
         val primarySession = activeSessions
-            .filter { it.expiresAtMs > nowMs }
+            .filter { it.expiresAtMs > nowMs && it.packageName !in detoxPackages }
             .minByOrNull { it.expiresAtMs }
 
         val canQuickResume = tone == WidgetShieldTone.OFF || tone == WidgetShieldTone.PAUSED
@@ -236,7 +240,7 @@ object WidgetStateBuilder {
             compactActionText = compactActionText,
             footerText = footerText,
             canQuickResume = canQuickResume,
-            activeSession = if (blockingEnabled && !isGlobalPaused) primarySession else null,
+            activeSession = if (tone == WidgetShieldTone.DETOX || (blockingEnabled && !isGlobalPaused)) primarySession else null,
             topGroups = topGroups,
             largeGroups = largeGroups,
             hiddenGroupsCount = hiddenGroupsCount,

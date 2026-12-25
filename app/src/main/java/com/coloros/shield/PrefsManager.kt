@@ -76,7 +76,17 @@ class PrefsManager private constructor(context: Context) {
         )
     }
 
+    fun findActiveDetoxGroup(nowMs: Long = System.currentTimeMillis()): AppGroup? {
+        return getAppGroups().firstOrNull { GroupTimerHelper.isDetoxActiveNow(it, nowMs) }
+    }
+
+    fun hasActiveDetoxGroup(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return findActiveDetoxGroup(nowMs) != null
+    }
+
     fun isBlockingActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean {
+        // Bất biến an toàn: khi có nhóm đang Detox khóa cứng, tạm nghỉ toàn cục hoặc tắt chung không bao giờ được vô hiệu hóa Detox.
+        if (hasActiveDetoxGroup(nowMs)) return true
         if (!isBlockingEnabled()) return false
         if (isPaused(nowMs)) return false
         // Khi đã có cấu hình theo nhóm (v5+), lịch giờ được kiểm soát độc lập bên trong từng nhóm.
@@ -698,9 +708,7 @@ class PrefsManager private constructor(context: Context) {
     ): Long {
         if (cooldownMinutes <= 0) return 0L
         val lastEndMs = readLastSessionEndMap().optLong(packageName, 0L)
-        if (lastEndMs <= 0L || lastEndMs > nowMs) return 0L
-        val readyAtMs = lastEndMs + cooldownMinutes * 60_000L
-        return (readyAtMs - nowMs).coerceAtLeast(0L)
+        return ScreenZenLogic.computeCooldownRemainingMs(lastEndMs, cooldownMinutes, nowMs)
     }
 
     private fun readLastSessionEndMap(): JSONObject {
@@ -723,6 +731,8 @@ class PrefsManager private constructor(context: Context) {
         if (packages.isEmpty()) return 0
         val sessions = readUnlockedSessionsJson()
         val minsMap = if (isSameDayKey(nowMs)) readDailyMapJson(KEY_DAILY_MINUTES_JSON) else null
+        val endMap = readLastSessionEndMap()
+        var endMapChanged = false
         var totalRefund = 0
         var changed = false
 
@@ -732,6 +742,12 @@ class PrefsManager private constructor(context: Context) {
             val exp = obj.optLong("exp", 0L)
             val grantedAt = obj.optLong("grantedAt", 0L)
             val grantedMin = obj.optInt("grantedMin", 0)
+            if (exp > nowMs) {
+                // Cập nhật mốc kết thúc về đúng thời điểm khóa sớm để cooldown tính ngay từ lúc này
+                // (tránh lách cooldown trong phần thời gian còn lại hoặc dính cooldown ma về sau).
+                endMap.put(pkg, nowMs)
+                endMapChanged = true
+            }
             if (exp > nowMs && grantedAt > 0L && grantedMin > 0 && minsMap != null && isSameDayKey(grantedAt)) {
                 val elapsedMs = (nowMs - grantedAt).coerceAtLeast(0L)
                 val usedMin = ((elapsedMs + 59_999L) / 60_000L).toInt().coerceIn(1, grantedMin)
@@ -747,6 +763,9 @@ class PrefsManager private constructor(context: Context) {
 
         if (changed) {
             val editor = prefs.edit().putString(KEY_UNLOCKED_SESSIONS_JSON, sessions.toString())
+            if (endMapChanged) {
+                editor.putString(KEY_LAST_SESSION_END_JSON, endMap.toString())
+            }
             if (totalRefund > 0 && minsMap != null) {
                 editor.putString(KEY_DAILY_MINUTES_JSON, minsMap.toString())
             }
@@ -843,13 +862,19 @@ class PrefsManager private constructor(context: Context) {
                 return Result.failure(IllegalArgumentException("File sao lưu không chứa nhóm hợp lệ nào."))
             }
 
-            // Chống lách Detox bằng cách khôi phục file sao lưu cũ.
-            val activeDetoxGroup = getAppGroups().firstOrNull { GroupTimerHelper.isDetoxActiveNow(it, nowMs) }
-            if (activeDetoxGroup != null) {
-                val rem = GroupTimerHelper.formatRemainingDuration(activeDetoxGroup.detoxUntilMs - nowMs)
-                return Result.failure(
-                    IllegalStateException("Nhóm “${activeDetoxGroup.name}” đang Detox khóa cứng (còn $rem), không thể ghi đè bằng bản sao lưu lúc này.")
-                )
+            // Chống lách Detox hoặc khung giờ khóa cứng bằng cách khôi phục file sao lưu cũ.
+            val lockedGroup = FrictionLogic.findActiveStrictGroup(getAppGroups(), nowMs = nowMs)
+            if (lockedGroup != null) {
+                return if (GroupTimerHelper.isDetoxActiveNow(lockedGroup, nowMs)) {
+                    val rem = GroupTimerHelper.formatRemainingDuration(lockedGroup.detoxUntilMs - nowMs)
+                    Result.failure(
+                        IllegalStateException("Nhóm “${lockedGroup.name}” đang Detox khóa cứng (còn $rem), không thể ghi đè bằng bản sao lưu lúc này.")
+                    )
+                } else {
+                    Result.failure(
+                        IllegalStateException("Nhóm “${lockedGroup.name}” đang trong giờ khóa cứng, không thể ghi đè bằng bản sao lưu lúc này.")
+                    )
+                }
             }
 
             val safeHistoryRaw = root.optString("blockHistoryJson", "[]")
@@ -908,11 +933,20 @@ class PrefsManager private constructor(context: Context) {
             }
 
             val backupDate = root.optString("statsDate", "")
-            if (backupDate.isNotBlank() && backupDate == formatDateKey(nowMs)) {
-                editor.putString(KEY_STATS_DATE, backupDate)
-                    .putString(KEY_DAILY_OPENS_JSON, root.optString("dailyOpensJson", "{}"))
-                    .putString(KEY_DAILY_MINUTES_JSON, root.optString("dailyMinutesJson", "{}"))
-                    .putInt(KEY_TODAY_TURNBACKS, root.optInt("todayTurnbacks", 0).coerceAtLeast(0))
+            val todayKey = formatDateKey(nowMs)
+            if (backupDate.isNotBlank() && backupDate == todayKey) {
+                val existingOpens = if (isSameDayKey(nowMs)) jsonToIntMap(readDailyMapJson(KEY_DAILY_OPENS_JSON)) else emptyMap()
+                val existingMins = if (isSameDayKey(nowMs)) jsonToIntMap(readDailyMapJson(KEY_DAILY_MINUTES_JSON)) else emptyMap()
+                val incomingOpens = jsonToIntMap(parseJsonObjectSafe(root.optString("dailyOpensJson", "{}")))
+                val incomingMins = jsonToIntMap(parseJsonObjectSafe(root.optString("dailyMinutesJson", "{}")))
+                val mergedOpens = BackupQuotaHelper.mergeMaxCounts(existingOpens, incomingOpens)
+                val mergedMins = BackupQuotaHelper.mergeMaxCounts(existingMins, incomingMins)
+                val currentTurnbacks = if (isSameDayKey(nowMs)) prefs.getInt(KEY_TODAY_TURNBACKS, 0) else 0
+                val mergedTurnbacks = maxOf(currentTurnbacks, root.optInt("todayTurnbacks", 0).coerceAtLeast(0))
+                editor.putString(KEY_STATS_DATE, todayKey)
+                    .putString(KEY_DAILY_OPENS_JSON, intMapToJson(mergedOpens).toString())
+                    .putString(KEY_DAILY_MINUTES_JSON, intMapToJson(mergedMins).toString())
+                    .putInt(KEY_TODAY_TURNBACKS, mergedTurnbacks)
             }
             editor.apply()
 
@@ -1164,10 +1198,33 @@ class PrefsManager private constructor(context: Context) {
 
     private fun readDailyMapJson(key: String): JSONObject {
         val raw = prefs.getString(key, null) ?: return JSONObject()
+        return parseJsonObjectSafe(raw)
+    }
+
+    private fun parseJsonObjectSafe(raw: String?): JSONObject {
+        if (raw.isNullOrBlank()) return JSONObject()
         return try {
             JSONObject(raw)
         } catch (_: Exception) {
             JSONObject()
+        }
+    }
+
+    private fun jsonToIntMap(obj: JSONObject): Map<String, Int> {
+        val map = linkedMapOf<String, Int>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            map[k] = obj.optInt(k, 0).coerceAtLeast(0)
+        }
+        return map
+    }
+
+    private fun intMapToJson(map: Map<String, Int>): JSONObject {
+        return JSONObject().apply {
+            for ((k, v) in map) {
+                put(k, v.coerceAtLeast(0))
+            }
         }
     }
 

@@ -145,7 +145,8 @@ data class OverlayLaunchData(
     val isPreviewMode: Boolean,
     val groupName: String = "",
     val scheduleInfo: OverlayScheduleInfo? = null,
-    val floatingWindowNote: String? = null
+    val floatingWindowNote: String? = null,
+    val showDailyQuota: Boolean = true
 )
 
 data class UnlockEligibility(
@@ -868,11 +869,59 @@ object ScreenZenLogic {
         )
     }
 
+    /**
+     * Chỉ hiển thị thanh hạn mức (phút/lần mở mỗi ngày) khi quy tắc Nhắc nhở đang có hiệu lực.
+     * Khi đang Detox, Chặn cứng hoặc trong khung giờ khóa cứng thì ẩn đi để không gây hiểu nhầm "vẫn còn 45p".
+     */
+    fun shouldShowDailyQuota(
+        rules: ScreenZenRules,
+        detoxRemainingMs: Long,
+        windowAction: WindowAction?
+    ): Boolean {
+        if (detoxRemainingMs > 0L) return false
+        if (windowAction == WindowAction.STRICT) return false
+        if (rules.mode == BlockMode.STRICT && windowAction != WindowAction.MINDFUL) return false
+        return true
+    }
+
+    fun computeCooldownRemainingMs(
+        lastEndMs: Long,
+        cooldownMinutes: Int,
+        nowMs: Long
+    ): Long {
+        if (cooldownMinutes <= 0 || lastEndMs <= 0L) return 0L
+        val cooldownMs = cooldownMinutes * 60_000L
+        // Nếu đồng hồ thiết bị bị lùi lại sau khi phiên đã kết thúc (không còn phiên mở),
+        // vẫn giữ tối đa 1 chu kỳ nghỉ để tránh lách cooldown bằng cách chỉnh giờ.
+        if (lastEndMs > nowMs) return cooldownMs
+        val readyAtMs = lastEndMs + cooldownMs
+        return (readyAtMs - nowMs).coerceAtLeast(0L)
+    }
+
     fun formatCountdown(remainingMs: Long): String {
         val totalSeconds = ((remainingMs + 999L) / 1000L).coerceAtLeast(0L)
         val minutes = totalSeconds / 60L
         val seconds = totalSeconds % 60L
         return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
+object BackupQuotaHelper {
+    /**
+     * Gộp hạn mức trong ngày theo giá trị lớn hơn (max) để việc nhập lại bản sao lưu cũ
+     * cùng ngày không thể xóa lượt mở / số phút đã dùng.
+     */
+    fun mergeMaxCounts(existing: Map<String, Int>, incoming: Map<String, Int>): Map<String, Int> {
+        val result = linkedMapOf<String, Int>()
+        for ((k, v) in existing) {
+            if (k.isNotBlank()) result[k] = v.coerceAtLeast(0)
+        }
+        for ((k, v) in incoming) {
+            if (k.isBlank()) continue
+            val prev = result[k] ?: 0
+            result[k] = maxOf(prev, v.coerceAtLeast(0))
+        }
+        return result
     }
 }
 

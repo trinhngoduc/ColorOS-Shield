@@ -226,10 +226,13 @@ class UsageStatsBlockerService : Service() {
         ingestUsageEvents(queryStart, nowMs)
         lastQueryEndMs = nowMs
 
-        if (overlayBlocker.isShowing() || BlockerActivity.isActive || isDismissingOverlay) return
+        if (overlayBlocker.isShowing() || isDismissingOverlay) return
 
-        // Cho phép người dùng thao tác trong chính màn hình cấu hình của ColorOS Shield
-        if (windowTracker.getLastResumedPackage() == packageName) return
+        // Chỉ bỏ qua khi người dùng đang thực sự thao tác trong màn hình cấu hình chính (MainActivity).
+        if (MainActivity.isForeground) return
+
+        // Nếu BlockerActivity đang ở trên cùng và không có cửa sổ nổi khác vừa nổi lên đè lên nó -> không làm phiền.
+        if (BlockerActivity.isActive && windowTracker.getLastResumedPackage() == packageName) return
 
         val visiblePackages = windowTracker.getVisiblePackages(excludePackage = packageName)
         if (visiblePackages.isEmpty()) return
@@ -251,27 +254,37 @@ class UsageStatsBlockerService : Service() {
         }
         val currentRulePkg = matchedRulePkg ?: return
         val label = OverlayDataFactory.resolveAppLabel(this, currentRulePkg)
-        val launchData = OverlayDataFactory.buildLaunchData(prefs, currentRulePkg, label, nowMs, matchedGroup)
+        val baseLaunchData = OverlayDataFactory.buildLaunchData(prefs, currentRulePkg, label, nowMs, matchedGroup)
+        val likelyFloatingOverBlocker = BlockerActivity.isActive || visiblePackages.size > 1
+        val launchData = if (likelyFloatingOverBlocker) {
+            baseLaunchData.copy(floatingWindowNote = getString(R.string.overlay_floating_close_manual_note))
+        } else {
+            baseLaunchData
+        }
         val useFullScreenActivity =
             SystemGuardPackages.isHideOverlaySensitive(matchedObservedPkg) ||
                 SystemGuardPackages.isHideOverlaySensitive(currentRulePkg)
 
-        if (useFullScreenActivity) {
+        if (useFullScreenActivity && !BlockerActivity.isActive) {
             val launched = BlockerActivity.launch(this, currentRulePkg)
             if (launched) {
                 val rulePkgForVerify = currentRulePkg
                 val labelForVerify = label
+                val fallbackData = baseLaunchData.copy(
+                    floatingWindowNote = getString(R.string.overlay_floating_close_manual_note)
+                )
                 mainHandler.postDelayed({
                     if (isServiceRunning &&
                         !BlockerActivity.isActive &&
                         !overlayBlocker.isShowing() &&
-                        windowTracker.getLastResumedPackage() != packageName
+                        !MainActivity.isForeground
                     ) {
                         val checkNow = System.currentTimeMillis()
                         val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
                         val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
                         if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
-                            // Android 15 / ColorOS đã chặn âm thầm mở Activity từ nền -> thử startActivity trực tiếp + báo người dùng
+                            // Android 15 / ColorOS đã chặn âm thầm mở Activity từ nền -> bật lớp phủ che kín + báo người dùng
+                            overlayBlocker.show(fallbackData)
                             try {
                                 startActivity(BlockerActivity.buildLaunchIntent(this, rulePkgForVerify))
                             } catch (_: Throwable) {
@@ -298,6 +311,12 @@ class UsageStatsBlockerService : Service() {
                 }
                 return
             }
+        }
+
+        // Nếu là cửa sổ nổi đè lên BlockerActivity (hoặc app thường / không mở được Activity): luôn bật lớp phủ che kín!
+        if (useFullScreenActivity && BlockerActivity.isActive && nowMs - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+            lastBalAlertMs = nowMs
+            postSettingsBlockFallbackNotification(currentRulePkg, label)
         }
 
         val shown = overlayBlocker.show(launchData)

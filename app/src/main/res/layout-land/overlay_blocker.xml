@@ -92,6 +92,12 @@
                     android:paddingVertical="9dp">
 
                     <LinearLayout
+                        android:id="@+id/layoutQuotaMetrics"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:baselineAligned="false"
@@ -174,6 +180,8 @@
                         android:textColor="@color/overlay_text_secondary"
                         android:textSize="10.5sp" />
 
+                    </LinearLayout>
+
                     <LinearLayout
                         android:id="@+id/layoutScheduleCard"
                         android:layout_width="match_parent"
@@ -183,6 +191,7 @@
                         android:visibility="gone">
 
                         <View
+                            android:id="@+id/dividerQuotaSchedule"
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
                             android:layout_marginVertical="6dp"

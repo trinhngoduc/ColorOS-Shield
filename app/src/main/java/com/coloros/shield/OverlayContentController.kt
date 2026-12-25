@@ -310,12 +310,26 @@ internal class OverlayContentController(
     }
 
     private fun bindQuotaCard(context: Context, view: View, data: OverlayLaunchData) {
+        val quotaCard = view.findViewById<View?>(R.id.layoutQuotaCard)
+        val quotaMetrics = view.findViewById<View?>(R.id.layoutQuotaMetrics)
+        val divider = view.findViewById<View?>(R.id.dividerQuotaSchedule)
         val tvUsedLabel = view.findViewById<TextView?>(R.id.tvQuotaUsedLabel) ?: return
         val tvUsedValue = view.findViewById<TextView?>(R.id.tvQuotaUsedValue) ?: return
         val tvRemainingLabel = view.findViewById<TextView?>(R.id.tvQuotaRemainingLabel) ?: return
         val tvRemainingValue = view.findViewById<TextView?>(R.id.tvQuotaRemainingValue) ?: return
         val progressBar = view.findViewById<ProgressBar?>(R.id.progressQuotaRemaining) ?: return
         val tvOpensMeta = view.findViewById<TextView?>(R.id.tvQuotaOpensMeta) ?: return
+
+        if (!data.showDailyQuota) {
+            quotaMetrics?.visibility = View.GONE
+            divider?.visibility = View.GONE
+            quotaCard?.visibility = if (data.scheduleInfo != null) View.VISIBLE else View.GONE
+            return
+        }
+
+        quotaCard?.visibility = View.VISIBLE
+        quotaMetrics?.visibility = View.VISIBLE
+        divider?.visibility = View.VISIBLE
 
         val colorHealthy = Color.parseColor("#34D399")
         val colorLow = Color.parseColor("#FBBF24")

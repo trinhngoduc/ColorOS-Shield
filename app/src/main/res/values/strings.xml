@@ -208,7 +208,7 @@
     <string name="toast_backup_export_failed">Không thể xuất bản sao lưu.</string>
     <string name="toast_backup_imported">Đã khôi phục %1$d nhóm từ bản sao lưu.</string>
     <string name="import_confirm_title">Khôi phục từ bản sao lưu?</string>
-    <string name="import_confirm_message">Dữ liệu nhóm và nhật ký hiện tại sẽ được thay thế bằng bản sao lưu đã chọn. (Bị chặn nếu đang có nhóm Detox.)</string>
+    <string name="import_confirm_message">Dữ liệu nhóm và nhật ký hiện tại sẽ được thay thế bằng bản sao lưu đã chọn (mức đã dùng hôm nay sẽ được giữ ở giá trị cao hơn). Bị chặn nếu đang có nhóm Detox hoặc khóa cứng theo lịch.</string>
     <string name="btn_confirm_import">Khôi phục</string>
 
     <!-- OverlayBlocker -->
@@ -248,6 +248,7 @@
     <!-- Quick Settings Tile -->
     <string name="tile_label">ColorOS Shield</string>
     <string name="tile_subtitle_on">Đang bảo vệ</string>
+    <string name="tile_subtitle_detox">Đang Detox</string>
     <string name="tile_subtitle_off">Đang tắt</string>
     <string name="tile_subtitle_paused">Đang tạm nghỉ</string>
 
