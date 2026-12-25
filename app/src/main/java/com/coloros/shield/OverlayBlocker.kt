@@ -30,7 +30,8 @@ import androidx.core.view.WindowInsetsCompat
 class OverlayBlocker(
     private val context: Context,
     private val onTurnBackHomeRequested: (packageName: String, appLabel: String, countAsTurnBack: Boolean) -> Unit,
-    private val onUnlockMinutesRequested: (packageName: String, appLabel: String, minutes: Int) -> Unit
+    private val onUnlockMinutesRequested: (packageName: String, appLabel: String, minutes: Int) -> Unit,
+    private val useAccessibilityOverlay: Boolean = false
 ) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -56,7 +57,7 @@ class OverlayBlocker(
             return false
         }
 
-        if (!Settings.canDrawOverlays(context)) {
+        if (!useAccessibilityOverlay && !Settings.canDrawOverlays(context)) {
             Log.w(TAG, "Thiếu quyền Hiển thị trên ứng dụng khác (SYSTEM_ALERT_WINDOW).")
             return false
         }
@@ -114,7 +115,7 @@ class OverlayBlocker(
             view.requestFocus()
             overlayView = view
             currentlyShowing = true
-            Log.i(TAG, "Đã bật lớp phủ ScreenZen cho ${data.packageName} (landscape=$isLandscape, preview=${data.isPreviewMode})")
+            Log.i(TAG, "Đã bật lớp phủ ScreenZen cho ${data.packageName} (landscape=$isLandscape, a11yOverlay=$useAccessibilityOverlay, preview=${data.isPreviewMode})")
             true
         } catch (e: Exception) {
             controller.release()
@@ -183,10 +184,15 @@ class OverlayBlocker(
             WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) and
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
 
+        val windowType = if (useAccessibilityOverlay) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             flags,
             PixelFormat.TRANSLUCENT
         ).apply {

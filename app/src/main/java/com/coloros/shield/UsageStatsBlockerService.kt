@@ -46,6 +46,7 @@ class UsageStatsBlockerService : Service() {
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
     private var lastBalAlertMs: Long = 0L
+    private var lastActivityRelaunchMs: Long = 0L
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -265,38 +266,43 @@ class UsageStatsBlockerService : Service() {
             SystemGuardPackages.isHideOverlaySensitive(matchedObservedPkg) ||
                 SystemGuardPackages.isHideOverlaySensitive(currentRulePkg)
 
-        if (useFullScreenActivity && !BlockerActivity.isActive) {
-            val launched = BlockerActivity.launch(this, currentRulePkg)
-            if (launched) {
-                val rulePkgForVerify = currentRulePkg
-                val labelForVerify = label
-                val fallbackData = baseLaunchData.copy(
-                    floatingWindowNote = getString(R.string.overlay_floating_close_manual_note)
-                )
-                mainHandler.postDelayed({
-                    if (isServiceRunning &&
-                        !BlockerActivity.isActive &&
-                        !overlayBlocker.isShowing() &&
-                        !MainActivity.isForeground
-                    ) {
-                        val checkNow = System.currentTimeMillis()
-                        val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
-                        val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
-                        if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
-                            // Android 15 / ColorOS đã chặn âm thầm mở Activity từ nền -> bật lớp phủ che kín + báo người dùng
-                            overlayBlocker.show(fallbackData)
-                            try {
-                                startActivity(BlockerActivity.buildLaunchIntent(this, rulePkgForVerify))
-                            } catch (_: Throwable) {
-                                // Ignore.
-                            }
-                            if (checkNow - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
-                                lastBalAlertMs = checkNow
-                                postSettingsBlockFallbackNotification(rulePkgForVerify, labelForVerify)
+        if (useFullScreenActivity) {
+            // Không bao giờ dùng TYPE_APPLICATION_OVERLAY cho Settings/Thông tin ứng dụng:
+            // Android 12+ sẽ tự ẩn lớp phủ qua HIDE_OVERLAY_WINDOWS nhưng addView() vẫn trả về true,
+            // khiến service ngừng quét trong khi màn hình bên dưới vẫn lộ hoàn toàn.
+            val canAttemptLaunch = !BlockerActivity.isActive ||
+                (nowMs - lastActivityRelaunchMs >= BAL_RELAUNCH_COOLDOWN_MS)
+            if (canAttemptLaunch) {
+                lastActivityRelaunchMs = nowMs
+                val launched = BlockerActivity.launch(this, currentRulePkg)
+                if (launched && !BlockerActivity.isActive) {
+                    val rulePkgForVerify = currentRulePkg
+                    val labelForVerify = label
+                    mainHandler.postDelayed({
+                        if (isServiceRunning &&
+                            !BlockerActivity.isActive &&
+                            !MainActivity.isForeground
+                        ) {
+                            val checkNow = System.currentTimeMillis()
+                            val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
+                            val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
+                            if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
+                                try {
+                                    startActivity(BlockerActivity.buildLaunchIntent(this, rulePkgForVerify))
+                                } catch (_: Throwable) {
+                                    // Ignore.
+                                }
+                                if (checkNow - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                                    lastBalAlertMs = checkNow
+                                    postSettingsBlockFallbackNotification(rulePkgForVerify, labelForVerify)
+                                }
                             }
                         }
-                    }
-                }, 350L)
+                    }, 350L)
+                } else if (!launched && nowMs - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                    lastBalAlertMs = nowMs
+                    postSettingsBlockFallbackNotification(currentRulePkg, label)
+                }
 
                 if (lastActivityBlockPkg != currentRulePkg || nowMs - lastActivityBlockLogMs >= BLOCK_LOG_DEDUPE_MS) {
                     lastActivityBlockPkg = currentRulePkg
@@ -309,14 +315,12 @@ class UsageStatsBlockerService : Service() {
                         nowMs = nowMs
                     )
                 }
-                return
             }
-        }
-
-        // Nếu là cửa sổ nổi đè lên BlockerActivity (hoặc app thường / không mở được Activity): luôn bật lớp phủ che kín!
-        if (useFullScreenActivity && BlockerActivity.isActive && nowMs - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
-            lastBalAlertMs = nowMs
-            postSettingsBlockFallbackNotification(currentRulePkg, label)
+            if (BlockerActivity.isActive && nowMs - lastBalAlertMs >= BAL_ALERT_COOLDOWN_MS) {
+                lastBalAlertMs = nowMs
+                postSettingsBlockFallbackNotification(currentRulePkg, label)
+            }
+            return
         }
 
         val shown = overlayBlocker.show(launchData)
@@ -590,6 +594,7 @@ class UsageStatsBlockerService : Service() {
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
         private const val BAL_ALERT_COOLDOWN_MS = 8000L
+        private const val BAL_RELAUNCH_COOLDOWN_MS = 1200L
 
         @Volatile
         var isServiceRunning: Boolean = false

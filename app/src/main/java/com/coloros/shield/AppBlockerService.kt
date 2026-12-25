@@ -43,7 +43,7 @@ class AppBlockerService : AccessibilityService() {
     private var isDismissingOverlay = false
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
-    private var lastFloatingKickMs: Long = 0L
+    private var lastOverlayWasFloating: Boolean = false
     private val debouncedScanRunnable = Runnable {
         scanPending = false
         if (!isDismissingOverlay && !overlayBlocker.isShowing()) {
@@ -52,6 +52,8 @@ class AppBlockerService : AccessibilityService() {
     }
 
     private val hideOverlayAfterHomeRunnable = Runnable {
+        val recheckFloating = lastOverlayWasFloating
+        lastOverlayWasFloating = false
         try {
             if (::overlayBlocker.isInitialized) {
                 overlayBlocker.hide()
@@ -59,6 +61,13 @@ class AppBlockerService : AccessibilityService() {
         } finally {
             lastEventPackage = null
             isDismissingOverlay = false
+            if (recheckFloating &&
+                ::prefs.isInitialized &&
+                prefs.getMonitoringMode() == MonitoringMode.ACCESSIBILITY &&
+                prefs.isBlockingActiveNow()
+            ) {
+                scheduleDebouncedScan(FLOATING_RECHECK_DELAY_MS)
+            }
         }
     }
 
@@ -124,7 +133,8 @@ class AppBlockerService : AccessibilityService() {
             },
             onUnlockMinutesRequested = { pkg, label, minutes ->
                 handleOverlayUnlockSession(pkg, label, minutes)
-            }
+            },
+            useAccessibilityOverlay = true
         )
 
         registerWakeupReceiver()
@@ -355,20 +365,12 @@ class AppBlockerService : AccessibilityService() {
                 SystemGuardPackages.isHideOverlaySensitive(matchedObservedPackage) ||
                     SystemGuardPackages.isHideOverlaySensitive(matchedRulePackage)
 
-            // CỬA SỔ NỔI: thử đóng/phóng to nếu ColorOS hỗ trợ, đẩy về Home nếu là màn hệ thống,
-            // và LUÔN ưu tiên bật lớp phủ che kín để cửa sổ nổi không bao giờ lách qua BlockerActivity!
+            // CỬA SỔ NỔI: bỏ qua việc tự đóng/thu gọn (ColorOS không cho thao tác ổn định),
+            // chỉ bật lớp phủ TYPE_ACCESSIBILITY_OVERLAY che kín toàn màn hình (không bị ẩn bởi HIDE_OVERLAY_WINDOWS).
             if (matchedIsFloating) {
-                val obsPkg = matchedObservedPackage ?: matchedRulePackage
-                val closedDirectly = FloatingWindowCloser.tryCloseFloatingWindow(currentWindows, obsPkg, screenW, screenH)
-                if (!closedDirectly && useFullScreenActivity) {
-                    FloatingWindowCloser.tryExpandFloatingWindow(currentWindows, obsPkg, screenW, screenH)
-                }
-                if (useFullScreenActivity && nowMs - lastFloatingKickMs >= FLOATING_KICK_COOLDOWN_MS) {
-                    lastFloatingKickMs = nowMs
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                }
                 val shown = overlayBlocker.show(launchData)
                 if (shown) {
+                    lastOverlayWasFloating = true
                     prefs.recordLogEvent(
                         type = "BLOCK",
                         packageName = matchedRulePackage,
@@ -427,6 +429,7 @@ class AppBlockerService : AccessibilityService() {
 
             val shown = overlayBlocker.show(launchData)
             if (shown) {
+                lastOverlayWasFloating = false
                 prefs.recordLogEvent(
                     type = "BLOCK",
                     packageName = matchedRulePackage,
@@ -471,6 +474,7 @@ class AppBlockerService : AccessibilityService() {
         val safeMinutes = ScreenZenLogic.clampSessionMinutes(minutes, eligibility.maxGrantableMinutes) ?: 1
         prefs.grantTimedSession(pkg, label, safeMinutes, nowMs)
 
+        lastOverlayWasFloating = false
         cancelPendingScan()
         cancelPendingHide()
         lastEventPackage = null
@@ -584,6 +588,7 @@ class AppBlockerService : AccessibilityService() {
     private fun cleanup() {
         isServiceConnected = false
         isDismissingOverlay = false
+        lastOverlayWasFloating = false
         cancelPendingScan()
         cancelPendingHide()
         cancelWakeupAlarm()
@@ -617,7 +622,7 @@ class AppBlockerService : AccessibilityService() {
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
-        private const val FLOATING_KICK_COOLDOWN_MS = 900L
+        private const val FLOATING_RECHECK_DELAY_MS = 350L
 
         @Volatile
         var isServiceConnected: Boolean = false
