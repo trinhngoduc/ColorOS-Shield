@@ -232,6 +232,17 @@
     <string name="overlay_meta_minutes_free">Đã dùng hôm nay: %1$dp</string>
     <string name="overlay_schedule_current_label">Khung hiện tại</string>
     <string name="overlay_schedule_next_label">Mở lại lúc</string>
+    <string name="overlay_quota_used_label">Đã dùng</string>
+    <string name="overlay_quota_used_today_label">Đã dùng hôm nay</string>
+    <string name="overlay_quota_remaining_label">Còn lại</string>
+    <string name="overlay_quota_opens_remaining_label">Lượt mở còn</string>
+    <string name="overlay_quota_limit_label">Giới hạn ngày</string>
+    <string name="overlay_quota_unlimited">Không giới hạn</string>
+    <string name="overlay_quota_exhausted">Hết giờ</string>
+    <string name="overlay_quota_opens_exhausted">Hết lượt</string>
+    <string name="overlay_quota_opens_capped_detail">Lần mở: %1$d/%2$d (còn %3$d lần)</string>
+    <string name="overlay_quota_opens_free_detail">Lần mở hôm nay: %1$d (không giới hạn)</string>
+    <string name="overlay_group_badge">Nhóm %1$s</string>
     <string name="overlay_floating_close_manual_note">ColorOS chưa cho tự xóa thẻ cửa sổ nổi — hãy mở Lịch sử ứng dụng và vuốt bỏ thẻ app này để tắt hẳn.</string>
 
     <!-- Quick Settings Tile -->

@@ -67,7 +67,13 @@ internal class OverlayContentController(
         )
 
         tvAppName.text = data.appLabel
-        tvContextMeta.text = buildContextMetaText(themedContext, data)
+        if (data.groupName.isNotBlank()) {
+            tvContextMeta.text = themedContext.getString(R.string.overlay_group_badge, data.groupName)
+            tvContextMeta.visibility = View.VISIBLE
+        } else {
+            tvContextMeta.visibility = View.GONE
+        }
+        bindQuotaCard(themedContext, view, data)
         bindScheduleCard(themedContext, view, data)
         bindFloatingNote(view, data.floatingWindowNote)
 
@@ -249,7 +255,11 @@ internal class OverlayContentController(
         )
 
         if (targetMs == null) {
-            tvNextValue.text = "${info.nextUnlockLabel}: ${info.nextUnlockClockText}"
+            tvNextValue.text = if (info.nextUnlockClockText == "Nhắc nhở cả tuần") {
+                "Nhắc nhở cả tuần"
+            } else {
+                "${info.nextUnlockLabel}: ${info.nextUnlockClockText}"
+            }
             return
         }
 
@@ -299,18 +309,77 @@ internal class OverlayContentController(
         }
     }
 
-    private fun buildContextMetaText(context: Context, data: OverlayLaunchData): String {
-        val openText = if (data.maxDailyOpens > 0) {
-            context.getString(R.string.overlay_meta_opens_capped, data.opensToday, data.maxDailyOpens)
+    private fun bindQuotaCard(context: Context, view: View, data: OverlayLaunchData) {
+        val tvUsedLabel = view.findViewById<TextView?>(R.id.tvQuotaUsedLabel) ?: return
+        val tvUsedValue = view.findViewById<TextView?>(R.id.tvQuotaUsedValue) ?: return
+        val tvRemainingLabel = view.findViewById<TextView?>(R.id.tvQuotaRemainingLabel) ?: return
+        val tvRemainingValue = view.findViewById<TextView?>(R.id.tvQuotaRemainingValue) ?: return
+        val progressBar = view.findViewById<ProgressBar?>(R.id.progressQuotaRemaining) ?: return
+        val tvOpensMeta = view.findViewById<TextView?>(R.id.tvQuotaOpensMeta) ?: return
+
+        val colorHealthy = Color.parseColor("#34D399")
+        val colorLow = Color.parseColor("#FBBF24")
+        val colorEmpty = Color.parseColor("#FB7185")
+
+        if (data.maxDailyMinutes > 0) {
+            val remainingMin = (data.maxDailyMinutes - data.minutesUsedToday).coerceAtLeast(0)
+            val fraction = remainingMin.toFloat() / data.maxDailyMinutes.toFloat()
+            tvUsedLabel.setText(R.string.overlay_quota_used_label)
+            tvUsedValue.text = "${data.minutesUsedToday}p / ${data.maxDailyMinutes}p"
+            tvRemainingLabel.setText(R.string.overlay_quota_remaining_label)
+            tvRemainingValue.text = if (remainingMin > 0) "${remainingMin}p" else context.getString(R.string.overlay_quota_exhausted)
+
+            val (barRes, valueColor) = when {
+                remainingMin <= 0 -> R.drawable.bg_overlay_progress_empty to colorEmpty
+                fraction <= 0.35f || remainingMin <= 5 -> R.drawable.bg_overlay_progress_low to colorLow
+                else -> R.drawable.bg_overlay_progress_ok to colorHealthy
+            }
+            progressBar.visibility = View.VISIBLE
+            progressBar.progressDrawable = ContextCompat.getDrawable(context, barRes)
+            progressBar.max = data.maxDailyMinutes
+            progressBar.progress = remainingMin
+            tvRemainingValue.setTextColor(valueColor)
+        } else if (data.maxDailyOpens > 0) {
+            val remainingOpens = (data.maxDailyOpens - data.opensToday).coerceAtLeast(0)
+            val fraction = remainingOpens.toFloat() / data.maxDailyOpens.toFloat()
+            tvUsedLabel.setText(R.string.overlay_quota_used_today_label)
+            tvUsedValue.text = "${data.minutesUsedToday}p"
+            tvRemainingLabel.setText(R.string.overlay_quota_opens_remaining_label)
+            tvRemainingValue.text = if (remainingOpens > 0) {
+                "$remainingOpens / ${data.maxDailyOpens}"
+            } else {
+                context.getString(R.string.overlay_quota_opens_exhausted)
+            }
+
+            val (barRes, valueColor) = when {
+                remainingOpens <= 0 -> R.drawable.bg_overlay_progress_empty to colorEmpty
+                fraction <= 0.35f || remainingOpens == 1 -> R.drawable.bg_overlay_progress_low to colorLow
+                else -> R.drawable.bg_overlay_progress_ok to colorHealthy
+            }
+            progressBar.visibility = View.VISIBLE
+            progressBar.progressDrawable = ContextCompat.getDrawable(context, barRes)
+            progressBar.max = data.maxDailyOpens
+            progressBar.progress = remainingOpens
+            tvRemainingValue.setTextColor(valueColor)
         } else {
-            context.getString(R.string.overlay_meta_opens_free, data.opensToday)
+            tvUsedLabel.setText(R.string.overlay_quota_used_today_label)
+            tvUsedValue.text = "${data.minutesUsedToday}p"
+            tvRemainingLabel.setText(R.string.overlay_quota_limit_label)
+            tvRemainingValue.setText(R.string.overlay_quota_unlimited)
+            tvRemainingValue.setTextColor(ContextCompat.getColor(context, R.color.overlay_accent_bright))
+            progressBar.visibility = View.GONE
         }
-        val minText = if (data.maxDailyMinutes > 0) {
-            context.getString(R.string.overlay_meta_minutes_capped, data.minutesUsedToday, data.maxDailyMinutes)
+
+        tvOpensMeta.text = if (data.maxDailyOpens > 0) {
+            val remainingOpens = (data.maxDailyOpens - data.opensToday).coerceAtLeast(0)
+            context.getString(
+                R.string.overlay_quota_opens_capped_detail,
+                data.opensToday,
+                data.maxDailyOpens,
+                remainingOpens
+            )
         } else {
-            context.getString(R.string.overlay_meta_minutes_free, data.minutesUsedToday)
+            context.getString(R.string.overlay_quota_opens_free_detail, data.opensToday)
         }
-        val base = "$openText · $minText"
-        return if (data.groupName.isNotBlank()) "Nhóm ${data.groupName} · $base" else base
     }
 }
