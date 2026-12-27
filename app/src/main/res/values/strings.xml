@@ -405,6 +405,8 @@
     <string name="content_block_fb_reels_desc">Chặn trình xem Reels trong app Facebook / Facebook Lite.</string>
     <string name="content_block_ig_reels_title">Instagram Reels</string>
     <string name="content_block_ig_reels_desc">Chặn trình xem Reels trong app Instagram / Instagram Lite.</string>
+    <string name="content_block_zalo_video_title">Zalo Video (video ngắn)</string>
+    <string name="content_block_zalo_video_desc">Chặn mục Zalo Video, vẫn giữ nguyên nhắn tin và gọi điện bình thường.</string>
     <string name="content_block_section_web">Trên trình duyệt web</string>
     <string name="content_block_web_fb_title">Facebook trên web</string>
     <string name="content_block_web_fb_desc">Chặn facebook.com, m.facebook.com, fb.com, fb.watch.</string>

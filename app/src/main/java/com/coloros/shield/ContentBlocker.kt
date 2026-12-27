@@ -21,6 +21,7 @@ data class ContentBlockConfig(
     val blockYoutubeShorts: Boolean = false,
     val blockFacebookReels: Boolean = false,
     val blockInstagramReels: Boolean = false,
+    val blockZaloVideo: Boolean = false,
     val blockWebFacebook: Boolean = false,
     val blockWebInstagram: Boolean = false,
     val blockWebTiktok: Boolean = false,
@@ -29,7 +30,7 @@ data class ContentBlockConfig(
     val action: ContentBlockAction = ContentBlockAction.BACK
 ) {
     fun hasInAppEnabled(): Boolean =
-        blockYoutubeShorts || blockFacebookReels || blockInstagramReels
+        blockYoutubeShorts || blockFacebookReels || blockInstagramReels || blockZaloVideo
 
     fun hasWebEnabled(): Boolean =
         blockWebFacebook ||
@@ -48,6 +49,7 @@ data class ContentBlockConfig(
             put("blockYoutubeShorts", blockYoutubeShorts)
             put("blockFacebookReels", blockFacebookReels)
             put("blockInstagramReels", blockInstagramReels)
+            put("blockZaloVideo", blockZaloVideo)
             put("blockWebFacebook", blockWebFacebook)
             put("blockWebInstagram", blockWebInstagram)
             put("blockWebTiktok", blockWebTiktok)
@@ -76,6 +78,7 @@ data class ContentBlockConfig(
                     blockYoutubeShorts = obj.optBoolean("blockYoutubeShorts", false),
                     blockFacebookReels = obj.optBoolean("blockFacebookReels", false),
                     blockInstagramReels = obj.optBoolean("blockInstagramReels", false),
+                    blockZaloVideo = obj.optBoolean("blockZaloVideo", false),
                     blockWebFacebook = obj.optBoolean("blockWebFacebook", false),
                     blockWebInstagram = obj.optBoolean("blockWebInstagram", false),
                     blockWebTiktok = obj.optBoolean("blockWebTiktok", false),
@@ -125,6 +128,10 @@ object ContentBlocker {
     val INSTAGRAM_PACKAGES: Set<String> = setOf(
         "com.instagram.android",
         "com.instagram.lite"
+    )
+
+    val ZALO_PACKAGES: Set<String> = setOf(
+        "com.zing.zalo"
     )
 
     val BROWSER_PACKAGES: Set<String> = setOf(
@@ -214,6 +221,51 @@ object ContentBlocker {
         "clips_audio_"
     )
 
+    private val ZALO_VIDEO_PLAYER_VIEW_IDS = listOf(
+        "zvideo_",
+        "zalo_video_",
+        "zshort_",
+        "short_video_player",
+        "short_video_viewer",
+        "video_feed_player",
+        "vertical_video_player"
+    )
+
+    private val ZALO_CHAT_OR_CALL_GUARD_IDS = listOf(
+        "chat_input",
+        "btn_send",
+        "message_list",
+        "chat_bar",
+        "et_message",
+        "input_msg",
+        "chat_header",
+        "incall_",
+        "call_control",
+        "end_call"
+    )
+
+    private val ZALO_VIDEO_STRONG_LABELS = listOf(
+        "zalo video",
+        "theo dõi kênh",
+        "follow channel",
+        "âm thanh gốc",
+        "original audio",
+        "remix video"
+    )
+
+    private val ZALO_VIDEO_SUPPORT_LABELS = listOf(
+        "dành cho bạn",
+        "for you",
+        "đang theo dõi",
+        "following",
+        "bình luận",
+        "comment",
+        "chia sẻ",
+        "share",
+        "yêu thích",
+        "like"
+    )
+
     private val BROWSER_URL_BAR_ID_MARKERS = listOf(
         "url_bar",
         "mozac_browser_toolbar_url_view",
@@ -253,6 +305,7 @@ object ContentBlocker {
         return (config.blockYoutubeShorts && pkg in YOUTUBE_PACKAGES) ||
             (config.blockFacebookReels && pkg in FACEBOOK_PACKAGES) ||
             (config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES) ||
+            (config.blockZaloVideo && pkg in ZALO_PACKAGES) ||
             (config.hasWebEnabled() && pkg in BROWSER_PACKAGES)
     }
 
@@ -412,6 +465,43 @@ object ContentBlocker {
         return false
     }
 
+    /**
+     * Nhận diện trình phát/tab Zalo Video ngắn.
+     * Bỏ qua ngay nếu phát hiện dấu hiệu màn hình nhắn tin hoặc gọi điện để không làm gián đoạn liên lạc.
+     */
+    fun isZaloShortVideoSignal(
+        viewIds: Collection<String>,
+        labels: Collection<String>
+    ): Boolean {
+        for (raw in viewIds) {
+            val id = raw.lowercase(Locale.ROOT)
+            if (ZALO_CHAT_OR_CALL_GUARD_IDS.any { id.contains(it) }) {
+                return false
+            }
+        }
+        for (raw in viewIds) {
+            val id = raw.lowercase(Locale.ROOT)
+            if (ZALO_VIDEO_PLAYER_VIEW_IDS.any { id.contains(it) }) {
+                return true
+            }
+        }
+        var hasStrongLabel = false
+        var supportHits = 0
+        for (raw in labels) {
+            val lower = raw.lowercase(Locale.ROOT)
+            if (ZALO_VIDEO_STRONG_LABELS.any { lower.contains(it) }) {
+                hasStrongLabel = true
+            }
+            if (ZALO_VIDEO_SUPPORT_LABELS.any { lower.contains(it) }) {
+                supportHits++
+            }
+            if (hasStrongLabel && supportHits >= 1) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun isBrowserUrlBarViewId(viewId: String?): Boolean {
         if (viewId.isNullOrBlank()) return false
         val id = viewId.lowercase(Locale.ROOT)
@@ -432,9 +522,10 @@ object ContentBlocker {
         val checkYoutube = config.blockYoutubeShorts && pkg in YOUTUBE_PACKAGES
         val checkFacebook = config.blockFacebookReels && pkg in FACEBOOK_PACKAGES
         val checkInstagram = config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES
+        val checkZalo = config.blockZaloVideo && pkg in ZALO_PACKAGES
         val checkWeb = config.hasWebEnabled() && pkg in BROWSER_PACKAGES
 
-        if (!checkYoutube && !checkFacebook && !checkInstagram && !checkWeb) return null
+        if (!checkYoutube && !checkFacebook && !checkInstagram && !checkZalo && !checkWeb) return null
 
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         val rootCopy = try {
@@ -445,8 +536,9 @@ object ContentBlocker {
         queue.add(rootCopy to 0)
 
         var visited = 0
-        val collectedIds = if (checkFacebook || checkYoutube || checkInstagram) ArrayList<String>(24) else null
-        val collectedLabels = if (checkFacebook) ArrayList<String>(16) else null
+        val collectLabels = checkFacebook || checkZalo
+        val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(24) else null
+        val collectedLabels = if (collectLabels) ArrayList<String>(16) else null
 
         try {
             while (queue.isNotEmpty() && visited < MAX_SCAN_NODES) {
@@ -489,7 +581,7 @@ object ContentBlocker {
                         }
                     }
 
-                    if (checkFacebook && collectedLabels != null) {
+                    if (collectLabels && collectedLabels != null) {
                         node.contentDescription?.toString()?.takeIf { it.isNotBlank() && it.length <= 60 }?.let {
                             collectedLabels.add(it)
                         }
@@ -529,6 +621,16 @@ object ContentBlocker {
                     displayTitle = "Facebook Reels",
                     isWeb = false,
                     detail = "Trình phát Reels"
+                )
+            }
+        }
+        if (checkZalo && collectedIds != null && collectedLabels != null) {
+            if (isZaloShortVideoSignal(collectedIds, collectedLabels)) {
+                return ContentBlockHit(
+                    ruleKey = "app:zalo_video",
+                    displayTitle = "Zalo Video",
+                    isWeb = false,
+                    detail = "Video ngắn Zalo"
                 )
             }
         }

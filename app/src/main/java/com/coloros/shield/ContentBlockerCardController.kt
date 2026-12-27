@@ -27,6 +27,7 @@ class ContentBlockerCardController(
     private var switchYtShorts: MaterialSwitch? = null
     private var switchFbReels: MaterialSwitch? = null
     private var switchIgReels: MaterialSwitch? = null
+    private var switchZaloVideo: MaterialSwitch? = null
     private var switchWebFb: MaterialSwitch? = null
     private var switchWebIg: MaterialSwitch? = null
     private var switchWebTiktok: MaterialSwitch? = null
@@ -46,6 +47,7 @@ class ContentBlockerCardController(
         switchYtShorts = container.findViewById(R.id.switchBlockYoutubeShorts)
         switchFbReels = container.findViewById(R.id.switchBlockFacebookReels)
         switchIgReels = container.findViewById(R.id.switchBlockInstagramReels)
+        switchZaloVideo = container.findViewById(R.id.switchBlockZaloVideo)
         switchWebFb = container.findViewById(R.id.switchBlockWebFacebook)
         switchWebIg = container.findViewById(R.id.switchBlockWebInstagram)
         switchWebTiktok = container.findViewById(R.id.switchBlockWebTiktok)
@@ -73,6 +75,9 @@ class ContentBlockerCardController(
         }
         switchIgReels?.setOnCheckedChangeListener { _, checked ->
             if (!bindingSilently) updateConfig { it.copy(blockInstagramReels = checked) }
+        }
+        switchZaloVideo?.setOnCheckedChangeListener { _, checked ->
+            if (!bindingSilently) updateConfig { it.copy(blockZaloVideo = checked) }
         }
         switchWebFb?.setOnCheckedChangeListener { _, checked ->
             if (!bindingSilently) updateConfig { it.copy(blockWebFacebook = checked) }
@@ -118,6 +123,7 @@ class ContentBlockerCardController(
             switchYtShorts?.isChecked = config.blockYoutubeShorts
             switchFbReels?.isChecked = config.blockFacebookReels
             switchIgReels?.isChecked = config.blockInstagramReels
+            switchZaloVideo?.isChecked = config.blockZaloVideo
             switchWebFb?.isChecked = config.blockWebFacebook
             switchWebIg?.isChecked = config.blockWebInstagram
             switchWebTiktok?.isChecked = config.blockWebTiktok

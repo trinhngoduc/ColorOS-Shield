@@ -73,6 +73,18 @@ class ContentBlockerTest {
         assertTrue(ContentBlocker.isFacebookReelsSignal(listOf("com.facebook.katana:id/fb_shorts_viewer"), emptyList()))
         assertTrue(ContentBlocker.isFacebookReelsSignal(emptyList(), listOf("Phối lại thước phim", "Âm thanh gốc")))
         assertFalse(ContentBlocker.isFacebookReelsSignal(emptyList(), listOf("Reels")))
+
+        // Zalo Video
+        assertTrue(ContentBlocker.isZaloShortVideoSignal(listOf("com.zing.zalo:id/zvideo_player_container"), emptyList()))
+        assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Zalo Video", "Dành cho bạn")))
+        assertFalse(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Zalo Video")))
+        // Màn hình chat / gọi điện -> KHÔNG bao giờ chặn nhầm
+        assertFalse(
+            ContentBlocker.isZaloShortVideoSignal(
+                listOf("com.zing.zalo:id/chat_input_bar"),
+                listOf("Zalo Video", "Chia sẻ")
+            )
+        )
     }
 
     @Test
@@ -81,6 +93,11 @@ class ContentBlockerTest {
         assertTrue(ContentBlocker.isMonitoredPackage("com.google.android.youtube", ytOnly))
         assertFalse(ContentBlocker.isMonitoredPackage("com.facebook.katana", ytOnly))
         assertFalse(ContentBlocker.isMonitoredPackage("com.android.chrome", ytOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.zing.zalo", ytOnly))
+
+        val zaloOnly = ContentBlockConfig(blockZaloVideo = true)
+        assertTrue(ContentBlocker.isMonitoredPackage("com.zing.zalo", zaloOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.google.android.youtube", zaloOnly))
 
         val webOnly = ContentBlockConfig(blockWebFacebook = true)
         assertTrue(ContentBlocker.isMonitoredPackage("com.android.chrome", webOnly))
