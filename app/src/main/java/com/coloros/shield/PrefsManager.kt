@@ -108,6 +108,14 @@ class PrefsManager private constructor(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_EXCLUDE_SUB_APPS, enabled).apply()
     }
 
+    fun getContentBlockConfig(): ContentBlockConfig {
+        return ContentBlockConfig.fromJsonString(prefs.getString(KEY_CONTENT_BLOCK_JSON, null))
+    }
+
+    fun saveContentBlockConfig(config: ContentBlockConfig) {
+        prefs.edit().putString(KEY_CONTENT_BLOCK_JSON, config.toJsonString()).apply()
+    }
+
     fun getMonitoringMode(): MonitoringMode {
         return MonitoringMode.ACCESSIBILITY
     }
@@ -833,6 +841,7 @@ class PrefsManager private constructor(context: Context) {
             put("exportedAtMs", nowMs)
             put("blockingEnabled", isBlockingEnabled())
             put("smartExcludeSubApps", isSmartExcludeSubAppsEnabled())
+            put("contentBlockJson", getContentBlockConfig().toJsonString())
             put("monitoringMode", getMonitoringMode().key)
             put("autoFallbackUsage", isAutoFallbackEnabled())
             put("appGroupsJson", groupsJson)
@@ -898,6 +907,12 @@ class PrefsManager private constructor(context: Context) {
                 } catch (_: Exception) {
                     // Bỏ qua nếu dữ liệu thống kê tuần lỗi.
                 }
+            }
+
+            val contentBlockRaw = root.optString("contentBlockJson", "")
+            if (contentBlockRaw.isNotBlank()) {
+                val parsedContent = ContentBlockConfig.fromJsonString(contentBlockRaw)
+                editor.putString(KEY_CONTENT_BLOCK_JSON, parsedContent.toJsonString())
             }
 
             val customPromptsRaw = root.optString("customPromptsJson", "")
@@ -1269,6 +1284,7 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_QUICK_LOCK_BAR_WIDGET_GROUPS_JSON = "quick_lock_bar_widget_groups_json"
         const val KEY_BLOCK_HISTORY_JSON = "block_history_json"
         const val KEY_SMART_EXCLUDE_SUB_APPS = "smart_exclude_sub_apps"
+        const val KEY_CONTENT_BLOCK_JSON = "content_block_json"
         const val KEY_MONITORING_MODE = "monitoring_mode"
         const val KEY_AUTO_FALLBACK_USAGE = "auto_fallback_usage_stats"
 

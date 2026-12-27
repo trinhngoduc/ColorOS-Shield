@@ -1,0 +1,547 @@
+package com.coloros.shield
+
+import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.ArrayDeque
+import java.util.Locale
+
+enum class ContentBlockAction(val key: String) {
+    BACK("back"),
+    OVERLAY("overlay");
+
+    companion object {
+        fun fromKey(raw: String?): ContentBlockAction {
+            return entries.firstOrNull { it.key == raw } ?: BACK
+        }
+    }
+}
+
+data class ContentBlockConfig(
+    val blockYoutubeShorts: Boolean = false,
+    val blockFacebookReels: Boolean = false,
+    val blockInstagramReels: Boolean = false,
+    val blockWebFacebook: Boolean = false,
+    val blockWebInstagram: Boolean = false,
+    val blockWebTiktok: Boolean = false,
+    val blockWebYoutubeShorts: Boolean = false,
+    val customBlockedDomains: List<String> = emptyList(),
+    val action: ContentBlockAction = ContentBlockAction.BACK
+) {
+    fun hasInAppEnabled(): Boolean =
+        blockYoutubeShorts || blockFacebookReels || blockInstagramReels
+
+    fun hasWebEnabled(): Boolean =
+        blockWebFacebook ||
+            blockWebInstagram ||
+            blockWebTiktok ||
+            blockWebYoutubeShorts ||
+            customBlockedDomains.isNotEmpty()
+
+    fun hasAnyEnabled(): Boolean = hasInAppEnabled() || hasWebEnabled()
+
+    fun toJsonString(): String {
+        val domains = JSONArray().apply {
+            customBlockedDomains.forEach { put(it) }
+        }
+        return JSONObject().apply {
+            put("blockYoutubeShorts", blockYoutubeShorts)
+            put("blockFacebookReels", blockFacebookReels)
+            put("blockInstagramReels", blockInstagramReels)
+            put("blockWebFacebook", blockWebFacebook)
+            put("blockWebInstagram", blockWebInstagram)
+            put("blockWebTiktok", blockWebTiktok)
+            put("blockWebYoutubeShorts", blockWebYoutubeShorts)
+            put("customBlockedDomains", domains)
+            put("action", action.key)
+        }.toString()
+    }
+
+    companion object {
+        fun fromJsonString(raw: String?): ContentBlockConfig {
+            if (raw.isNullOrBlank()) return ContentBlockConfig()
+            return try {
+                val obj = JSONObject(raw)
+                val domainsArr = obj.optJSONArray("customBlockedDomains")
+                val domains = if (domainsArr != null) {
+                    buildList(domainsArr.length()) {
+                        for (i in 0 until domainsArr.length()) {
+                            ContentBlocker.normalizeCustomRule(domainsArr.optString(i))?.let { add(it) }
+                        }
+                    }.distinct().take(ContentBlocker.MAX_CUSTOM_DOMAINS)
+                } else {
+                    emptyList()
+                }
+                ContentBlockConfig(
+                    blockYoutubeShorts = obj.optBoolean("blockYoutubeShorts", false),
+                    blockFacebookReels = obj.optBoolean("blockFacebookReels", false),
+                    blockInstagramReels = obj.optBoolean("blockInstagramReels", false),
+                    blockWebFacebook = obj.optBoolean("blockWebFacebook", false),
+                    blockWebInstagram = obj.optBoolean("blockWebInstagram", false),
+                    blockWebTiktok = obj.optBoolean("blockWebTiktok", false),
+                    blockWebYoutubeShorts = obj.optBoolean("blockWebYoutubeShorts", false),
+                    customBlockedDomains = domains,
+                    action = ContentBlockAction.fromKey(obj.optString("action"))
+                )
+            } catch (_: Exception) {
+                ContentBlockConfig()
+            }
+        }
+    }
+}
+
+data class ContentBlockHit(
+    val ruleKey: String,
+    val displayTitle: String,
+    val isWeb: Boolean,
+    val detail: String
+)
+
+/**
+ * Nhận diện và chặn nội dung gây xao nhãng bên trong ứng dụng (YouTube Shorts,
+ * Facebook Reels, Instagram Reels) và trên trình duyệt web (Facebook/Instagram/TikTok/
+ * YouTube Shorts web + tên miền tùy chỉnh) hoàn toàn bằng AccessibilityNodeInfo.
+ *
+ * Chỉ quét đúng các gói đang được bật để tối ưu pin tối đa.
+ */
+object ContentBlocker {
+
+    const val MAX_CUSTOM_DOMAINS = 40
+    private const val MAX_SCAN_NODES = 72
+    private const val MAX_SCAN_DEPTH = 9
+
+    val YOUTUBE_PACKAGES: Set<String> = setOf(
+        "com.google.android.youtube",
+        "app.revanced.android.youtube",
+        "app.rvx.android.youtube",
+        "com.google.android.apps.youtube.mango"
+    )
+
+    val FACEBOOK_PACKAGES: Set<String> = setOf(
+        "com.facebook.katana",
+        "com.facebook.lite"
+    )
+
+    val INSTAGRAM_PACKAGES: Set<String> = setOf(
+        "com.instagram.android",
+        "com.instagram.lite"
+    )
+
+    val BROWSER_PACKAGES: Set<String> = setOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.microsoft.emmx",
+        "com.brave.browser",
+        "org.mozilla.firefox",
+        "org.mozilla.firefox_beta",
+        "org.mozilla.fenix",
+        "com.sec.android.app.sbrowser",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.opera.gx",
+        "com.coccoc.trinhduyet",
+        "com.heytap.browser",
+        "com.coloros.browser",
+        "com.oppo.browser",
+        "com.vivaldi.browser",
+        "com.kiwibrowser.browser",
+        "com.duckduckgo.mobile.android",
+        "com.UCMobile.intl",
+        "com.transsion.phoenix",
+        "mark.via.gp",
+        "org.cromite.cromite"
+    )
+
+    // --- Dấu hiệu trình phát video ngắn (chỉ khớp trong trình phát, không khớp tab/kệ ở trang chủ) ---
+    private val YOUTUBE_SHORTS_PLAYER_VIEW_IDS = listOf(
+        "reel_player_page_container",
+        "reel_player_overlay",
+        "reel_watch_fragment_root",
+        "reel_recycler",
+        "reel_progress_bar",
+        "reel_player_header",
+        "reel_player_footer",
+        "reel_video_player",
+        "reel_channel_bar",
+        "reel_pivot_button",
+        "reel_like_button",
+        "reel_dislike_button",
+        "reel_comment_button",
+        "reel_share_button",
+        "reel_remix_button",
+        "shorts_player_"
+    )
+
+    private val FACEBOOK_REELS_PLAYER_VIEW_IDS = listOf(
+        "fb_shorts_",
+        "reels_viewer",
+        "reel_viewer",
+        "unified_reel_player",
+        "shorts_viewer",
+        "reels_player",
+        "reel_player_container",
+        "reels_overlay",
+        "short_form_video_player"
+    )
+
+    private val FACEBOOK_REELS_PLAYER_LABELS = listOf(
+        "phối lại thước phim",
+        "remix this reel",
+        "tạo thước phim",
+        "create reel"
+    )
+
+    private val FACEBOOK_REELS_SUPPORT_LABELS = listOf(
+        "âm thanh gốc",
+        "original audio",
+        "thước phim",
+        "reels"
+    )
+
+    private val INSTAGRAM_REELS_PLAYER_VIEW_IDS = listOf(
+        "clips_viewer_",
+        "clips_video_container",
+        "clips_tab_container",
+        "clips_swipe_refresh",
+        "clips_media_component",
+        "clips_action_bar",
+        "clips_ufs_",
+        "clips_item_",
+        "reel_viewer_",
+        "clips_caption_",
+        "clips_audio_"
+    )
+
+    private val BROWSER_URL_BAR_ID_MARKERS = listOf(
+        "url_bar",
+        "mozac_browser_toolbar_url_view",
+        "location_bar_edit_text",
+        "omnibox_text",
+        "search_box_text",
+        "address_bar",
+        "url_field",
+        "browser_url",
+        "toolbar_url",
+        "edit_url",
+        "url_text",
+        "addressbar",
+        "input_url"
+    )
+
+    private val FACEBOOK_WEB_HOSTS = listOf(
+        "facebook.com",
+        "fb.com",
+        "fb.watch"
+    )
+
+    private val INSTAGRAM_WEB_HOSTS = listOf(
+        "instagram.com"
+    )
+
+    private val TIKTOK_WEB_HOSTS = listOf(
+        "tiktok.com"
+    )
+
+    private val YOUTUBE_WEB_HOSTS = listOf(
+        "youtube.com"
+    )
+
+    fun isMonitoredPackage(pkg: String?, config: ContentBlockConfig): Boolean {
+        if (pkg.isNullOrBlank() || !config.hasAnyEnabled()) return false
+        return (config.blockYoutubeShorts && pkg in YOUTUBE_PACKAGES) ||
+            (config.blockFacebookReels && pkg in FACEBOOK_PACKAGES) ||
+            (config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES) ||
+            (config.hasWebEnabled() && pkg in BROWSER_PACKAGES)
+    }
+
+    /**
+     * Chuẩn hóa tên miền / đường dẫn người dùng nhập (vd: "https://www.Facebook.com/reel/" -> "facebook.com/reel").
+     */
+    fun normalizeCustomRule(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        var s = raw.trim().lowercase(Locale.ROOT)
+        s = s.removePrefix("https://").removePrefix("http://")
+        s = s.substringBefore('#').substringBefore('?')
+        if (s.contains(' ') || s.contains('\n') || s.contains('\t')) return null
+        s = s.trimEnd('/')
+        if (s.startsWith("www.")) s = s.removePrefix("www.")
+        val hostPart = s.substringBefore('/')
+        if (hostPart.length < 4 || !hostPart.contains('.') || hostPart.startsWith('.') || hostPart.endsWith('.')) {
+            return null
+        }
+        return s
+    }
+
+    /**
+     * Tách `(host, path)` từ chuỗi hiển thị trên thanh địa chỉ trình duyệt.
+     * Bỏ qua từ khóa tìm kiếm (có khoảng trắng hoặc không có dấu chấm).
+     */
+    fun parseBrowserUrl(rawText: String?): Pair<String, String>? {
+        if (rawText.isNullOrBlank()) return null
+        var s = rawText.trim().lowercase(Locale.ROOT)
+        if (s.contains(' ') || s.contains('\n') || s.contains('\t')) return null
+        s = s.removePrefix("https://").removePrefix("http://")
+        s = s.substringBefore('#').substringBefore('?')
+        if (s.isBlank()) return null
+        val slashIndex = s.indexOf('/')
+        val rawHost = (if (slashIndex >= 0) s.substring(0, slashIndex) else s)
+            .substringAfter('@')
+            .substringBefore(':')
+        val path = if (slashIndex >= 0) s.substring(slashIndex).trimEnd('/') else ""
+        val host = rawHost.removePrefix("www.")
+        if (host.length < 4 || !host.contains('.') || host.startsWith('.') || host.endsWith('.')) {
+            return null
+        }
+        // Loại trừ các chuỗi số/tệp cục bộ vô nghĩa.
+        if (host.all { it.isDigit() || it == '.' }) return null
+        return host to path
+    }
+
+    fun hostMatches(actualHost: String, ruleHost: String): Boolean {
+        return actualHost == ruleHost || actualHost.endsWith(".$ruleHost")
+    }
+
+    fun matchRule(host: String, path: String, rule: String): Boolean {
+        val norm = normalizeCustomRule(rule) ?: return false
+        val slashIndex = norm.indexOf('/')
+        val ruleHost = if (slashIndex >= 0) norm.substring(0, slashIndex) else norm
+        val rulePath = if (slashIndex >= 0) norm.substring(slashIndex) else ""
+        if (!hostMatches(host, ruleHost)) return false
+        if (rulePath.isEmpty()) return true
+        return path == rulePath || path.startsWith("$rulePath/")
+    }
+
+    fun matchBlockedWebUrl(rawUrlText: String?, config: ContentBlockConfig): ContentBlockHit? {
+        if (!config.hasWebEnabled()) return null
+        val (host, path) = parseBrowserUrl(rawUrlText) ?: return null
+
+        if (config.blockWebFacebook && FACEBOOK_WEB_HOSTS.any { hostMatches(host, it) }) {
+            return ContentBlockHit(
+                ruleKey = "web:facebook",
+                displayTitle = "Facebook trên web",
+                isWeb = true,
+                detail = host
+            )
+        }
+        if (config.blockWebInstagram && INSTAGRAM_WEB_HOSTS.any { hostMatches(host, it) }) {
+            return ContentBlockHit(
+                ruleKey = "web:instagram",
+                displayTitle = "Instagram trên web",
+                isWeb = true,
+                detail = host
+            )
+        }
+        if (config.blockWebTiktok && TIKTOK_WEB_HOSTS.any { hostMatches(host, it) }) {
+            return ContentBlockHit(
+                ruleKey = "web:tiktok",
+                displayTitle = "TikTok trên web",
+                isWeb = true,
+                detail = host
+            )
+        }
+        if (config.blockWebYoutubeShorts &&
+            YOUTUBE_WEB_HOSTS.any { hostMatches(host, it) } &&
+            (path == "/shorts" || path.startsWith("/shorts/"))
+        ) {
+            return ContentBlockHit(
+                ruleKey = "web:youtube_shorts",
+                displayTitle = "YouTube Shorts (web)",
+                isWeb = true,
+                detail = "$host/shorts"
+            )
+        }
+        for (customRule in config.customBlockedDomains) {
+            if (matchRule(host, path, customRule)) {
+                return ContentBlockHit(
+                    ruleKey = "web:custom:$customRule",
+                    displayTitle = customRule,
+                    isWeb = true,
+                    detail = if (path.isNotEmpty() && customRule.contains('/')) "$host$path" else host
+                )
+            }
+        }
+        return null
+    }
+
+    fun isYoutubeShortsViewIds(viewIds: Collection<String>): Boolean {
+        for (raw in viewIds) {
+            val id = raw.lowercase(Locale.ROOT)
+            if (YOUTUBE_SHORTS_PLAYER_VIEW_IDS.any { id.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun isFacebookReelsSignal(
+        viewIds: Collection<String>,
+        labels: Collection<String>
+    ): Boolean {
+        for (raw in viewIds) {
+            val id = raw.lowercase(Locale.ROOT)
+            if (FACEBOOK_REELS_PLAYER_VIEW_IDS.any { id.contains(it) }) {
+                return true
+            }
+        }
+        var hasStrongLabel = false
+        var hasSupportLabel = false
+        for (raw in labels) {
+            val lower = raw.lowercase(Locale.ROOT)
+            if (FACEBOOK_REELS_PLAYER_LABELS.any { lower.contains(it) }) {
+                hasStrongLabel = true
+            }
+            if (FACEBOOK_REELS_SUPPORT_LABELS.any { lower.contains(it) }) {
+                hasSupportLabel = true
+            }
+            if (hasStrongLabel && hasSupportLabel) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun isInstagramReelsViewIds(viewIds: Collection<String>): Boolean {
+        for (raw in viewIds) {
+            val id = raw.lowercase(Locale.ROOT)
+            if (INSTAGRAM_REELS_PLAYER_VIEW_IDS.any { id.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun isBrowserUrlBarViewId(viewId: String?): Boolean {
+        if (viewId.isNullOrBlank()) return false
+        val id = viewId.lowercase(Locale.ROOT)
+        return BROWSER_URL_BAR_ID_MARKERS.any { id.contains(it) }
+    }
+
+    /**
+     * Quét nhẹ cửa sổ hiện tại để tìm nội dung ngắn / trang web bị chặn.
+     * Caller vẫn sở hữu `root`; hàm này chỉ recycle các node con tự obtain.
+     */
+    fun inspectWindow(
+        pkg: String?,
+        root: AccessibilityNodeInfo?,
+        config: ContentBlockConfig
+    ): ContentBlockHit? {
+        if (pkg.isNullOrBlank() || root == null || !isMonitoredPackage(pkg, config)) return null
+
+        val checkYoutube = config.blockYoutubeShorts && pkg in YOUTUBE_PACKAGES
+        val checkFacebook = config.blockFacebookReels && pkg in FACEBOOK_PACKAGES
+        val checkInstagram = config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES
+        val checkWeb = config.hasWebEnabled() && pkg in BROWSER_PACKAGES
+
+        if (!checkYoutube && !checkFacebook && !checkInstagram && !checkWeb) return null
+
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val rootCopy = try {
+            AccessibilityNodeInfo.obtain(root)
+        } catch (_: Throwable) {
+            return null
+        }
+        queue.add(rootCopy to 0)
+
+        var visited = 0
+        val collectedIds = if (checkFacebook || checkYoutube || checkInstagram) ArrayList<String>(24) else null
+        val collectedLabels = if (checkFacebook) ArrayList<String>(16) else null
+
+        try {
+            while (queue.isNotEmpty() && visited < MAX_SCAN_NODES) {
+                val (node, depth) = queue.removeFirst()
+                try {
+                    visited++
+                    val resId = node.viewIdResourceName
+
+                    if (checkWeb && isBrowserUrlBarViewId(resId) && !node.isFocused) {
+                        val urlText = node.text?.toString()
+                        val hit = matchBlockedWebUrl(urlText, config)
+                        if (hit != null) return hit
+                    }
+
+                    if (!resId.isNullOrBlank()) {
+                        collectedIds?.add(resId)
+                        if (checkYoutube && isYoutubeShortsViewIds(listOf(resId))) {
+                            return ContentBlockHit(
+                                ruleKey = "app:youtube_shorts",
+                                displayTitle = "YouTube Shorts",
+                                isWeb = false,
+                                detail = "Trình phát Shorts"
+                            )
+                        }
+                        if (checkInstagram && isInstagramReelsViewIds(listOf(resId))) {
+                            return ContentBlockHit(
+                                ruleKey = "app:instagram_reels",
+                                displayTitle = "Instagram Reels",
+                                isWeb = false,
+                                detail = "Trình phát Reels"
+                            )
+                        }
+                        if (checkFacebook && isFacebookReelsSignal(listOf(resId), emptyList())) {
+                            return ContentBlockHit(
+                                ruleKey = "app:facebook_reels",
+                                displayTitle = "Facebook Reels",
+                                isWeb = false,
+                                detail = "Trình phát Reels"
+                            )
+                        }
+                    }
+
+                    if (checkFacebook && collectedLabels != null) {
+                        node.contentDescription?.toString()?.takeIf { it.isNotBlank() && it.length <= 60 }?.let {
+                            collectedLabels.add(it)
+                        }
+                        node.text?.toString()?.takeIf { it.isNotBlank() && it.length <= 60 }?.let {
+                            collectedLabels.add(it)
+                        }
+                    }
+
+                    if (depth < MAX_SCAN_DEPTH) {
+                        val childCount = node.childCount.coerceAtMost(18)
+                        for (i in 0 until childCount) {
+                            if (visited + queue.size >= MAX_SCAN_NODES) break
+                            val child = try {
+                                node.getChild(i)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            if (child != null) {
+                                queue.add(child to (depth + 1))
+                            }
+                        }
+                    }
+                } finally {
+                    recycleQuietly(node)
+                }
+            }
+        } finally {
+            while (queue.isNotEmpty()) {
+                recycleQuietly(queue.removeFirst().first)
+            }
+        }
+
+        if (checkFacebook && collectedIds != null && collectedLabels != null) {
+            if (isFacebookReelsSignal(collectedIds, collectedLabels)) {
+                return ContentBlockHit(
+                    ruleKey = "app:facebook_reels",
+                    displayTitle = "Facebook Reels",
+                    isWeb = false,
+                    detail = "Trình phát Reels"
+                )
+            }
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recycleQuietly(node: AccessibilityNodeInfo?) {
+        if (node == null) return
+        try {
+            node.recycle()
+        } catch (_: Throwable) {
+            // Đã recycle trước đó.
+        }
+    }
+}

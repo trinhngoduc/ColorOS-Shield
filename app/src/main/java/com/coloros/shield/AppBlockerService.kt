@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Toast
 import java.util.Calendar
 
 /**
@@ -44,6 +45,42 @@ class AppBlockerService : AccessibilityService() {
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
     private var lastOverlayWasFloating: Boolean = false
+    private var overlayDismissUsesBack: Boolean = false
+    @Volatile
+    private var contentBlockConfig: ContentBlockConfig = ContentBlockConfig()
+    private var contentCheckPending: Boolean = false
+    private var lastContentCheckPkg: String? = null
+    private var lastContentCheckScheduleMs: Long = 0L
+    private var lastContentActionMs: Long = 0L
+    private var lastContentHitKey: String? = null
+    private var lastContentHitAtMs: Long = 0L
+    private var lastContentToastMs: Long = 0L
+    private var lastContentLogKey: String? = null
+    private var lastContentLogMs: Long = 0L
+
+    private val contentCheckRunnable = Runnable {
+        contentCheckPending = false
+        if (isDismissingOverlay || overlayBlocker.isShowing() || BlockerActivity.isActive) return@Runnable
+        if (!::prefs.isInitialized ||
+            prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
+            !prefs.isBlockingActiveNow()
+        ) {
+            return@Runnable
+        }
+        val config = contentBlockConfig
+        if (!config.hasAnyEnabled()) return@Runnable
+        val targetPkg = lastContentCheckPkg
+        if (!ContentBlocker.isMonitoredPackage(targetPkg, config)) return@Runnable
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return@Runnable
+        val currentWindows = try {
+            windows ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        checkContentBlockInWindows(currentWindows, nowMs, onlyPackage = targetPkg)
+    }
+
     private val debouncedScanRunnable = Runnable {
         scanPending = false
         if (!isDismissingOverlay && !overlayBlocker.isShowing()) {
@@ -103,15 +140,21 @@ class AppBlockerService : AccessibilityService() {
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
             key == PrefsManager.KEY_SMART_EXCLUDE_SUB_APPS ||
+            key == PrefsManager.KEY_CONTENT_BLOCK_JSON ||
             key == PrefsManager.KEY_MONITORING_MODE ||
             key == PrefsManager.KEY_AUTO_FALLBACK_USAGE
         ) {
             mainHandler.post {
+                if (key == PrefsManager.KEY_CONTENT_BLOCK_JSON) {
+                    contentBlockConfig = prefs.getContentBlockConfig()
+                }
                 scheduleNextWakeupTimers()
                 if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY || !prefs.isBlockingActiveNow()) {
                     cancelPendingScan()
                     cancelPendingHide()
+                    cancelPendingContentCheck()
                     isDismissingOverlay = false
+                    overlayDismissUsesBack = false
                     overlayBlocker.hide()
                 } else if (!overlayBlocker.isShowing() && !isDismissingOverlay) {
                     scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
@@ -123,6 +166,7 @@ class AppBlockerService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = PrefsManager.getInstance(applicationContext)
+        contentBlockConfig = prefs.getContentBlockConfig()
         prefs.registerChangeListener(prefsListener)
         alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -141,7 +185,8 @@ class AppBlockerService : AccessibilityService() {
 
         val info = serviceInfo ?: AccessibilityServiceInfo()
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         info.flags = info.flags or
             AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
             AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
@@ -192,18 +237,31 @@ class AppBlockerService : AccessibilityService() {
         if (event == null || !::prefs.isInitialized || !::overlayBlocker.isInitialized) return
 
         val eventType = event.eventType
-        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
-        ) {
-            return
-        }
-
         val eventPkg = event.packageName?.toString()
         if (eventPkg == packageName) {
             return
         }
 
         if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY || !prefs.isBlockingActiveNow()) {
+            return
+        }
+
+        // Lọc siêu nhẹ cho TYPE_WINDOW_CONTENT_CHANGED: chỉ chạy khi đúng gói Shorts/Reels/Web đang bật.
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            if (overlayBlocker.isShowing() || isDismissingOverlay || BlockerActivity.isActive) {
+                return
+            }
+            val config = contentBlockConfig
+            if (!config.hasAnyEnabled() || !ContentBlocker.isMonitoredPackage(eventPkg, config)) {
+                return
+            }
+            scheduleContentCheck(eventPkg)
+            return
+        }
+
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        ) {
             return
         }
 
@@ -253,7 +311,9 @@ class AppBlockerService : AccessibilityService() {
         }
 
         val appGroups = prefs.getAppGroups()
-        if (appGroups.isEmpty() && prefs.getBlockedPackages().isEmpty()) {
+        val hasAppRules = appGroups.isNotEmpty() || prefs.getBlockedPackages().isNotEmpty()
+        val hasContentRules = contentBlockConfig.hasAnyEnabled()
+        if (!hasAppRules && !hasContentRules) {
             return
         }
 
@@ -430,6 +490,7 @@ class AppBlockerService : AccessibilityService() {
             val shown = overlayBlocker.show(launchData)
             if (shown) {
                 lastOverlayWasFloating = false
+                overlayDismissUsesBack = false
                 prefs.recordLogEvent(
                     type = "BLOCK",
                     packageName = matchedRulePackage,
@@ -438,6 +499,136 @@ class AppBlockerService : AccessibilityService() {
                     nowMs = nowMs
                 )
             }
+            return
+        }
+
+        if (!BlockerActivity.isActive && contentBlockConfig.hasAnyEnabled()) {
+            checkContentBlockInWindows(currentWindows, nowMs)
+        }
+    }
+
+    private fun checkContentBlockInWindows(
+        currentWindows: List<AccessibilityWindowInfo>,
+        nowMs: Long,
+        onlyPackage: String? = null
+    ): Boolean {
+        val config = contentBlockConfig
+        if (!config.hasAnyEnabled()) return false
+        if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return false
+
+        for (window in currentWindows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            var rootNode: AccessibilityNodeInfo? = null
+            try {
+                rootNode = window.root ?: continue
+                val pkg = rootNode.packageName?.toString() ?: continue
+                if (pkg == packageName) continue
+                if (onlyPackage != null && pkg != onlyPackage) continue
+                if (!ContentBlocker.isMonitoredPackage(pkg, config)) continue
+                val hit = ContentBlocker.inspectWindow(pkg, rootNode, config)
+                if (hit != null) {
+                    handleContentBlockHit(pkg, hit, config, nowMs)
+                    return true
+                }
+            } catch (_: Throwable) {
+                // Ignore transient window read errors.
+            } finally {
+                recycleNodeSafely(rootNode)
+            }
+        }
+        return false
+    }
+
+    private fun handleContentBlockHit(
+        pkg: String,
+        hit: ContentBlockHit,
+        config: ContentBlockConfig,
+        nowMs: Long
+    ) {
+        lastContentActionMs = nowMs
+
+        if (lastContentLogKey != hit.ruleKey || nowMs - lastContentLogMs >= BLOCK_LOG_DEDUPE_MS) {
+            lastContentLogKey = hit.ruleKey
+            lastContentLogMs = nowMs
+            prefs.recordLogEvent(
+                type = "BLOCK",
+                packageName = pkg,
+                label = hit.displayTitle,
+                minutes = 0,
+                nowMs = nowMs
+            )
+        }
+
+        if (config.action == ContentBlockAction.OVERLAY) {
+            val launchData = OverlayLaunchData(
+                packageName = pkg,
+                appLabel = hit.displayTitle,
+                pauseSeconds = 0,
+                opensToday = 0,
+                maxDailyOpens = 0,
+                minutesUsedToday = 0,
+                maxDailyMinutes = 0,
+                maxGrantableMinutes = 0,
+                unlockAllowed = false,
+                statusMessage = if (hit.isWeb) {
+                    getString(R.string.content_block_overlay_web_status, hit.detail)
+                } else {
+                    getString(R.string.content_block_overlay_app_status, hit.displayTitle)
+                },
+                promptText = getString(
+                    if (hit.isWeb) R.string.content_block_overlay_web_prompt
+                    else R.string.content_block_overlay_app_prompt
+                ),
+                turnBacksToday = prefs.getTodayTurnBacks(),
+                isPreviewMode = false,
+                groupName = getString(
+                    if (hit.isWeb) R.string.content_block_badge_web
+                    else R.string.content_block_badge_shorts
+                ),
+                showDailyQuota = false
+            )
+            if (overlayBlocker.show(launchData)) {
+                lastOverlayWasFloating = false
+                overlayDismissUsesBack = !hit.isWeb
+                return
+            }
+        }
+
+        // Mặc định (hoặc dự phòng nếu lớp phủ lỗi): tự bấm Quay lại; riêng web bị kẹt vòng lặp redirect -> thoát về Home.
+        val stuckOnSameWeb = hit.isWeb &&
+            lastContentHitKey == hit.ruleKey &&
+            (nowMs - lastContentHitAtMs) in 0L..WEB_STUCK_WINDOW_MS
+        lastContentHitKey = hit.ruleKey
+        lastContentHitAtMs = nowMs
+        performGlobalAction(if (stuckOnSameWeb) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+
+        if (nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
+            lastContentToastMs = nowMs
+            val msg = if (stuckOnSameWeb) {
+                getString(R.string.content_block_toast_home, hit.displayTitle)
+            } else {
+                getString(R.string.content_block_toast_back, hit.displayTitle)
+            }
+            Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun scheduleContentCheck(pkg: String?) {
+        if (pkg.isNullOrBlank()) return
+        val nowMs = System.currentTimeMillis()
+        lastContentCheckPkg = pkg
+        if (contentCheckPending) return
+        val elapsed = nowMs - lastContentCheckScheduleMs
+        val delay = (CONTENT_CHECK_THROTTLE_MS - elapsed).coerceAtLeast(120L)
+        contentCheckPending = true
+        lastContentCheckScheduleMs = nowMs
+        mainHandler.postDelayed(contentCheckRunnable, delay)
+    }
+
+    private fun cancelPendingContentCheck() {
+        if (contentCheckPending) {
+            mainHandler.removeCallbacks(contentCheckRunnable)
+            contentCheckPending = false
         }
     }
 
@@ -445,15 +636,24 @@ class AppBlockerService : AccessibilityService() {
         if (isDismissingOverlay) return
         isDismissingOverlay = true
 
+        val dismissWithBack = overlayDismissUsesBack
+        overlayDismissUsesBack = false
+
         if (countAsTurnBack) {
             prefs.recordTurnBack(pkg, label)
         }
 
         cancelPendingScan()
         cancelPendingHide()
+        cancelPendingContentCheck()
         lastEventPackage = null
 
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        if (dismissWithBack) {
+            lastContentActionMs = System.currentTimeMillis()
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        } else {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
         mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
     }
 
@@ -464,8 +664,10 @@ class AppBlockerService : AccessibilityService() {
         val nowMs = System.currentTimeMillis()
         val eligibility = OverlayDataFactory.evaluateUnlock(prefs, pkg, nowMs)
         if (!eligibility.allowed) {
+            overlayDismissUsesBack = false
             cancelPendingScan()
             cancelPendingHide()
+            cancelPendingContentCheck()
             performGlobalAction(GLOBAL_ACTION_HOME)
             mainHandler.postDelayed(hideOverlayAfterHomeRunnable, HIDE_AFTER_HOME_DELAY_MS)
             return
@@ -475,8 +677,10 @@ class AppBlockerService : AccessibilityService() {
         prefs.grantTimedSession(pkg, label, safeMinutes, nowMs)
 
         lastOverlayWasFloating = false
+        overlayDismissUsesBack = false
         cancelPendingScan()
         cancelPendingHide()
+        cancelPendingContentCheck()
         lastEventPackage = null
 
         mainHandler.postDelayed(hideOverlayAfterUnlockRunnable, HIDE_AFTER_UNLOCK_DELAY_MS)
@@ -569,7 +773,9 @@ class AppBlockerService : AccessibilityService() {
     override fun onInterrupt() {
         cancelPendingScan()
         cancelPendingHide()
+        cancelPendingContentCheck()
         isDismissingOverlay = false
+        overlayDismissUsesBack = false
         if (::overlayBlocker.isInitialized) {
             overlayBlocker.hide()
         }
@@ -589,8 +795,10 @@ class AppBlockerService : AccessibilityService() {
         isServiceConnected = false
         isDismissingOverlay = false
         lastOverlayWasFloating = false
+        overlayDismissUsesBack = false
         cancelPendingScan()
         cancelPendingHide()
+        cancelPendingContentCheck()
         cancelWakeupAlarm()
         sharedHostTracker.reset()
         if (receiverRegistered) {
@@ -623,6 +831,10 @@ class AppBlockerService : AccessibilityService() {
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
         private const val FLOATING_RECHECK_DELAY_MS = 350L
+        private const val CONTENT_CHECK_THROTTLE_MS = 380L
+        private const val CONTENT_ACTION_COOLDOWN_MS = 750L
+        private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
+        private const val WEB_STUCK_WINDOW_MS = 1600L
 
         @Volatile
         var isServiceConnected: Boolean = false

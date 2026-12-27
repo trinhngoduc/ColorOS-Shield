@@ -1,0 +1,115 @@
+package com.coloros.shield
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContentBlockerTest {
+
+    @Test
+    fun normalizeCustomRule_cleansAndValidatesInput() {
+        assertEquals("facebook.com/reel", ContentBlocker.normalizeCustomRule("  https://www.Facebook.com/reel/ "))
+        assertEquals("x.com", ContentBlocker.normalizeCustomRule("http://x.com?ref=home#top"))
+        assertEquals("reddit.com", ContentBlocker.normalizeCustomRule("reddit.com/"))
+        assertNull(ContentBlocker.normalizeCustomRule(""))
+        assertNull(ContentBlocker.normalizeCustomRule("facebook"))
+        assertNull(ContentBlocker.normalizeCustomRule("not a url"))
+        assertNull(ContentBlocker.normalizeCustomRule(".com"))
+    }
+
+    @Test
+    fun parseBrowserUrl_ignoresSearchQueriesAndNumericStrings() {
+        assertEquals("m.facebook.com" to "/reel/12345", ContentBlocker.parseBrowserUrl("https://m.facebook.com/reel/12345?s=1"))
+        assertEquals("youtube.com" to "/shorts/abc", ContentBlocker.parseBrowserUrl("www.youtube.com/shorts/abc"))
+        assertEquals("tiktok.com" to "", ContentBlocker.parseBrowserUrl("tiktok.com/"))
+        assertNull(ContentBlocker.parseBrowserUrl("facebook tutorial"))
+        assertNull(ContentBlocker.parseBrowserUrl("123.456.789"))
+        assertNull(ContentBlocker.parseBrowserUrl("localhost"))
+    }
+
+    @Test
+    fun matchBlockedWebUrl_matchesConfiguredPlatformsAndPaths() {
+        val config = ContentBlockConfig(
+            blockWebFacebook = true,
+            blockWebInstagram = true,
+            blockWebTiktok = true,
+            blockWebYoutubeShorts = true,
+            customBlockedDomains = listOf("x.com", "reddit.com/r/all")
+        )
+
+        assertEquals("web:facebook", ContentBlocker.matchBlockedWebUrl("m.facebook.com/home.php", config)?.ruleKey)
+        assertEquals("web:facebook", ContentBlocker.matchBlockedWebUrl("https://fb.watch/abc123/", config)?.ruleKey)
+        assertEquals("web:instagram", ContentBlocker.matchBlockedWebUrl("www.instagram.com/reels/", config)?.ruleKey)
+        assertEquals("web:tiktok", ContentBlocker.matchBlockedWebUrl("vt.tiktok.com/ZS2abc/", config)?.ruleKey)
+        assertEquals("web:youtube_shorts", ContentBlocker.matchBlockedWebUrl("m.youtube.com/shorts/xyz", config)?.ruleKey)
+        // Video thường trên YouTube web KHÔNG bị chặn khi chỉ bật YouTube Shorts web
+        assertNull(ContentBlocker.matchBlockedWebUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ", config))
+        assertNull(ContentBlocker.matchBlockedWebUrl("https://m.youtube.com/", config))
+        // Tên miền & đường dẫn tùy chỉnh
+        assertEquals("web:custom:x.com", ContentBlocker.matchBlockedWebUrl("mobile.x.com/home", config)?.ruleKey)
+        assertEquals("web:custom:reddit.com/r/all", ContentBlocker.matchBlockedWebUrl("reddit.com/r/all/top", config)?.ruleKey)
+        assertNull(ContentBlocker.matchBlockedWebUrl("reddit.com/r/android", config))
+        // Không chặn nhầm trang có chứa tên miền trong query hoặc tên miền khác
+        assertNull(ContentBlocker.matchBlockedWebUrl("google.com/search?q=facebook.com", config))
+        assertNull(ContentBlocker.matchBlockedWebUrl("notfacebook.com", config))
+    }
+
+    @Test
+    fun inAppDetectors_avoidFalsePositivesOnTabsAndMatchActivePlayers() {
+        // YouTube Shorts
+        assertTrue(ContentBlocker.isYoutubeShortsViewIds(listOf("com.google.android.youtube:id/reel_player_page_container")))
+        assertTrue(ContentBlocker.isYoutubeShortsViewIds(listOf("com.google.android.youtube:id/shorts_player_overlay")))
+        assertFalse(ContentBlocker.isYoutubeShortsViewIds(listOf("com.google.android.youtube:id/pivot_bar")))
+
+        // Instagram Reels
+        assertTrue(ContentBlocker.isInstagramReelsViewIds(listOf("com.instagram.android:id/clips_viewer_view_pager")))
+        assertTrue(ContentBlocker.isInstagramReelsViewIds(listOf("com.instagram.android:id/clips_action_bar")))
+        assertFalse(ContentBlocker.isInstagramReelsViewIds(listOf("com.instagram.android:id/clips_tab")))
+
+        // Facebook Reels
+        assertTrue(ContentBlocker.isFacebookReelsSignal(listOf("com.facebook.katana:id/fb_shorts_viewer"), emptyList()))
+        assertTrue(ContentBlocker.isFacebookReelsSignal(emptyList(), listOf("Phối lại thước phim", "Âm thanh gốc")))
+        assertFalse(ContentBlocker.isFacebookReelsSignal(emptyList(), listOf("Reels")))
+    }
+
+    @Test
+    fun isMonitoredPackage_respectsActiveTogglesOnly() {
+        val ytOnly = ContentBlockConfig(blockYoutubeShorts = true)
+        assertTrue(ContentBlocker.isMonitoredPackage("com.google.android.youtube", ytOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.facebook.katana", ytOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.android.chrome", ytOnly))
+
+        val webOnly = ContentBlockConfig(blockWebFacebook = true)
+        assertTrue(ContentBlocker.isMonitoredPackage("com.android.chrome", webOnly))
+        assertTrue(ContentBlocker.isMonitoredPackage("com.coccoc.trinhduyet", webOnly))
+        assertTrue(ContentBlocker.isMonitoredPackage("com.heytap.browser", webOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.google.android.youtube", webOnly))
+    }
+
+    @Test
+    fun configFlagsAndUrlBarMatching_behaveCorrectly() {
+        val empty = ContentBlockConfig()
+        assertFalse(empty.hasInAppEnabled())
+        assertFalse(empty.hasWebEnabled())
+        assertFalse(empty.hasAnyEnabled())
+
+        val webCustomOnly = ContentBlockConfig(customBlockedDomains = listOf("x.com"))
+        assertFalse(webCustomOnly.hasInAppEnabled())
+        assertTrue(webCustomOnly.hasWebEnabled())
+        assertTrue(webCustomOnly.hasAnyEnabled())
+
+        assertEquals(ContentBlockAction.BACK, ContentBlockAction.fromKey("unknown"))
+        assertEquals(ContentBlockAction.OVERLAY, ContentBlockAction.fromKey("overlay"))
+
+        assertTrue(ContentBlocker.isBrowserUrlBarViewId("com.android.chrome:id/url_bar"))
+        assertTrue(ContentBlocker.isBrowserUrlBarViewId("org.mozilla.firefox:id/mozac_browser_toolbar_url_view"))
+        assertTrue(ContentBlocker.isBrowserUrlBarViewId("com.heytap.browser:id/search_box_text"))
+        assertFalse(ContentBlocker.isBrowserUrlBarViewId("com.android.chrome:id/tab_switcher_button"))
+
+        val config = ContentBlockConfig(blockWebFacebook = true)
+        assertNotNull(ContentBlocker.matchBlockedWebUrl("facebook.com", config))
+    }
+}

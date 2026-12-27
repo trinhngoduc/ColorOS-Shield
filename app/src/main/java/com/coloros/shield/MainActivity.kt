@@ -106,6 +106,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestOverlay: MaterialButton
     private lateinit var cardSmartExcludeSubApps: View
     private lateinit var switchSmartExcludeSubApps: MaterialSwitch
+    private lateinit var contentBlockerController: ContentBlockerCardController
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
     private lateinit var btnEditCustomPrompts: MaterialButton
@@ -357,6 +358,9 @@ class MainActivity : AppCompatActivity() {
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
         cardSmartExcludeSubApps = findViewById(R.id.cardSmartExcludeSubApps)
         switchSmartExcludeSubApps = findViewById(R.id.switchSmartExcludeSubApps)
+        contentBlockerController = ContentBlockerCardController(this, prefs).also {
+            it.bind(findViewById(R.id.cardContentBlocker))
+        }
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
         btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
@@ -1910,6 +1914,9 @@ class MainActivity : AppCompatActivity() {
         if (::switchSmartExcludeSubApps.isInitialized && switchSmartExcludeSubApps.isChecked != desiredSmartExclude) {
             switchSmartExcludeSubApps.isChecked = desiredSmartExclude
         }
+        if (::contentBlockerController.isInitialized) {
+            contentBlockerController.refresh()
+        }
         refreshWidgetPreviews()
         val groups = prefs.getAppGroups()
         protectionGroupsFrictionContainer.removeAllViews()
@@ -2250,6 +2257,9 @@ class MainActivity : AppCompatActivity() {
         )
 
         cardSmartExcludeSubApps.visibility = if (failoverActive) View.GONE else View.VISIBLE
+        if (::contentBlockerController.isInitialized) {
+            contentBlockerController.refresh()
+        }
 
         // Cập nhật nội dung từng dòng quyền
         when {
