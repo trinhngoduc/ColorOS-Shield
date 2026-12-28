@@ -626,13 +626,9 @@ class PrefsManager private constructor(context: Context) {
     }
 
     fun findActiveGroupForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): AppGroup? {
-        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
         val groups = getAppGroups()
         if (groups.isNotEmpty()) {
-            val matched = groups.firstOrNull { it.packages.contains(packageName) } ?: return null
-            if (GroupTimerHelper.isDetoxActiveNow(matched, nowMs)) return matched
-            if (!matched.enabled || GroupTimerHelper.isPausedNow(matched, nowMs)) return null
-            return if (ScheduleHelper.resolveActionAt(matched, calendar) != WindowAction.ALLOW) matched else null
+            return ScheduleHelper.findEffectiveActiveGroup(groups, packageName, nowMs)
         }
         return if (getBlockedPackages().contains(packageName)) {
             AppGroup(

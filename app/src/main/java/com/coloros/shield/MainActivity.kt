@@ -182,9 +182,15 @@ class MainActivity : AppCompatActivity() {
                 result.onSuccess { count ->
                     refreshOverviewStatus()
                     refreshGroupsLists()
+                    refreshProtectionFrictionOverview()
+                    if (::contentBlockerController.isInitialized) {
+                        contentBlockerController.refresh()
+                    }
+                    refreshWidgetPreviews()
                     refreshHistoryList()
                     updateKpiStats()
                     refreshActiveSessions()
+                    UsageStatsBlockerService.syncState(this)
                     Toast.makeText(this, getString(R.string.toast_backup_imported, count), Toast.LENGTH_LONG).show()
                 }.onFailure { err ->
                     Toast.makeText(this, err.message ?: "Không thể khôi phục sao lưu.", Toast.LENGTH_LONG).show()
@@ -839,6 +845,9 @@ class MainActivity : AppCompatActivity() {
         val etGroupConfirmWait = dialogView.findViewById<EditText>(R.id.etGroupConfirmWaitSec)
         val swGroupLockStrict = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupLockStrict)
         val etSearchApps = dialogView.findViewById<EditText>(R.id.etGroupSearchApps)
+        val btnFilterAll = dialogView.findViewById<MaterialButton>(R.id.btnPickerFilterAll)
+        val btnFilterSelected = dialogView.findViewById<MaterialButton>(R.id.btnPickerFilterSelected)
+        val btnFilterFree = dialogView.findViewById<MaterialButton>(R.id.btnPickerFilterFree)
         val rvGroupApps = dialogView.findViewById<RecyclerView>(R.id.rvGroupApps)
         val btnDuplicateGroup = dialogView.findViewById<MaterialButton>(R.id.btnDuplicateGroup)
         val btnDeleteGroup = dialogView.findViewById<MaterialButton>(R.id.btnDeleteGroup)
@@ -1363,6 +1372,36 @@ class MainActivity : AppCompatActivity() {
         }
 
         val otherGroups = currentGroups.filter { it.id != groupId }
+        val otherGroupPackages = otherGroups.flatMap { it.packages }.toSet()
+        var activePickerFilter = "all" // "all" | "selected" | "free"
+
+        fun stylePickerFilterChips() {
+            val selectedCount = allInstalledApps.count { editPackages.contains(it.packageName) }
+            val freeCount = allInstalledApps.count {
+                !editPackages.contains(it.packageName) && !otherGroupPackages.contains(it.packageName)
+            }
+            btnFilterAll.text = getString(R.string.picker_filter_all, allInstalledApps.size)
+            btnFilterSelected.text = getString(R.string.picker_filter_selected, selectedCount)
+            btnFilterFree.text = getString(R.string.picker_filter_free, freeCount)
+
+            val entries = listOf(
+                "all" to btnFilterAll,
+                "selected" to btnFilterSelected,
+                "free" to btnFilterFree
+            )
+            for ((key, btn) in entries) {
+                val active = activePickerFilter == key
+                btn.backgroundTintList = ColorStateList.valueOf(
+                    getColor(if (active) R.color.accent_primary else R.color.card_bg)
+                )
+                btn.strokeColor = ColorStateList.valueOf(
+                    getColor(if (active) R.color.accent_primary else R.color.divider_soft)
+                )
+                btn.setTextColor(if (active) Color.WHITE else getColor(R.color.text_secondary))
+            }
+        }
+
+        lateinit var filterPickerRef: (String) -> Unit
         val pickerAdapter = AppListAdapter(
             isBlockedProvider = { pkg -> editPackages.contains(pkg) },
             usageMetaProvider = { pkg ->
@@ -1371,10 +1410,12 @@ class MainActivity : AppCompatActivity() {
                 "Hôm nay: $opens lần · ${mins}p"
             },
             groupBadgeProvider = { pkg ->
+                val alsoIn = otherGroups.filter { it.packages.contains(pkg) }.map { it.name }
                 when {
+                    editPackages.contains(pkg) && alsoIn.isNotEmpty() -> "Trong nhóm này · cũng ở: ${alsoIn.joinToString(", ")}"
                     editPackages.contains(pkg) -> "Trong nhóm này"
-                    else -> otherGroups.firstOrNull { it.packages.contains(pkg) }?.let { "Chuyển từ: ${it.name}" }
-                        ?: "Tự do"
+                    alsoIn.isNotEmpty() -> "Cũng ở: ${alsoIn.joinToString(", ")}"
+                    else -> "Tự do"
                 }
             },
             onToggleBlocked = { pkg, shouldInclude ->
@@ -1389,17 +1430,14 @@ class MainActivity : AppCompatActivity() {
                     showDetoxLockedDialog(liveSelf?.name ?: initialGroup.name, liveDetoxUntil)
                     rvGroupApps.post { rvGroupApps.adapter?.notifyDataSetChanged() }
                 } else {
-                    val lockedOwner = latestGroups.firstOrNull {
-                        it.id != groupId && it.packages.contains(pkg) && GroupTimerHelper.isDetoxActiveNow(it, nowMs)
-                    }
-                    if (shouldInclude && lockedOwner != null) {
-                        editPackages.remove(pkg)
-                        showDetoxLockedDialog(lockedOwner.name, lockedOwner.detoxUntilMs)
-                        rvGroupApps.post { rvGroupApps.adapter?.notifyDataSetChanged() }
-                    } else if (shouldInclude) {
+                    if (shouldInclude) {
                         editPackages.add(pkg)
                     } else {
                         editPackages.remove(pkg)
+                    }
+                    stylePickerFilterChips()
+                    if (activePickerFilter != "all") {
+                        rvGroupApps.post { filterPickerRef(etSearchApps.text?.toString().orEmpty()) }
                     }
                 }
             }
@@ -1414,13 +1452,41 @@ class MainActivity : AppCompatActivity() {
         fun filterPicker(query: String) {
             val q = query.trim()
             val sorted = allInstalledApps
-                .filter { q.isEmpty() || it.label.contains(q, true) || it.packageName.contains(q, true) }
+                .filter { entry ->
+                    val matchesQuery = q.isEmpty() ||
+                        entry.label.contains(q, true) ||
+                        entry.packageName.contains(q, true)
+                    val matchesFilter = when (activePickerFilter) {
+                        "selected" -> editPackages.contains(entry.packageName)
+                        "free" -> !editPackages.contains(entry.packageName) && !otherGroupPackages.contains(entry.packageName)
+                        else -> true
+                    }
+                    matchesQuery && matchesFilter
+                }
                 .sortedWith(
                     compareByDescending<AppEntry> { editPackages.contains(it.packageName) }
                         .thenBy { it.label.lowercase() }
                 )
             pickerAdapter.submitList(sorted)
         }
+        filterPickerRef = ::filterPicker
+
+        btnFilterAll.setOnClickListener {
+            activePickerFilter = "all"
+            stylePickerFilterChips()
+            filterPicker(etSearchApps.text?.toString().orEmpty())
+        }
+        btnFilterSelected.setOnClickListener {
+            activePickerFilter = "selected"
+            stylePickerFilterChips()
+            filterPicker(etSearchApps.text?.toString().orEmpty())
+        }
+        btnFilterFree.setOnClickListener {
+            activePickerFilter = "free"
+            stylePickerFilterChips()
+            filterPicker(etSearchApps.text?.toString().orEmpty())
+        }
+        stylePickerFilterChips()
         filterPicker("")
         etSearchApps.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -1448,22 +1514,12 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        btnCloseEditor.setOnClickListener { dialog.dismiss() }
-
-        btnSaveTop.setOnClickListener {
-            val selectedColor = selectedColorKey
+        fun buildCurrentDraftGroup(): AppGroup {
             val selectedFricLevel = when (rgGroupFriction.checkedRadioButtonId) {
                 R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
                 R.id.rbGroupFricHard -> FrictionLevel.HARD
                 R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
                 else -> FrictionLevel.MEDIUM
-            }
-            if (swSchedule.isChecked) {
-                val emptyIdx = editWindows.indexOfFirst { it.activeDays.isEmpty() }
-                if (emptyIdx >= 0) {
-                    Toast.makeText(this, getString(R.string.toast_schedule_empty_days, emptyIdx + 1), Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
             }
             val finalWindows = editWindows.toList().ifEmpty {
                 listOf(
@@ -1479,22 +1535,10 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             val primaryWin = finalWindows.first()
-            val updatedFriction = GroupFrictionConfig(
-                level = selectedFricLevel,
-                waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
-                requireMath = cbGroupMath.isChecked,
-                requirePhrase = cbGroupPhrase.isChecked,
-                requireReason = swGroupReason.isChecked,
-                minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
-                requireFinalConfirm = swGroupConfirm.isChecked,
-                finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
-                lockDuringStrictSchedule = swGroupLockStrict.isChecked
-            )
-
-            val updatedGroup = AppGroup(
+            return AppGroup(
                 id = groupId,
                 name = etName.text.toString().trim().ifEmpty { savedGroupSnapshot.name },
-                colorKey = selectedColor,
+                colorKey = selectedColorKey,
                 enabled = editEnabled,
                 packages = editPackages.toSet(),
                 rules = ScreenZenRules(
@@ -1517,10 +1561,56 @@ class MainActivity : AppCompatActivity() {
                     windows = finalWindows,
                     outsideAction = editOutsideAction
                 ),
-                friction = updatedFriction,
+                friction = GroupFrictionConfig(
+                    level = selectedFricLevel,
+                    waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
+                    requireMath = cbGroupMath.isChecked,
+                    requirePhrase = cbGroupPhrase.isChecked,
+                    requireReason = swGroupReason.isChecked,
+                    minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
+                    requireFinalConfirm = swGroupConfirm.isChecked,
+                    finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
+                    lockDuringStrictSchedule = swGroupLockStrict.isChecked
+                ),
                 pausedUntilMs = editPausedUntilMs,
                 detoxUntilMs = editDetoxUntilMs
             )
+        }
+
+        fun requestCloseEditor() {
+            val draft = buildCurrentDraftGroup()
+            if (!GroupCopyHelper.hasUnsavedChanges(savedGroupSnapshot, draft)) {
+                dialog.dismiss()
+                return
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.unsaved_group_title)
+                .setMessage(R.string.unsaved_group_message)
+                .setPositiveButton(R.string.btn_save_short) { _, _ -> btnSaveTop.performClick() }
+                .setNegativeButton(R.string.btn_discard_changes) { _, _ -> dialog.dismiss() }
+                .setNeutralButton(R.string.btn_keep_editing, null)
+                .show()
+        }
+
+        btnCloseEditor.setOnClickListener { requestCloseEditor() }
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+                requestCloseEditor()
+                true
+            } else {
+                false
+            }
+        }
+
+        btnSaveTop.setOnClickListener {
+            if (swSchedule.isChecked) {
+                val emptyIdx = editWindows.indexOfFirst { it.activeDays.isEmpty() }
+                if (emptyIdx >= 0) {
+                    Toast.makeText(this, getString(R.string.toast_schedule_empty_days, emptyIdx + 1), Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+            }
+            val updatedGroup = buildCurrentDraftGroup()
 
             val performSave = {
                 val saveNowMs = System.currentTimeMillis()
@@ -1529,8 +1619,7 @@ class MainActivity : AppCompatActivity() {
                 val effectiveDetoxUntil = maxOf(updatedGroup.detoxUntilMs, liveSelf?.detoxUntilMs ?: 0L)
                 val finalGroup = updatedGroup.copy(detoxUntilMs = effectiveDetoxUntil)
                 val nextGroups = latestGroups.map { g ->
-                    if (g.id == groupId) finalGroup
-                    else g.copy(packages = g.packages - finalGroup.packages)
+                    if (g.id == groupId) finalGroup else g
                 }
                 prefs.saveAppGroups(nextGroups)
                 // Nếu nhóm vừa lưu đang ở Detox hoặc khung Khóa cứng, thu hồi ngay các phiên mở tạm của app trong nhóm.
@@ -1560,30 +1649,9 @@ class MainActivity : AppCompatActivity() {
                     appLabels = appLabelsByPackage
                 )
                 val allReasons = eval.weakeningReasons.toMutableList()
-                var requiredFriction = liveSelf.friction
-                var blockingDetoxGroup: AppGroup? =
+                val requiredFriction = liveSelf.friction
+                val blockingDetoxGroup: AppGroup? =
                     if (liveDetoxUntil > nowMs && eval.requiresFriction) liveSelf.copy(detoxUntilMs = liveDetoxUntil) else null
-
-                // Kiểm tra chuyển app từ nhóm khác vào nhóm này: chỉ bật ma sát nếu nhóm đích nhẹ hơn nhóm nguồn!
-                val addedPkgs = updatedGroup.packages - liveSelf.packages
-                if (addedPkgs.isNotEmpty()) {
-                    val latestOthers = latestGroups.filter { it.id != groupId }
-                    for (other in latestOthers) {
-                        val movedFromOther = other.packages.intersect(addedPkgs)
-                        if (movedFromOther.isEmpty()) continue
-                        if (GroupTimerHelper.isDetoxActiveNow(other, nowMs)) {
-                            blockingDetoxGroup = other
-                            val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
-                            allReasons.add("Chuyển ứng dụng từ nhóm đang Detox (${other.name}: $names)")
-                        } else if (ProtectionChangeEvaluator.isMoveFromSourceWeakening(other, updatedGroup)) {
-                            val names = movedFromOther.take(2).joinToString(", ") { appLabelsByPackage[it] ?: it }
-                            allReasons.add("Chuyển ứng dụng từ nhóm chặt hơn (${other.name}: $names)")
-                            if (FrictionLogic.computeScore(other.friction) > FrictionLogic.computeScore(requiredFriction)) {
-                                requiredFriction = other.friction
-                            }
-                        }
-                    }
-                }
 
                 val blockedByDetox = blockingDetoxGroup
                 when {
@@ -1643,64 +1711,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnDuplicateGroup.setOnClickListener {
-            val selectedFricLevel = when (rgGroupFriction.checkedRadioButtonId) {
-                R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
-                R.id.rbGroupFricHard -> FrictionLevel.HARD
-                R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
-                else -> FrictionLevel.MEDIUM
-            }
-            val finalWindows = editWindows.toList().ifEmpty {
-                listOf(
-                    ScheduleWindow(
-                        id = "win_${System.currentTimeMillis()}_0",
-                        startHour = 8,
-                        startMinute = 0,
-                        endHour = 22,
-                        endMinute = 0,
-                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
-                        strictDuringWindow = false
-                    )
-                )
-            }
-            val primaryWin = finalWindows.first()
-            val draftSource = AppGroup(
-                id = groupId,
-                name = etName.text.toString().trim().ifEmpty { savedGroupSnapshot.name },
-                colorKey = selectedColorKey,
-                enabled = editEnabled,
-                packages = emptySet(),
-                rules = ScreenZenRules(
-                    mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
-                    basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
-                    extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
-                    maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
-                    maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
-                    maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480),
-                    cooldownMinutes = (etCooldownMinutes.text.toString().toIntOrNull() ?: 0).coerceIn(0, 240)
-                ),
-                schedule = ScheduleConfig(
-                    enabled = swSchedule.isChecked,
-                    strictDuringSchedule = finalWindows.any { it.enabled && it.action == WindowAction.STRICT },
-                    startHour = primaryWin.startHour,
-                    startMinute = primaryWin.startMinute,
-                    endHour = primaryWin.endHour,
-                    endMinute = primaryWin.endMinute,
-                    activeDays = primaryWin.activeDays.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS },
-                    windows = finalWindows,
-                    outsideAction = editOutsideAction
-                ),
-                friction = GroupFrictionConfig(
-                    level = selectedFricLevel,
-                    waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
-                    requireMath = cbGroupMath.isChecked,
-                    requirePhrase = cbGroupPhrase.isChecked,
-                    requireReason = swGroupReason.isChecked,
-                    minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
-                    requireFinalConfirm = swGroupConfirm.isChecked,
-                    finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
-                    lockDuringStrictSchedule = swGroupLockStrict.isChecked
-                )
-            )
+            val draftSource = buildCurrentDraftGroup().copy(pausedUntilMs = 0L, detoxUntilMs = 0L)
             dialog.dismiss()
             duplicateGroupAndOpenEditor(draftSource)
         }

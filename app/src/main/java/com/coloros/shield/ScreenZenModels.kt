@@ -293,6 +293,36 @@ object ScheduleHelper {
         return resolveActionAt(config, BlockMode.MINDFUL, calendar) == WindowAction.STRICT
     }
 
+    /**
+     * Khi 1 ứng dụng nằm trong nhiều nhóm (ví dụ sau khi sao chép nhóm để đặt lịch sáng/tối riêng),
+     * luôn ưu tiên nhóm đang có hiệu lực CHẶT NHẤT: Detox > Chặn cứng > Nhắc nhở.
+     */
+    fun findEffectiveActiveGroup(
+        groups: List<AppGroup>,
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): AppGroup? {
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val activeMatches = mutableListOf<Pair<Int, AppGroup>>()
+        for (group in groups) {
+            if (!group.packages.contains(packageName)) continue
+            val rank = when {
+                GroupTimerHelper.isDetoxActiveNow(group, nowMs) -> 3
+                !group.enabled || GroupTimerHelper.isPausedNow(group, nowMs) -> continue
+                else -> when (resolveActionAt(group, calendar)) {
+                    WindowAction.STRICT -> 2
+                    WindowAction.MINDFUL -> 1
+                    WindowAction.ALLOW -> continue
+                }
+            }
+            activeMatches.add(rank to group)
+        }
+        return activeMatches.maxWithOrNull(
+            compareBy<Pair<Int, AppGroup>> { it.first }
+                .thenBy { ProtectionChangeEvaluator.computeGroupStrictnessScore(it.second) }
+        )?.second
+    }
+
     fun formatTime(hour: Int, minute: Int): String {
         return String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
     }
@@ -1179,8 +1209,7 @@ object GroupCopyHelper {
             name = buildCopyName(source.name, existingGroups.map { it.name }),
             colorKey = source.colorKey,
             enabled = source.enabled,
-            // Mỗi ứng dụng chỉ thuộc 1 nhóm nên không sao chép danh sách app để tránh chuyển app trái ý hoặc lách Khóa ma sát.
-            packages = emptySet(),
+            packages = source.packages.toSet(),
             rules = source.rules.copy(),
             schedule = source.schedule.copy(
                 activeDays = primaryWin.activeDays.toSet(),
@@ -1205,6 +1234,30 @@ object GroupCopyHelper {
             result.add(copy)
         }
         return result
+    }
+
+    fun hasUnsavedChanges(original: AppGroup, draft: AppGroup): Boolean {
+        if (original.name != draft.name) return true
+        if (original.colorKey != draft.colorKey) return true
+        if (original.enabled != draft.enabled) return true
+        if (original.packages != draft.packages) return true
+        if (original.rules != draft.rules) return true
+        if (original.friction != draft.friction) return true
+        if (original.schedule.enabled != draft.schedule.enabled) return true
+        if (original.schedule.outsideAction != draft.schedule.outsideAction) return true
+        val origWins = ScheduleHelper.effectiveWindows(original.schedule)
+        val draftWins = ScheduleHelper.effectiveWindows(draft.schedule)
+        if (origWins.size != draftWins.size) return true
+        return origWins.zip(draftWins).any { (a, b) ->
+            a.startHour != b.startHour ||
+                a.startMinute != b.startMinute ||
+                a.endHour != b.endHour ||
+                a.endMinute != b.endMinute ||
+                a.activeDays != b.activeDays ||
+                a.action != b.action ||
+                a.enabled != b.enabled ||
+                a.label != b.label
+        }
     }
 }
 

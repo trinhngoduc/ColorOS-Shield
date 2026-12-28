@@ -10,8 +10,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -119,6 +121,7 @@ object GroupScheduleEditorHelper {
             val tvTitle = winView.findViewById<TextView>(R.id.tvWindowTitle)
             val tvDuration = winView.findViewById<TextView>(R.id.tvWindowDuration)
             val swEnabled = winView.findViewById<MaterialSwitch>(R.id.switchWindowEnabled)
+            val btnDuplicate = winView.findViewById<ImageButton>(R.id.btnDuplicateWindow)
             val btnRemove = winView.findViewById<MaterialButton>(R.id.btnRemoveWindow)
             val etLabel = winView.findViewById<EditText>(R.id.etWindowLabel)
             val btnStart = winView.findViewById<MaterialButton>(R.id.btnWindowStart)
@@ -246,6 +249,27 @@ object GroupScheduleEditorHelper {
                     updateAllOverlapHints()
                     onChanged()
                 }
+            }
+
+            btnDuplicate.setOnClickListener {
+                val idx = currentIndex()
+                if (idx < 0) return@setOnClickListener
+                val cur = editWindows[idx]
+                val existingIds = editWindows.map { it.id }.toSet()
+                var copyId = "win_${System.currentTimeMillis()}_${idx + 1}"
+                var suffix = 2
+                while (copyId in existingIds) {
+                    copyId = "win_${System.currentTimeMillis()}_${idx + 1}_$suffix"
+                    suffix++
+                }
+                val cloned = cur.copy(
+                    id = copyId,
+                    activeDays = cur.activeDays.toSet()
+                )
+                editWindows.add(idx + 1, cloned)
+                renderWindows(context, container, editWindows, onChanged)
+                onChanged()
+                Toast.makeText(context, R.string.toast_schedule_window_duplicated, Toast.LENGTH_SHORT).show()
             }
 
             btnRemove.setOnClickListener {

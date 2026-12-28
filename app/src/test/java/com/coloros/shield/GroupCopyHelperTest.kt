@@ -77,7 +77,7 @@ class GroupCopyHelperTest {
     }
 
     @Test
-    fun duplicateGroupCopiesConfigButClearsAppsAndTimers() {
+    fun duplicateGroupCopiesEverythingIncludingAppsAndClearsTimers() {
         val source = sampleGroup("g1", "Tập trung")
         val copy = GroupCopyHelper.duplicateGroup(source, listOf(source), nowMs = 123456L)
 
@@ -85,7 +85,7 @@ class GroupCopyHelperTest {
         assertEquals("Tập trung (bản sao)", copy.name)
         assertEquals(source.colorKey, copy.colorKey)
         assertEquals(source.enabled, copy.enabled)
-        assertTrue(copy.packages.isEmpty())
+        assertEquals(source.packages, copy.packages)
         assertEquals(0L, copy.pausedUntilMs)
         assertEquals(0L, copy.detoxUntilMs)
         assertEquals(source.rules, copy.rules)
@@ -97,6 +97,35 @@ class GroupCopyHelperTest {
     }
 
     @Test
+    fun findEffectiveActiveGroupPicksStrictestMatchingGroup() {
+        val mindful = sampleGroup("g1", "Nhắc nhở").copy(
+            packages = setOf("com.facebook.katana"),
+            rules = ScreenZenRules(BlockMode.MINDFUL, 5, 2, 15, 5, 30),
+            schedule = sampleGroup("g1", "Nhắc nhở").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+        val strict = sampleGroup("g2", "Chặn cứng").copy(
+            packages = setOf("com.facebook.katana"),
+            rules = ScreenZenRules(BlockMode.STRICT, 0, 0, 1, 0, 0),
+            schedule = sampleGroup("g2", "Chặn cứng").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+        val detox = sampleGroup("g3", "Detox").copy(
+            packages = setOf("com.facebook.katana"),
+            rules = ScreenZenRules(BlockMode.MINDFUL, 5, 0, 10, 0, 0),
+            schedule = sampleGroup("g3", "Detox").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 5_000L
+        )
+
+        assertEquals("g2", ScheduleHelper.findEffectiveActiveGroup(listOf(mindful, strict), "com.facebook.katana", nowMs = 1_000L)?.id)
+        assertEquals("g3", ScheduleHelper.findEffectiveActiveGroup(listOf(mindful, strict, detox), "com.facebook.katana", nowMs = 1_000L)?.id)
+        assertEquals("g2", ScheduleHelper.findEffectiveActiveGroup(listOf(mindful, strict, detox), "com.facebook.katana", nowMs = 6_000L)?.id)
+    }
+
+    @Test
     fun insertAfterSourcePlacesCopyRightNextToOriginal() {
         val g1 = sampleGroup("g1", "Một")
         val g2 = sampleGroup("g2", "Hai")
@@ -104,5 +133,34 @@ class GroupCopyHelperTest {
 
         val result = GroupCopyHelper.insertAfterSource(listOf(g1, g2), "g1", copy)
         assertEquals(listOf("g1", copy.id, "g2"), result.map { it.id })
+    }
+
+    @Test
+    fun hasUnsavedChangesDetectsEditsAccurately() {
+        val orig = sampleGroup("g1", "Tập trung")
+        val sameCopy = orig.copy(
+            schedule = orig.schedule.copy(
+                windows = orig.schedule.windows.map { it.copy(id = "different_temp_id") }
+            )
+        )
+        assertEquals(false, GroupCopyHelper.hasUnsavedChanges(orig, sameCopy))
+        assertTrue(GroupCopyHelper.hasUnsavedChanges(orig, orig.copy(name = "Tập trung 2")))
+        assertTrue(GroupCopyHelper.hasUnsavedChanges(orig, orig.copy(packages = setOf("com.facebook.katana"))))
+        assertTrue(
+            GroupCopyHelper.hasUnsavedChanges(
+                orig,
+                orig.copy(rules = orig.rules.copy(basePauseSeconds = 20))
+            )
+        )
+        assertTrue(
+            GroupCopyHelper.hasUnsavedChanges(
+                orig,
+                orig.copy(
+                    schedule = orig.schedule.copy(
+                        windows = orig.schedule.windows + orig.schedule.windows.first().copy(id = "win_2")
+                    )
+                )
+            )
+        )
     }
 }
