@@ -63,6 +63,8 @@
     <string name="btn_save_group">Lưu nhóm</string>
     <string name="btn_save_short">Lưu</string>
     <string name="cd_back">Quay lại</string>
+    <string name="btn_duplicate_group">Sao chép nhóm này</string>
+    <string name="cd_duplicate_group">Sao chép nhóm</string>
     <string name="btn_delete_group">Xóa nhóm này</string>
     <string name="label_pick_apps_for_group">Chọn ứng dụng cho nhóm này</string>
     <string name="hint_search_apps">Tìm theo tên hoặc package…</string>
@@ -254,6 +256,7 @@
 
     <!-- Toasts -->
     <string name="toast_group_saved">Đã lưu cấu hình nhóm.</string>
+    <string name="toast_group_duplicated">Đã sao chép quy tắc, lịch và mức ma sát. Hãy chọn ứng dụng cho nhóm mới.</string>
     <string name="toast_group_deleted">Đã xóa nhóm.</string>
     <string name="toast_group_disabled">Đã tạm tắt bảo vệ cho nhóm.</string>
     <string name="toast_group_enabled">Đã bật lại bảo vệ cho nhóm.</string>

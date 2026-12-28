@@ -1132,3 +1132,79 @@ object FrictionLogic {
         return candidates.firstOrNull { isGroupLockedByStrictOrDetox(it, calendar, nowMs) }
     }
 }
+
+object GroupCopyHelper {
+    private val COPY_SUFFIX_REGEX = Regex("\\s*\\(bản sao(?:\\s+\\d+)?\\)$", RegexOption.IGNORE_CASE)
+
+    fun buildCopyName(sourceName: String, existingNames: Collection<String>): String {
+        val base = sourceName.trim().replace(COPY_SUFFIX_REGEX, "").trim().ifEmpty { "Nhóm" }
+        val used = existingNames.map { it.trim().lowercase(Locale.ROOT) }.toSet()
+        val firstCandidate = "$base (bản sao)"
+        if (firstCandidate.lowercase(Locale.ROOT) !in used) {
+            return firstCandidate
+        }
+        var n = 2
+        while (true) {
+            val candidate = "$base (bản sao $n)"
+            if (candidate.lowercase(Locale.ROOT) !in used) {
+                return candidate
+            }
+            n++
+        }
+    }
+
+    fun duplicateGroup(
+        source: AppGroup,
+        existingGroups: List<AppGroup>,
+        nowMs: Long = System.currentTimeMillis()
+    ): AppGroup {
+        val usedIds = existingGroups.map { it.id }.toSet()
+        var newId = "group_$nowMs"
+        var idSuffix = 2
+        while (newId in usedIds) {
+            newId = "group_${nowMs}_$idSuffix"
+            idSuffix++
+        }
+
+        val copiedWindows = ScheduleHelper.effectiveWindows(source.schedule).mapIndexed { index, win ->
+            win.copy(
+                id = "win_${nowMs}_$index",
+                activeDays = win.activeDays.toSet()
+            )
+        }
+        val primaryWin = copiedWindows.first()
+
+        return AppGroup(
+            id = newId,
+            name = buildCopyName(source.name, existingGroups.map { it.name }),
+            colorKey = source.colorKey,
+            enabled = source.enabled,
+            // Mỗi ứng dụng chỉ thuộc 1 nhóm nên không sao chép danh sách app để tránh chuyển app trái ý hoặc lách Khóa ma sát.
+            packages = emptySet(),
+            rules = source.rules.copy(),
+            schedule = source.schedule.copy(
+                activeDays = primaryWin.activeDays.toSet(),
+                windows = copiedWindows
+            ),
+            friction = source.friction.copy(),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+    }
+
+    fun insertAfterSource(
+        groups: List<AppGroup>,
+        sourceGroupId: String,
+        copy: AppGroup
+    ): List<AppGroup> {
+        val idx = groups.indexOfFirst { it.id == sourceGroupId }
+        val result = groups.toMutableList()
+        if (idx >= 0) {
+            result.add(idx + 1, copy)
+        } else {
+            result.add(copy)
+        }
+        return result
+    }
+}
+

@@ -1517,6 +1517,27 @@
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDuplicateGroup"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="48dp"
+                android:text="@string/btn_duplicate_group"
+                android:textAllCaps="false"
+                android:textColor="@color/accent_primary"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_copy"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/accent_primary"
+                app:strokeColor="@color/accent_primary"
+                app:strokeWidth="1.2dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDeleteGroup"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"

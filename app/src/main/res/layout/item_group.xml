@@ -9,7 +9,10 @@
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="14dp">
+    android:paddingStart="14dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="4dp"
+    android:paddingBottom="14dp">
 
     <!-- Tinted rounded icon square -->
     <FrameLayout
@@ -82,5 +85,16 @@
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
     </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/btnDuplicateGroupCard"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="2dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/cd_duplicate_group"
+        android:padding="14dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_copy" />
 
 </LinearLayout>

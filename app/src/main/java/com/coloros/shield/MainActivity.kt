@@ -633,15 +633,32 @@ class MainActivity : AppCompatActivity() {
         val nowCal = Calendar.getInstance()
 
         for (group in groups) {
-            val overviewCard = buildGroupCardView(inflater, group, nowCal) {
-                bottomNav.selectedItemId = R.id.nav_groups
-                openGroupEditorDialog(group.id)
-            }
+            val overviewCard = buildGroupCardView(
+                inflater = inflater,
+                group = group,
+                nowCal = nowCal,
+                onClick = {
+                    bottomNav.selectedItemId = R.id.nav_groups
+                    openGroupEditorDialog(group.id)
+                },
+                onDuplicate = {
+                    bottomNav.selectedItemId = R.id.nav_groups
+                    duplicateGroupAndOpenEditor(group)
+                }
+            )
             overviewGroupsContainer.addView(overviewCard)
 
-            val fullCard = buildGroupCardView(inflater, group, nowCal) {
-                openGroupEditorDialog(group.id)
-            }
+            val fullCard = buildGroupCardView(
+                inflater = inflater,
+                group = group,
+                nowCal = nowCal,
+                onClick = {
+                    openGroupEditorDialog(group.id)
+                },
+                onDuplicate = {
+                    duplicateGroupAndOpenEditor(group)
+                }
+            )
             groupsListContainer.addView(fullCard)
         }
 
@@ -655,11 +672,22 @@ class MainActivity : AppCompatActivity() {
         refreshProtectionFrictionOverview()
     }
 
+    private fun duplicateGroupAndOpenEditor(source: AppGroup) {
+        val existing = prefs.getAppGroups()
+        val copy = GroupCopyHelper.duplicateGroup(source, existing)
+        val nextGroups = GroupCopyHelper.insertAfterSource(existing, source.id, copy)
+        prefs.saveAppGroups(nextGroups)
+        refreshGroupsLists()
+        Toast.makeText(this, R.string.toast_group_duplicated, Toast.LENGTH_LONG).show()
+        openGroupEditorDialog(copy.id)
+    }
+
     private fun buildGroupCardView(
         inflater: LayoutInflater,
         group: AppGroup,
         nowCal: Calendar,
-        onClick: () -> Unit
+        onClick: () -> Unit,
+        onDuplicate: () -> Unit
     ): View {
         val view = inflater.inflate(R.layout.item_group, groupsListContainer, false)
         val iconBg = view.findViewById<View>(R.id.viewGroupIconBg)
@@ -668,6 +696,7 @@ class MainActivity : AppCompatActivity() {
         val tvBadge = view.findViewById<TextView>(R.id.tvGroupStatusBadge)
         val tvMeta = view.findViewById<TextView>(R.id.tvGroupMeta)
         val tvApps = view.findViewById<TextView>(R.id.tvGroupAppsPreview)
+        val btnDuplicateCard = view.findViewById<ImageButton>(R.id.btnDuplicateGroupCard)
 
         val groupColor = resolveGroupColor(group.colorKey)
         val softGroupBg = Color.argb(32, Color.red(groupColor), Color.green(groupColor), Color.blue(groupColor))
@@ -726,6 +755,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         view.setOnClickListener { onClick() }
+        btnDuplicateCard.setOnClickListener { onDuplicate() }
         return view
     }
 
@@ -810,6 +840,7 @@ class MainActivity : AppCompatActivity() {
         val swGroupLockStrict = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupLockStrict)
         val etSearchApps = dialogView.findViewById<EditText>(R.id.etGroupSearchApps)
         val rvGroupApps = dialogView.findViewById<RecyclerView>(R.id.rvGroupApps)
+        val btnDuplicateGroup = dialogView.findViewById<MaterialButton>(R.id.btnDuplicateGroup)
         val btnDeleteGroup = dialogView.findViewById<MaterialButton>(R.id.btnDeleteGroup)
 
         var savedGroupSnapshot = initialGroup
@@ -1609,6 +1640,69 @@ class MainActivity : AppCompatActivity() {
                 }
                 else -> proceedSaveWithFrictionCheck()
             }
+        }
+
+        btnDuplicateGroup.setOnClickListener {
+            val selectedFricLevel = when (rgGroupFriction.checkedRadioButtonId) {
+                R.id.rbGroupFricGentle -> FrictionLevel.GENTLE
+                R.id.rbGroupFricHard -> FrictionLevel.HARD
+                R.id.rbGroupFricExtreme -> FrictionLevel.EXTREME
+                else -> FrictionLevel.MEDIUM
+            }
+            val finalWindows = editWindows.toList().ifEmpty {
+                listOf(
+                    ScheduleWindow(
+                        id = "win_${System.currentTimeMillis()}_0",
+                        startHour = 8,
+                        startMinute = 0,
+                        endHour = 22,
+                        endMinute = 0,
+                        activeDays = PrefsManager.DEFAULT_ACTIVE_DAYS,
+                        strictDuringWindow = false
+                    )
+                )
+            }
+            val primaryWin = finalWindows.first()
+            val draftSource = AppGroup(
+                id = groupId,
+                name = etName.text.toString().trim().ifEmpty { savedGroupSnapshot.name },
+                colorKey = selectedColorKey,
+                enabled = editEnabled,
+                packages = emptySet(),
+                rules = ScreenZenRules(
+                    mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
+                    basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
+                    extraPausePerOpenSeconds = (etExtraPause.text.toString().toIntOrNull() ?: 3).coerceIn(0, 15),
+                    maxSessionMinutes = (etMaxSession.text.toString().toIntOrNull() ?: 15).coerceIn(1, 120),
+                    maxDailyOpensPerApp = (etMaxOpens.text.toString().toIntOrNull() ?: 5).coerceIn(0, 99),
+                    maxDailyMinutesPerApp = (etMaxMinutes.text.toString().toIntOrNull() ?: 30).coerceIn(0, 480),
+                    cooldownMinutes = (etCooldownMinutes.text.toString().toIntOrNull() ?: 0).coerceIn(0, 240)
+                ),
+                schedule = ScheduleConfig(
+                    enabled = swSchedule.isChecked,
+                    strictDuringSchedule = finalWindows.any { it.enabled && it.action == WindowAction.STRICT },
+                    startHour = primaryWin.startHour,
+                    startMinute = primaryWin.startMinute,
+                    endHour = primaryWin.endHour,
+                    endMinute = primaryWin.endMinute,
+                    activeDays = primaryWin.activeDays.ifEmpty { PrefsManager.DEFAULT_ACTIVE_DAYS },
+                    windows = finalWindows,
+                    outsideAction = editOutsideAction
+                ),
+                friction = GroupFrictionConfig(
+                    level = selectedFricLevel,
+                    waitSeconds = (etGroupWaitSec.text.toString().toIntOrNull() ?: selectedFricLevel.waitSeconds).coerceIn(0, 120),
+                    requireMath = cbGroupMath.isChecked,
+                    requirePhrase = cbGroupPhrase.isChecked,
+                    requireReason = swGroupReason.isChecked,
+                    minReasonLength = (etGroupMinReason.text.toString().toIntOrNull() ?: selectedFricLevel.minReasonLength).coerceIn(5, 80),
+                    requireFinalConfirm = swGroupConfirm.isChecked,
+                    finalConfirmWaitSeconds = (etGroupConfirmWait.text.toString().toIntOrNull() ?: selectedFricLevel.finalConfirmWaitSeconds).coerceIn(0, 30),
+                    lockDuringStrictSchedule = swGroupLockStrict.isChecked
+                )
+            )
+            dialog.dismiss()
+            duplicateGroupAndOpenEditor(draftSource)
         }
 
         btnDeleteGroup.visibility = if (currentGroups.size > 1) View.VISIBLE else View.GONE
