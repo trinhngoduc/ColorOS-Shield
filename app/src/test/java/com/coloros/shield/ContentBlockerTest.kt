@@ -74,10 +74,15 @@ class ContentBlockerTest {
         assertTrue(ContentBlocker.isFacebookReelsSignal(emptyList(), listOf("Phối lại thước phim", "Âm thanh gốc")))
         assertFalse(ContentBlocker.isFacebookReelsSignal(emptyList(), listOf("Reels")))
 
-        // Zalo Video
+        // Zalo Video (theo đúng màn hình Tường nhà → Zalo Video thực tế)
         assertTrue(ContentBlocker.isZaloShortVideoSignal(listOf("com.zing.zalo:id/zvideo_player_container"), emptyList()))
+        assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Zalo Video", "Cho bạn")))
+        assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Nhật Ký", "Zalo Video", "Công nghệ", "Thể thao", "Du lịch")))
+        assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Cho bạn", "Công nghệ", "Thể thao", "Chủ đề bạn hay xem")))
+        assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), emptyList(), hasSelectedVideoTab = true))
         assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Zalo Video", "Dành cho bạn")))
-        assertFalse(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Zalo Video")))
+        // Tab Nhật Ký vẫn có chữ "Zalo Video" trên thanh tab nhưng CHƯA được chọn -> KHÔNG chặn nhầm
+        assertFalse(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Nhật Ký", "Zalo Video", "Bạn đang nghĩ gì?")))
         // Màn hình chat / gọi điện -> KHÔNG bao giờ chặn nhầm
         assertFalse(
             ContentBlocker.isZaloShortVideoSignal(

@@ -111,7 +111,9 @@ object ContentBlocker {
 
     const val MAX_CUSTOM_DOMAINS = 40
     private const val MAX_SCAN_NODES = 72
+    private const val ZALO_MAX_SCAN_NODES = 140
     private const val MAX_SCAN_DEPTH = 9
+    private const val ZALO_MAX_SCAN_DEPTH = 13
 
     val YOUTUBE_PACKAGES: Set<String> = setOf(
         "com.google.android.youtube",
@@ -253,11 +255,39 @@ object ContentBlocker {
         "remix video"
     )
 
-    private val ZALO_VIDEO_SUPPORT_LABELS = listOf(
+    // Cụm đặc trưng chỉ xuất hiện trong feed/tab Zalo Video (không xuất hiện ở tab Nhật Ký).
+    private val ZALO_VIDEO_FEED_MARKERS = listOf(
+        "cho bạn",
         "dành cho bạn",
         "for you",
+        "chủ đề bạn hay xem",
+        "từ khóa hot",
         "đang theo dõi",
         "following",
+        "remix video",
+        "âm thanh gốc",
+        "original audio",
+        "theo dõi kênh",
+        "follow channel"
+    )
+
+    private val ZALO_VIDEO_CATEGORY_CHIPS = listOf(
+        "công nghệ",
+        "thể thao",
+        "du lịch",
+        "mẹo",
+        "ẩm thực",
+        "giải trí",
+        "đời sống",
+        "hài hước",
+        "âm nhạc",
+        "làm đẹp",
+        "thời trang",
+        "xe cộ",
+        "game"
+    )
+
+    private val ZALO_VIDEO_SUPPORT_LABELS = listOf(
         "bình luận",
         "comment",
         "chia sẻ",
@@ -466,13 +496,18 @@ object ContentBlocker {
     }
 
     /**
-     * Nhận diện trình phát/tab Zalo Video ngắn.
-     * Bỏ qua ngay nếu phát hiện dấu hiệu màn hình nhắn tin hoặc gọi điện để không làm gián đoạn liên lạc.
+     * Nhận diện trình phát hoặc tab/feed Zalo Video ngắn (ví dụ: Tường nhà → Zalo Video → Cho bạn).
+     * Bỏ qua ngay nếu phát hiện dấu hiệu màn hình nhắn tin hoặc gọi điện đang hiển thị,
+     * nhưng vẫn không bị đánh lừa khi đang ở tab Nhật Ký (chữ "Zalo Video" nằm ở thanh tab chưa được chọn).
      */
     fun isZaloShortVideoSignal(
         viewIds: Collection<String>,
-        labels: Collection<String>
+        labels: Collection<String>,
+        hasSelectedVideoTab: Boolean = false
     ): Boolean {
+        if (hasSelectedVideoTab) {
+            return true
+        }
         for (raw in viewIds) {
             val id = raw.lowercase(Locale.ROOT)
             if (ZALO_CHAT_OR_CALL_GUARD_IDS.any { id.contains(it) }) {
@@ -485,21 +520,65 @@ object ContentBlocker {
                 return true
             }
         }
-        var hasStrongLabel = false
+        var hasZaloVideoHeader = false
+        var hasPlayerStrongLabel = false
+        var hasFeedMarker = false
+        var categoryChipHits = 0
+        val matchedCategories = mutableSetOf<String>()
         var supportHits = 0
         for (raw in labels) {
-            val lower = raw.lowercase(Locale.ROOT)
-            if (ZALO_VIDEO_STRONG_LABELS.any { lower.contains(it) }) {
-                hasStrongLabel = true
+            val lower = raw.trim().lowercase(Locale.ROOT)
+            if (lower.isEmpty()) continue
+            if (lower.contains("zalo video")) {
+                hasZaloVideoHeader = true
+            }
+            if (ZALO_VIDEO_STRONG_LABELS.any { it != "zalo video" && lower.contains(it) }) {
+                hasPlayerStrongLabel = true
+            }
+            if (ZALO_VIDEO_FEED_MARKERS.any { lower == it || lower.contains(it) }) {
+                hasFeedMarker = true
+            }
+            for (chip in ZALO_VIDEO_CATEGORY_CHIPS) {
+                if (lower == chip || (chip.length >= 4 && lower.startsWith(chip))) {
+                    if (matchedCategories.add(chip)) {
+                        categoryChipHits++
+                    }
+                }
             }
             if (ZALO_VIDEO_SUPPORT_LABELS.any { lower.contains(it) }) {
                 supportHits++
             }
-            if (hasStrongLabel && supportHits >= 1) {
-                return true
-            }
+        }
+        if (hasZaloVideoHeader && (hasFeedMarker || categoryChipHits >= 2 || hasPlayerStrongLabel)) {
+            return true
+        }
+        if (hasPlayerStrongLabel && (hasFeedMarker || supportHits >= 1)) {
+            return true
+        }
+        // Trường hợp đang phát video ngắn full màn hình hoặc cuộn sâu mất chữ "Zalo Video" nhưng còn rõ dải chip chuyên mục + "Cho bạn".
+        if (hasFeedMarker && categoryChipHits >= 2) {
+            return true
         }
         return false
+    }
+
+    private fun isZaloVideoTabSelected(node: AccessibilityNodeInfo): Boolean {
+        val text = node.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val desc = node.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (!text.contains("zalo video") && !desc.contains("zalo video")) {
+            return false
+        }
+        if (node.isSelected) return true
+        val parent = try {
+            node.parent
+        } catch (_: Throwable) {
+            null
+        }
+        return try {
+            parent?.isSelected == true
+        } finally {
+            recycleQuietly(parent)
+        }
     }
 
     fun isBrowserUrlBarViewId(viewId: String?): Boolean {
@@ -536,21 +615,45 @@ object ContentBlocker {
         queue.add(rootCopy to 0)
 
         var visited = 0
+        val maxNodes = if (checkZalo) ZALO_MAX_SCAN_NODES else MAX_SCAN_NODES
+        val maxDepth = if (checkZalo) ZALO_MAX_SCAN_DEPTH else MAX_SCAN_DEPTH
         val collectLabels = checkFacebook || checkZalo
         val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(24) else null
-        val collectedLabels = if (collectLabels) ArrayList<String>(16) else null
+        val collectedLabels = if (collectLabels) ArrayList<String>(24) else null
+        var zaloVideoTabSelected = false
 
         try {
-            while (queue.isNotEmpty() && visited < MAX_SCAN_NODES) {
+            while (queue.isNotEmpty() && visited < maxNodes) {
                 val (node, depth) = queue.removeFirst()
                 try {
                     visited++
+                    // Trong Zalo (Tường nhà dùng ViewPager), bỏ qua các tab ẩn ngoài màn hình để không bị
+                    // fragment Tin nhắn vô hình chặn nhầm guard hoặc chiếm hết lượt quét node.
+                    if (checkZalo && depth > 0) {
+                        val visible = try {
+                            node.isVisibleToUser
+                        } catch (_: Throwable) {
+                            true
+                        }
+                        if (!visible) continue
+                    }
+
                     val resId = node.viewIdResourceName
 
                     if (checkWeb && isBrowserUrlBarViewId(resId) && !node.isFocused) {
                         val urlText = node.text?.toString()
                         val hit = matchBlockedWebUrl(urlText, config)
                         if (hit != null) return hit
+                    }
+
+                    if (checkZalo && isZaloVideoTabSelected(node)) {
+                        zaloVideoTabSelected = true
+                        return ContentBlockHit(
+                            ruleKey = "app:zalo_video",
+                            displayTitle = "Zalo Video",
+                            isWeb = false,
+                            detail = "Video ngắn Zalo"
+                        )
                     }
 
                     if (!resId.isNullOrBlank()) {
@@ -590,10 +693,10 @@ object ContentBlocker {
                         }
                     }
 
-                    if (depth < MAX_SCAN_DEPTH) {
-                        val childCount = node.childCount.coerceAtMost(18)
+                    if (depth < maxDepth) {
+                        val childCount = node.childCount.coerceAtMost(24)
                         for (i in 0 until childCount) {
-                            if (visited + queue.size >= MAX_SCAN_NODES) break
+                            if (visited + queue.size >= maxNodes) break
                             val child = try {
                                 node.getChild(i)
                             } catch (_: Throwable) {
@@ -625,7 +728,7 @@ object ContentBlocker {
             }
         }
         if (checkZalo && collectedIds != null && collectedLabels != null) {
-            if (isZaloShortVideoSignal(collectedIds, collectedLabels)) {
+            if (isZaloShortVideoSignal(collectedIds, collectedLabels, hasSelectedVideoTab = zaloVideoTabSelected)) {
                 return ContentBlockHit(
                     ruleKey = "app:zalo_video",
                     displayTitle = "Zalo Video",
