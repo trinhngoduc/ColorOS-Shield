@@ -111,15 +111,19 @@ object ContentBlocker {
 
     const val MAX_CUSTOM_DOMAINS = 40
     private const val MAX_SCAN_NODES = 72
-    private const val ZALO_MAX_SCAN_NODES = 140
+    private const val EXTENDED_MAX_SCAN_NODES = 140
     private const val MAX_SCAN_DEPTH = 9
-    private const val ZALO_MAX_SCAN_DEPTH = 13
+    private const val EXTENDED_MAX_SCAN_DEPTH = 13
 
     val YOUTUBE_PACKAGES: Set<String> = setOf(
         "com.google.android.youtube",
         "app.revanced.android.youtube",
         "app.rvx.android.youtube",
         "com.google.android.apps.youtube.mango"
+    )
+
+    val PURE_TUBER_PACKAGES: Set<String> = setOf(
+        "free.tube.premium.advanced.tuber"
     )
 
     val FACEBOOK_PACKAGES: Set<String> = setOf(
@@ -180,7 +184,15 @@ object ContentBlocker {
         "reel_comment_button",
         "reel_share_button",
         "reel_remix_button",
-        "shorts_player_"
+        "shorts_player_",
+        "shorts_player",
+        "short_player",
+        "shorts_viewer",
+        "shorts_fragment",
+        "shorts_container",
+        "shorts_recycler",
+        "short_video_player",
+        "short_video_viewer"
     )
 
     private val FACEBOOK_REELS_PLAYER_VIEW_IDS = listOf(
@@ -332,7 +344,7 @@ object ContentBlocker {
 
     fun isMonitoredPackage(pkg: String?, config: ContentBlockConfig): Boolean {
         if (pkg.isNullOrBlank() || !config.hasAnyEnabled()) return false
-        return (config.blockYoutubeShorts && pkg in YOUTUBE_PACKAGES) ||
+        return (config.blockYoutubeShorts && (pkg in YOUTUBE_PACKAGES || pkg in PURE_TUBER_PACKAGES)) ||
             (config.blockFacebookReels && pkg in FACEBOOK_PACKAGES) ||
             (config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES) ||
             (config.blockZaloVideo && pkg in ZALO_PACKAGES) ||
@@ -454,6 +466,55 @@ object ContentBlocker {
             if (YOUTUBE_SHORTS_PLAYER_VIEW_IDS.any { id.contains(it) }) {
                 return true
             }
+        }
+        return false
+    }
+
+    /**
+     * Khớp nhãn tab "Shorts" chính xác (tránh nhầm tiêu đề video dài có chứa từ "shorts").
+     */
+    fun isExactShortsTabLabel(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val normalized = raw.trim().lowercase(Locale.ROOT)
+        return normalized == "shorts" || normalized == "shorts tab" || normalized == "tab shorts"
+    }
+
+    /**
+     * Khớp khi đang đứng trên tab Shorts của YouTube / Pure Tuber.
+     * Chỉ trả true khi node hoặc container trực tiếp (tối đa 2 cấp, <= 4 con) có isSelected = true,
+     * để không bao giờ chặn nhầm trên Trang chủ khi chữ "Shorts" luôn hiện ở thanh dưới.
+     */
+    private fun isShortsTabSelected(node: AccessibilityNodeInfo): Boolean {
+        val textMatch = isExactShortsTabLabel(node.text?.toString())
+        val descMatch = isExactShortsTabLabel(node.contentDescription?.toString())
+        if (!textMatch && !descMatch) return false
+        if (node.isSelected) return true
+        return isImmediateTabParentSelected(node)
+    }
+
+    private fun isImmediateTabParentSelected(node: AccessibilityNodeInfo): Boolean {
+        var current = try {
+            node.parent
+        } catch (_: Throwable) {
+            null
+        }
+        var depth = 0
+        try {
+            while (current != null && depth < 2) {
+                if (current.childCount <= 4 && current.isSelected) {
+                    return true
+                }
+                val next = try {
+                    current.parent
+                } catch (_: Throwable) {
+                    null
+                }
+                recycleQuietly(current)
+                current = next
+                depth++
+            }
+        } finally {
+            recycleQuietly(current)
         }
         return false
     }
@@ -598,7 +659,8 @@ object ContentBlocker {
     ): ContentBlockHit? {
         if (pkg.isNullOrBlank() || root == null || !isMonitoredPackage(pkg, config)) return null
 
-        val checkYoutube = config.blockYoutubeShorts && pkg in YOUTUBE_PACKAGES
+        val checkPureTuber = config.blockYoutubeShorts && pkg in PURE_TUBER_PACKAGES
+        val checkYoutube = config.blockYoutubeShorts && (pkg in YOUTUBE_PACKAGES || checkPureTuber)
         val checkFacebook = config.blockFacebookReels && pkg in FACEBOOK_PACKAGES
         val checkInstagram = config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES
         val checkZalo = config.blockZaloVideo && pkg in ZALO_PACKAGES
@@ -615,21 +677,21 @@ object ContentBlocker {
         queue.add(rootCopy to 0)
 
         var visited = 0
-        val maxNodes = if (checkZalo) ZALO_MAX_SCAN_NODES else MAX_SCAN_NODES
-        val maxDepth = if (checkZalo) ZALO_MAX_SCAN_DEPTH else MAX_SCAN_DEPTH
+        val useExtendedScan = checkZalo || checkPureTuber
+        val maxNodes = if (useExtendedScan) EXTENDED_MAX_SCAN_NODES else MAX_SCAN_NODES
+        val maxDepth = if (useExtendedScan) EXTENDED_MAX_SCAN_DEPTH else MAX_SCAN_DEPTH
         val collectLabels = checkFacebook || checkZalo
         val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(24) else null
         val collectedLabels = if (collectLabels) ArrayList<String>(24) else null
-        var zaloVideoTabSelected = false
 
         try {
             while (queue.isNotEmpty() && visited < maxNodes) {
                 val (node, depth) = queue.removeFirst()
                 try {
                     visited++
-                    // Trong Zalo (Tường nhà dùng ViewPager), bỏ qua các tab ẩn ngoài màn hình để không bị
-                    // fragment Tin nhắn vô hình chặn nhầm guard hoặc chiếm hết lượt quét node.
-                    if (checkZalo && depth > 0) {
+                    // Trong Zalo / Pure Tuber (dùng ViewPager/multi-tab), bỏ qua node ẩn ngoài màn hình
+                    // để không bị tab vô hình chặn nhầm guard hoặc chiếm hết lượt quét node.
+                    if (useExtendedScan && depth > 0) {
                         val visible = try {
                             node.isVisibleToUser
                         } catch (_: Throwable) {
@@ -647,7 +709,6 @@ object ContentBlocker {
                     }
 
                     if (checkZalo && isZaloVideoTabSelected(node)) {
-                        zaloVideoTabSelected = true
                         return ContentBlockHit(
                             ruleKey = "app:zalo_video",
                             displayTitle = "Zalo Video",
@@ -656,15 +717,42 @@ object ContentBlocker {
                         )
                     }
 
-                    if (!resId.isNullOrBlank()) {
-                        collectedIds?.add(resId)
-                        if (checkYoutube && isYoutubeShortsViewIds(listOf(resId))) {
-                            return ContentBlockHit(
+                    if (checkYoutube && isShortsTabSelected(node)) {
+                        return if (checkPureTuber) {
+                            ContentBlockHit(
+                                ruleKey = "app:pure_tuber_shorts",
+                                displayTitle = "Pure Tuber Shorts",
+                                isWeb = false,
+                                detail = "Shorts trên Pure Tuber"
+                            )
+                        } else {
+                            ContentBlockHit(
                                 ruleKey = "app:youtube_shorts",
                                 displayTitle = "YouTube Shorts",
                                 isWeb = false,
-                                detail = "Trình phát Shorts"
+                                detail = "Tab Shorts"
                             )
+                        }
+                    }
+
+                    if (!resId.isNullOrBlank()) {
+                        collectedIds?.add(resId)
+                        if (checkYoutube && isYoutubeShortsViewIds(listOf(resId))) {
+                            return if (checkPureTuber) {
+                                ContentBlockHit(
+                                    ruleKey = "app:pure_tuber_shorts",
+                                    displayTitle = "Pure Tuber Shorts",
+                                    isWeb = false,
+                                    detail = "Trình phát Shorts"
+                                )
+                            } else {
+                                ContentBlockHit(
+                                    ruleKey = "app:youtube_shorts",
+                                    displayTitle = "YouTube Shorts",
+                                    isWeb = false,
+                                    detail = "Trình phát Shorts"
+                                )
+                            }
                         }
                         if (checkInstagram && isInstagramReelsViewIds(listOf(resId))) {
                             return ContentBlockHit(
@@ -728,7 +816,7 @@ object ContentBlocker {
             }
         }
         if (checkZalo && collectedIds != null && collectedLabels != null) {
-            if (isZaloShortVideoSignal(collectedIds, collectedLabels, hasSelectedVideoTab = zaloVideoTabSelected)) {
+            if (isZaloShortVideoSignal(collectedIds, collectedLabels, hasSelectedVideoTab = false)) {
                 return ContentBlockHit(
                     ruleKey = "app:zalo_video",
                     displayTitle = "Zalo Video",

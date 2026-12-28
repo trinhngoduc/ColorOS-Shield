@@ -399,8 +399,8 @@
     <string name="content_block_action_back">Tự bấm Back</string>
     <string name="content_block_action_overlay">Hiện màn che</string>
     <string name="content_block_section_in_app">Trong ứng dụng</string>
-    <string name="content_block_yt_shorts_title">YouTube Shorts</string>
-    <string name="content_block_yt_shorts_desc">Chặn trình phát Shorts, video thường trên YouTube vẫn xem bình thường.</string>
+    <string name="content_block_yt_shorts_title">YouTube &amp; Pure Tuber Shorts</string>
+    <string name="content_block_yt_shorts_desc">Chặn tab/trình phát Shorts trên YouTube, ReVanced và Pure Tuber; video dài vẫn xem bình thường.</string>
     <string name="content_block_fb_reels_title">Facebook Reels</string>
     <string name="content_block_fb_reels_desc">Chặn trình xem Reels trong app Facebook / Facebook Lite.</string>
     <string name="content_block_ig_reels_title">Instagram Reels</string>

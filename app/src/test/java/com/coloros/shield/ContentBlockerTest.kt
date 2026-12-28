@@ -59,10 +59,18 @@ class ContentBlockerTest {
 
     @Test
     fun inAppDetectors_avoidFalsePositivesOnTabsAndMatchActivePlayers() {
-        // YouTube Shorts
+        // YouTube & Pure Tuber Shorts
         assertTrue(ContentBlocker.isYoutubeShortsViewIds(listOf("com.google.android.youtube:id/reel_player_page_container")))
         assertTrue(ContentBlocker.isYoutubeShortsViewIds(listOf("com.google.android.youtube:id/shorts_player_overlay")))
+        assertTrue(ContentBlocker.isYoutubeShortsViewIds(listOf("free.tube.premium.advanced.tuber:id/shorts_fragment_container")))
         assertFalse(ContentBlocker.isYoutubeShortsViewIds(listOf("com.google.android.youtube:id/pivot_bar")))
+        assertFalse(ContentBlocker.isYoutubeShortsViewIds(listOf("free.tube.premium.advanced.tuber:id/tab_shorts")))
+        assertTrue(ContentBlocker.isExactShortsTabLabel("Shorts"))
+        assertTrue(ContentBlocker.isExactShortsTabLabel(" shorts "))
+        assertTrue(ContentBlocker.isExactShortsTabLabel("Shorts tab"))
+        assertFalse(ContentBlocker.isExactShortsTabLabel("Trang chủ"))
+        assertFalse(ContentBlocker.isExactShortsTabLabel("FANS ZONE"))
+        assertFalse(ContentBlocker.isExactShortsTabLabel("Shorts compilation 2026"))
 
         // Instagram Reels
         assertTrue(ContentBlocker.isInstagramReelsViewIds(listOf("com.instagram.android:id/clips_viewer_view_pager")))
@@ -96,6 +104,7 @@ class ContentBlockerTest {
     fun isMonitoredPackage_respectsActiveTogglesOnly() {
         val ytOnly = ContentBlockConfig(blockYoutubeShorts = true)
         assertTrue(ContentBlocker.isMonitoredPackage("com.google.android.youtube", ytOnly))
+        assertTrue(ContentBlocker.isMonitoredPackage("free.tube.premium.advanced.tuber", ytOnly))
         assertFalse(ContentBlocker.isMonitoredPackage("com.facebook.katana", ytOnly))
         assertFalse(ContentBlocker.isMonitoredPackage("com.android.chrome", ytOnly))
         assertFalse(ContentBlocker.isMonitoredPackage("com.zing.zalo", ytOnly))
@@ -103,6 +112,7 @@ class ContentBlockerTest {
         val zaloOnly = ContentBlockConfig(blockZaloVideo = true)
         assertTrue(ContentBlocker.isMonitoredPackage("com.zing.zalo", zaloOnly))
         assertFalse(ContentBlocker.isMonitoredPackage("com.google.android.youtube", zaloOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("free.tube.premium.advanced.tuber", zaloOnly))
 
         val webOnly = ContentBlockConfig(blockWebFacebook = true)
         assertTrue(ContentBlocker.isMonitoredPackage("com.android.chrome", webOnly))
