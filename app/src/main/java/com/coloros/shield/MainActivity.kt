@@ -358,7 +358,20 @@ class MainActivity : AppCompatActivity() {
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
         cardSmartExcludeSubApps = findViewById(R.id.cardSmartExcludeSubApps)
         switchSmartExcludeSubApps = findViewById(R.id.switchSmartExcludeSubApps)
-        contentBlockerController = ContentBlockerCardController(this, prefs).also {
+        contentBlockerController = ContentBlockerCardController(
+            context = this,
+            prefs = prefs,
+            onRequestFriction = { title, subtitle, frictionConfig, onApproved ->
+                requestSensitiveAction(
+                    title = title,
+                    subtitle = subtitle,
+                    frictionConfig = frictionConfig,
+                    scopedGroupId = "__content_blocker__",
+                    onApproved = onApproved
+                )
+            },
+            onHistoryChanged = { refreshHistoryList() }
+        ).also {
             it.bind(findViewById(R.id.cardContentBlocker))
         }
         btnExportBackup = findViewById(R.id.btnExportBackup)

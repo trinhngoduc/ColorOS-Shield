@@ -144,4 +144,25 @@ class ContentBlockerTest {
         val config = ContentBlockConfig(blockWebFacebook = true)
         assertNotNull(ContentBlocker.matchBlockedWebUrl("facebook.com", config))
     }
+
+    @Test
+    fun disableFriction_defaultsOnAndRequiresFrictionOnlyWhenLoweringSeverity() {
+        val defaultCfg = ContentBlockConfig()
+        assertTrue(defaultCfg.disableFrictionEnabled)
+        assertEquals(FrictionLevel.MEDIUM, defaultCfg.disableFrictionLevel)
+        assertEquals(FrictionLevel.MEDIUM, defaultCfg.effectiveFrictionConfig().level)
+        assertFalse(defaultCfg.effectiveFrictionConfig().lockDuringStrictSchedule)
+
+        assertTrue(defaultCfg.needsFrictionToLowerLevel(FrictionLevel.GENTLE))
+        assertFalse(defaultCfg.needsFrictionToLowerLevel(FrictionLevel.MEDIUM))
+        assertFalse(defaultCfg.needsFrictionToLowerLevel(FrictionLevel.HARD))
+        assertFalse(defaultCfg.needsFrictionToLowerLevel(FrictionLevel.EXTREME))
+
+        val extremeCfg = defaultCfg.copy(disableFrictionLevel = FrictionLevel.EXTREME)
+        assertTrue(extremeCfg.needsFrictionToLowerLevel(FrictionLevel.HARD))
+        assertTrue(extremeCfg.needsFrictionToLowerLevel(FrictionLevel.GENTLE))
+
+        val disabledCfg = defaultCfg.copy(disableFrictionEnabled = false, disableFrictionLevel = FrictionLevel.EXTREME)
+        assertFalse(disabledCfg.needsFrictionToLowerLevel(FrictionLevel.GENTLE))
+    }
 }

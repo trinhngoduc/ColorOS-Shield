@@ -27,8 +27,15 @@ data class ContentBlockConfig(
     val blockWebTiktok: Boolean = false,
     val blockWebYoutubeShorts: Boolean = false,
     val customBlockedDomains: List<String> = emptyList(),
-    val action: ContentBlockAction = ContentBlockAction.BACK
+    val action: ContentBlockAction = ContentBlockAction.BACK,
+    val disableFrictionEnabled: Boolean = true,
+    val disableFrictionLevel: FrictionLevel = FrictionLevel.MEDIUM
 ) {
+    fun effectiveFrictionConfig(): GroupFrictionConfig =
+        GroupFrictionConfig.defaultFor(disableFrictionLevel, lockDuringStrict = false)
+
+    fun needsFrictionToLowerLevel(nextLevel: FrictionLevel): Boolean =
+        disableFrictionEnabled && nextLevel.severity < disableFrictionLevel.severity
     fun hasInAppEnabled(): Boolean =
         blockYoutubeShorts || blockFacebookReels || blockInstagramReels || blockZaloVideo
 
@@ -56,6 +63,8 @@ data class ContentBlockConfig(
             put("blockWebYoutubeShorts", blockWebYoutubeShorts)
             put("customBlockedDomains", domains)
             put("action", action.key)
+            put("disableFrictionEnabled", disableFrictionEnabled)
+            put("disableFrictionLevel", disableFrictionLevel.key)
         }.toString()
     }
 
@@ -84,7 +93,9 @@ data class ContentBlockConfig(
                     blockWebTiktok = obj.optBoolean("blockWebTiktok", false),
                     blockWebYoutubeShorts = obj.optBoolean("blockWebYoutubeShorts", false),
                     customBlockedDomains = domains,
-                    action = ContentBlockAction.fromKey(obj.optString("action"))
+                    action = ContentBlockAction.fromKey(obj.optString("action")),
+                    disableFrictionEnabled = obj.optBoolean("disableFrictionEnabled", true),
+                    disableFrictionLevel = FrictionLevel.fromKey(obj.optString("disableFrictionLevel"))
                 )
             } catch (_: Exception) {
                 ContentBlockConfig()

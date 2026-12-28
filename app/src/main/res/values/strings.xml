@@ -434,4 +434,22 @@
     <string name="content_block_overlay_app_status">Đang chặn %1$s</string>
     <string name="content_block_overlay_web_prompt">Bạn đã bật chế độ chặn trang web này để giữ tập trung.</string>
     <string name="content_block_overlay_app_prompt">Bấm quay lại để tiếp tục xem nội dung hữu ích khác.</string>
+    <string name="content_block_friction_title">Khóa ma sát khi tắt/xóa</string>
+    <string name="content_block_friction_desc">Bắt chờ đếm ngược, nhập lý do và xác nhận lại trước khi tắt chặn Shorts/Reels/Web, xóa trang web hoặc hạ độ khó.</string>
+    <string name="content_block_friction_gentle">Nhẹ</string>
+    <string name="content_block_friction_medium">Vừa</string>
+    <string name="content_block_friction_hard">Khó</string>
+    <string name="content_block_friction_extreme">Cực gắt</string>
+    <string name="content_block_friction_dialog_disable_title">Tắt chặn %1$s?</string>
+    <string name="content_block_friction_dialog_disable_subtitle">Hoàn tất đủ các bước để tắt mục chặn này.</string>
+    <string name="content_block_friction_dialog_remove_domain_title">Xóa chặn %1$s?</string>
+    <string name="content_block_friction_dialog_remove_domain_subtitle">Tên miền này sẽ không còn bị chặn trên trình duyệt nữa.</string>
+    <string name="content_block_friction_dialog_disable_friction_title">Tắt khóa ma sát?</string>
+    <string name="content_block_friction_dialog_disable_friction_subtitle">Sau khi tắt, bạn có thể tắt chặn Shorts/Reels/Web ngay lập tức không cần chờ.</string>
+    <string name="content_block_friction_dialog_lower_title">Hạ độ khó ma sát?</string>
+    <string name="content_block_friction_dialog_lower_subtitle">Cần vượt qua mức hiện tại trước khi giảm xuống “%1$s”.</string>
+    <string name="content_block_friction_toast_disabled">Đã tắt chặn %1$s.</string>
+    <string name="content_block_friction_toast_removed_domain">Đã xóa chặn %1$s.</string>
+    <string name="content_block_friction_toast_friction_off">Đã tắt khóa ma sát cho mục Chặn nội dung ngắn &amp; Web.</string>
+    <string name="content_block_friction_toast_level_updated">Đã đổi mức ma sát thành: %1$s.</string>
 </resources>
