@@ -271,4 +271,116 @@ class GroupCopyHelperTest {
         )
         assertTrue(removeEval.requiresFriction)
     }
+
+    @Test
+    fun groupContentRules_defaultsOffAndEnforcesPerGroupSchedulePriorityAndFriction() {
+        val defaults = GroupContentRules()
+        assertEquals(false, defaults.hasAnyEnabled())
+        assertEquals(0, defaults.enabledTotalCount())
+        assertEquals(ContentBlockAction.BACK, defaults.action)
+
+        val mindful = sampleGroup("g1", "Nhắc nhở").copy(
+            packages = emptySet(),
+            blockedWebRules = emptySet(),
+            contentRules = GroupContentRules(
+                blockFacebookReels = true,
+                blockWebFacebook = true,
+                action = ContentBlockAction.BACK
+            ),
+            rules = ScreenZenRules(BlockMode.MINDFUL, 5, 0, 10, 0, 0),
+            schedule = sampleGroup("g1", "Nhắc nhở").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+        val copy = GroupCopyHelper.duplicateGroup(mindful, listOf(mindful), nowMs = 2_000L)
+        assertEquals(mindful.contentRules, copy.contentRules)
+        assertTrue(
+            GroupCopyHelper.hasUnsavedChanges(
+                mindful,
+                mindful.copy(contentRules = mindful.contentRules.copy(blockZaloVideo = true))
+            )
+        )
+        assertTrue(
+            GroupCopyHelper.hasUnsavedChanges(
+                mindful,
+                mindful.copy(contentRules = mindful.contentRules.copy(action = ContentBlockAction.OVERLAY))
+            )
+        )
+
+        val strict = mindful.copy(
+            id = "g2",
+            name = "Chặn cứng",
+            rules = mindful.rules.copy(mode = BlockMode.STRICT),
+            contentRules = GroupContentRules(
+                blockFacebookReels = true,
+                blockShopeeVideo = true,
+                blockWebFacebook = true,
+                action = ContentBlockAction.OVERLAY
+            )
+        )
+        val pausedOnlyYoutube = mindful.copy(
+            id = "g3",
+            name = "Tạm nghỉ",
+            pausedUntilMs = 9_999L,
+            contentRules = GroupContentRules(blockYoutubeShorts = true)
+        )
+
+        val effectiveConfig = ScheduleHelper.buildEffectiveContentConfig(
+            groups = listOf(mindful, strict, pausedOnlyYoutube),
+            nowMs = 1_000L
+        )
+        assertTrue(effectiveConfig.blockFacebookReels)
+        assertTrue(effectiveConfig.blockShopeeVideo)
+        assertEquals(false, effectiveConfig.blockYoutubeShorts)
+        assertEquals(false, effectiveConfig.hasWebEnabled())
+
+        assertEquals(
+            "g2",
+            ScheduleHelper.findEffectiveActiveGroupForContentRule(
+                groups = listOf(mindful, strict, pausedOnlyYoutube),
+                ruleKey = "app:facebook_reels",
+                nowMs = 1_000L
+            )?.id
+        )
+        assertEquals(
+            null,
+            ScheduleHelper.findEffectiveActiveGroupForContentRule(
+                groups = listOf(mindful, strict, pausedOnlyYoutube),
+                ruleKey = "app:youtube_shorts",
+                nowMs = 1_000L
+            )
+        )
+        val webHit = ScheduleHelper.findEffectiveActiveGroupForWebRule(
+            groups = listOf(mindful, strict),
+            host = "m.facebook.com",
+            path = "/reel/123",
+            nowMs = 1_000L
+        )
+        assertEquals("g2", webHit?.first?.id)
+        assertEquals("facebook.com", webHit?.second)
+
+        val webFbWatch = ScheduleHelper.findEffectiveActiveGroupForWebRule(
+            groups = listOf(mindful, strict.copy(pausedUntilMs = 5_000L)),
+            host = "fb.watch",
+            path = "/abc",
+            nowMs = 1_000L
+        )
+        assertEquals("g1", webFbWatch?.first?.id)
+
+        // Bật thêm luật mới -> không cần ma sát
+        assertEquals(
+            false,
+            ProtectionChangeEvaluator.evaluateGroupEdit(
+                oldGroup = mindful,
+                newGroup = mindful.copy(contentRules = mindful.contentRules.copy(blockInstagramReels = true))
+            ).requiresFriction
+        )
+        // Tắt luật đang bật -> bắt buộc ma sát
+        assertTrue(
+            ProtectionChangeEvaluator.evaluateGroupEdit(
+                oldGroup = mindful,
+                newGroup = mindful.copy(contentRules = mindful.contentRules.copy(blockFacebookReels = false))
+            ).requiresFriction
+        )
+    }
 }

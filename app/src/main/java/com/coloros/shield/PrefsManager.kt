@@ -402,6 +402,23 @@ class PrefsManager private constructor(context: Context) {
                             ContentBlocker.normalizeCustomRule(webArr.optString(wIdx))?.let { webRules.add(it) }
                         }
                     }
+                    val contentObj = obj.optJSONObject("contentRules")
+                    val contentRules = if (contentObj != null) {
+                        GroupContentRules(
+                            blockYoutubeShorts = contentObj.optBoolean("blockYoutubeShorts", false),
+                            blockFacebookReels = contentObj.optBoolean("blockFacebookReels", false),
+                            blockInstagramReels = contentObj.optBoolean("blockInstagramReels", false),
+                            blockZaloVideo = contentObj.optBoolean("blockZaloVideo", false),
+                            blockShopeeVideo = contentObj.optBoolean("blockShopeeVideo", false),
+                            blockWebFacebook = contentObj.optBoolean("blockWebFacebook", false),
+                            blockWebInstagram = contentObj.optBoolean("blockWebInstagram", false),
+                            blockWebTiktok = contentObj.optBoolean("blockWebTiktok", false),
+                            blockWebYoutubeShorts = contentObj.optBoolean("blockWebYoutubeShorts", false),
+                            action = ContentBlockAction.fromKey(contentObj.optString("action"))
+                        )
+                    } else {
+                        GroupContentRules()
+                    }
                     add(
                         AppGroup(
                             id = safeId,
@@ -414,7 +431,8 @@ class PrefsManager private constructor(context: Context) {
                             friction = friction,
                             pausedUntilMs = obj.optLong("pausedUntilMs", 0L).coerceIn(0L, maxFutureMs),
                             detoxUntilMs = obj.optLong("detoxUntilMs", 0L).coerceIn(0L, maxFutureMs),
-                            blockedWebRules = webRules.take(ContentBlocker.MAX_CUSTOM_DOMAINS).toSet()
+                            blockedWebRules = webRules.take(ContentBlocker.MAX_CUSTOM_DOMAINS).toSet(),
+                            contentRules = contentRules
                         )
                     )
                 }
@@ -498,6 +516,21 @@ class PrefsManager private constructor(context: Context) {
                     put("pausedUntilMs", g.pausedUntilMs.coerceAtLeast(0L))
                     put("detoxUntilMs", g.detoxUntilMs.coerceAtLeast(0L))
                     put("blockedWebRules", JSONArray().apply { g.blockedWebRules.sorted().forEach { put(it) } })
+                    put(
+                        "contentRules",
+                        JSONObject().apply {
+                            put("blockYoutubeShorts", g.contentRules.blockYoutubeShorts)
+                            put("blockFacebookReels", g.contentRules.blockFacebookReels)
+                            put("blockInstagramReels", g.contentRules.blockInstagramReels)
+                            put("blockZaloVideo", g.contentRules.blockZaloVideo)
+                            put("blockShopeeVideo", g.contentRules.blockShopeeVideo)
+                            put("blockWebFacebook", g.contentRules.blockWebFacebook)
+                            put("blockWebInstagram", g.contentRules.blockWebInstagram)
+                            put("blockWebTiktok", g.contentRules.blockWebTiktok)
+                            put("blockWebYoutubeShorts", g.contentRules.blockWebYoutubeShorts)
+                            put("action", g.contentRules.action.key)
+                        }
+                    )
                 }
             )
         }
@@ -661,7 +694,19 @@ class PrefsManager private constructor(context: Context) {
     }
 
     fun hasAnyGroupWebRules(): Boolean {
-        return getAppGroups().any { it.blockedWebRules.isNotEmpty() }
+        return getAppGroups().any {
+            it.blockedWebRules.isNotEmpty() || it.contentRules.hasBuiltInWebEnabled()
+        }
+    }
+
+    fun hasAnyGroupContentOrWebRules(): Boolean {
+        return getAppGroups().any {
+            it.blockedWebRules.isNotEmpty() || it.contentRules.hasAnyEnabled()
+        }
+    }
+
+    fun monitoredInAppPackages(): Set<String> {
+        return ScheduleHelper.monitoredInAppPackagesFor(getAppGroups())
     }
 
     fun findActiveGroupForWebRule(

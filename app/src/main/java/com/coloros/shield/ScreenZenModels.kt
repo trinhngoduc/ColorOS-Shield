@@ -116,6 +116,94 @@ data class ScheduleConfig(
     val outsideAction: WindowAction = WindowAction.ALLOW
 )
 
+data class GroupContentRules(
+    val blockYoutubeShorts: Boolean = false,
+    val blockFacebookReels: Boolean = false,
+    val blockInstagramReels: Boolean = false,
+    val blockZaloVideo: Boolean = false,
+    val blockShopeeVideo: Boolean = false,
+    val blockWebFacebook: Boolean = false,
+    val blockWebInstagram: Boolean = false,
+    val blockWebTiktok: Boolean = false,
+    val blockWebYoutubeShorts: Boolean = false,
+    val action: ContentBlockAction = ContentBlockAction.BACK
+) {
+    fun hasInAppEnabled(): Boolean =
+        blockYoutubeShorts || blockFacebookReels || blockInstagramReels || blockZaloVideo || blockShopeeVideo
+
+    fun hasBuiltInWebEnabled(): Boolean =
+        blockWebFacebook || blockWebInstagram || blockWebTiktok || blockWebYoutubeShorts
+
+    fun hasAnyEnabled(): Boolean = hasInAppEnabled() || hasBuiltInWebEnabled()
+
+    fun enabledInAppCount(): Int {
+        var count = 0
+        if (blockYoutubeShorts) count++
+        if (blockFacebookReels) count++
+        if (blockInstagramReels) count++
+        if (blockZaloVideo) count++
+        if (blockShopeeVideo) count++
+        return count
+    }
+
+    fun enabledBuiltInWebCount(): Int {
+        var count = 0
+        if (blockWebFacebook) count++
+        if (blockWebInstagram) count++
+        if (blockWebTiktok) count++
+        if (blockWebYoutubeShorts) count++
+        return count
+    }
+
+    fun enabledTotalCount(): Int = enabledInAppCount() + enabledBuiltInWebCount()
+
+    fun enabledForRuleKey(ruleKey: String): Boolean = when (ruleKey) {
+        "app:youtube_shorts", "app:pure_tuber_shorts" -> blockYoutubeShorts
+        "app:facebook_reels" -> blockFacebookReels
+        "app:instagram_reels" -> blockInstagramReels
+        "app:zalo_video" -> blockZaloVideo
+        "app:shopee_video" -> blockShopeeVideo
+        else -> false
+    }
+
+    fun matchesBuiltInWeb(host: String, path: String): String? {
+        if (blockWebFacebook && ContentBlocker.matchRule(host, path, "facebook.com")) return "facebook.com"
+        if (blockWebInstagram && ContentBlocker.matchRule(host, path, "instagram.com")) return "instagram.com"
+        if (blockWebTiktok && ContentBlocker.matchRule(host, path, "tiktok.com")) return "tiktok.com"
+        if (blockWebYoutubeShorts && ContentBlocker.matchRule(host, path, "youtube.com/shorts")) return "youtube.com/shorts"
+        return null
+    }
+
+    fun disabledLabelsComparedTo(old: GroupContentRules): List<String> {
+        val disabled = mutableListOf<String>()
+        if (old.blockYoutubeShorts && !blockYoutubeShorts) disabled.add("YouTube/Pure Tuber Shorts")
+        if (old.blockFacebookReels && !blockFacebookReels) disabled.add("Facebook Reels")
+        if (old.blockInstagramReels && !blockInstagramReels) disabled.add("Instagram Reels")
+        if (old.blockZaloVideo && !blockZaloVideo) disabled.add("Zalo Video")
+        if (old.blockShopeeVideo && !blockShopeeVideo) disabled.add("Shopee Video")
+        if (old.blockWebFacebook && !blockWebFacebook) disabled.add("Facebook trên web")
+        if (old.blockWebInstagram && !blockWebInstagram) disabled.add("Instagram trên web")
+        if (old.blockWebTiktok && !blockWebTiktok) disabled.add("TikTok trên web")
+        if (old.blockWebYoutubeShorts && !blockWebYoutubeShorts) disabled.add("YouTube Shorts trên web")
+        return disabled
+    }
+
+    fun shortInAppLabels(): List<String> = buildList {
+        if (blockYoutubeShorts) add("YT Shorts")
+        if (blockFacebookReels) add("FB Reels")
+        if (blockInstagramReels) add("IG Reels")
+        if (blockZaloVideo) add("Zalo Video")
+        if (blockShopeeVideo) add("Shopee Video")
+    }
+
+    fun builtInWebDomains(): List<String> = buildList {
+        if (blockWebFacebook) add("facebook.com")
+        if (blockWebInstagram) add("instagram.com")
+        if (blockWebTiktok) add("tiktok.com")
+        if (blockWebYoutubeShorts) add("youtube.com/shorts")
+    }
+}
+
 data class AppGroup(
     val id: String,
     val name: String,
@@ -127,7 +215,8 @@ data class AppGroup(
     val friction: GroupFrictionConfig = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM),
     val pausedUntilMs: Long = 0L,
     val detoxUntilMs: Long = 0L,
-    val blockedWebRules: Set<String> = emptySet()
+    val blockedWebRules: Set<String> = emptySet(),
+    val contentRules: GroupContentRules = GroupContentRules()
 )
 
 data class OverlayLaunchData(
@@ -347,8 +436,21 @@ object ScheduleHelper {
         return findAllActiveGroupsForPackage(groups, packageName, nowMs).firstOrNull()
     }
 
+    private fun groupActiveRank(group: AppGroup, nowMs: Long, calendar: Calendar): Int? {
+        return when {
+            GroupTimerHelper.isDetoxActiveNow(group, nowMs) -> 3
+            !group.enabled || GroupTimerHelper.isPausedNow(group, nowMs) -> null
+            else -> when (resolveActionAt(group, calendar)) {
+                WindowAction.STRICT -> 2
+                WindowAction.MINDFUL -> 1
+                WindowAction.ALLOW -> null
+            }
+        }
+    }
+
     /**
-     * Liệt kê các nhóm đang có hiệu lực với tên miền/đường dẫn web tại thời điểm nowMs,
+     * Liệt kê các nhóm đang có hiệu lực với tên miền/đường dẫn web tại thời điểm nowMs
+     * (gồm cả 4 công tắc web có sẵn lẫn danh sách tên miền tự thêm trong từng nhóm),
      * sắp xếp từ chặt nhất -> nhẹ nhất: Detox > Chặn cứng > Nhắc nhở.
      */
     fun findAllActiveGroupsForWebRule(
@@ -360,19 +462,10 @@ object ScheduleHelper {
         val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
         val activeMatches = mutableListOf<Triple<Int, AppGroup, String>>()
         for (group in groups) {
-            if (group.blockedWebRules.isEmpty()) continue
-            val matchedRule = group.blockedWebRules.firstOrNull { rule ->
-                ContentBlocker.matchRule(host, path, rule)
-            } ?: continue
-            val rank = when {
-                GroupTimerHelper.isDetoxActiveNow(group, nowMs) -> 3
-                !group.enabled || GroupTimerHelper.isPausedNow(group, nowMs) -> continue
-                else -> when (resolveActionAt(group, calendar)) {
-                    WindowAction.STRICT -> 2
-                    WindowAction.MINDFUL -> 1
-                    WindowAction.ALLOW -> continue
-                }
-            }
+            val matchedRule = group.contentRules.matchesBuiltInWeb(host, path)
+                ?: group.blockedWebRules.firstOrNull { rule -> ContentBlocker.matchRule(host, path, rule) }
+                ?: continue
+            val rank = groupActiveRank(group, nowMs, calendar) ?: continue
             activeMatches.add(Triple(rank, group, matchedRule))
         }
         return activeMatches.sortedWith(
@@ -388,6 +481,86 @@ object ScheduleHelper {
         nowMs: Long = System.currentTimeMillis()
     ): Pair<AppGroup, String>? {
         return findAllActiveGroupsForWebRule(groups, host, path, nowMs).firstOrNull()
+    }
+
+    /**
+     * Liệt kê các nhóm đang có hiệu lực với 1 luật nội dung ngắn trong app (vd: "app:facebook_reels"),
+     * sắp xếp từ chặt nhất -> nhẹ nhất: Detox > Chặn cứng > Nhắc nhở.
+     */
+    fun findAllActiveGroupsForContentRule(
+        groups: List<AppGroup>,
+        ruleKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<AppGroup> {
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val activeMatches = mutableListOf<Pair<Int, AppGroup>>()
+        for (group in groups) {
+            if (!group.contentRules.enabledForRuleKey(ruleKey)) continue
+            val rank = groupActiveRank(group, nowMs, calendar) ?: continue
+            activeMatches.add(rank to group)
+        }
+        return activeMatches.sortedWith(
+            compareByDescending<Pair<Int, AppGroup>> { it.first }
+                .thenByDescending { ProtectionChangeEvaluator.computeGroupStrictnessScore(it.second) }
+        ).map { it.second }
+    }
+
+    fun findEffectiveActiveGroupForContentRule(
+        groups: List<AppGroup>,
+        ruleKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): AppGroup? {
+        return findAllActiveGroupsForContentRule(groups, ruleKey, nowMs).firstOrNull()
+    }
+
+    /**
+     * Tổng hợp cấu hình quét nội dung ngắn trong app từ TẤT CẢ các nhóm đang có hiệu lực lúc nowMs.
+     * Tất cả cờ web đều để false vì toàn bộ luật web (cả công tắc sẵn lẫn tự thêm) đi qua
+     * findEffectiveActiveGroupForWebRule để áp dụng đúng lịch/chế độ/action của từng nhóm.
+     */
+    fun buildEffectiveContentConfig(
+        groups: List<AppGroup>,
+        nowMs: Long = System.currentTimeMillis()
+    ): ContentBlockConfig {
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        var ytShorts = false
+        var fbReels = false
+        var igReels = false
+        var zaloVideo = false
+        var shopeeVideo = false
+        for (group in groups) {
+            val rules = group.contentRules
+            if (!rules.hasInAppEnabled()) continue
+            if (groupActiveRank(group, nowMs, calendar) == null) continue
+            if (rules.blockYoutubeShorts) ytShorts = true
+            if (rules.blockFacebookReels) fbReels = true
+            if (rules.blockInstagramReels) igReels = true
+            if (rules.blockZaloVideo) zaloVideo = true
+            if (rules.blockShopeeVideo) shopeeVideo = true
+        }
+        return ContentBlockConfig(
+            blockYoutubeShorts = ytShorts,
+            blockFacebookReels = fbReels,
+            blockInstagramReels = igReels,
+            blockZaloVideo = zaloVideo,
+            blockShopeeVideo = shopeeVideo
+        )
+    }
+
+    fun monitoredInAppPackagesFor(groups: List<AppGroup>): Set<String> {
+        val packages = mutableSetOf<String>()
+        for (group in groups) {
+            val rules = group.contentRules
+            if (rules.blockYoutubeShorts) {
+                packages.addAll(ContentBlocker.YOUTUBE_PACKAGES)
+                packages.addAll(ContentBlocker.PURE_TUBER_PACKAGES)
+            }
+            if (rules.blockFacebookReels) packages.addAll(ContentBlocker.FACEBOOK_PACKAGES)
+            if (rules.blockInstagramReels) packages.addAll(ContentBlocker.INSTAGRAM_PACKAGES)
+            if (rules.blockZaloVideo) packages.addAll(ContentBlocker.ZALO_PACKAGES)
+            if (rules.blockShopeeVideo) packages.addAll(ContentBlocker.SHOPEE_PACKAGES)
+        }
+        return packages
     }
 
     /**
@@ -732,6 +905,14 @@ object ProtectionChangeEvaluator {
             val preview = removedWebRules.take(3).joinToString(", ")
             val extra = if (removedWebRules.size > 3) " +${removedWebRules.size - 3}" else ""
             reasons.add("Gỡ ${removedWebRules.size} trang web khỏi nhóm ($preview$extra)")
+        }
+
+        // 2c. Tắt các mục chặn nội dung ngắn / web đang bật trong nhóm (bật thêm luôn miễn phí!)
+        val disabledContent = newGroup.contentRules.disabledLabelsComparedTo(oldGroup.contentRules)
+        if (disabledContent.isNotEmpty()) {
+            val preview = disabledContent.take(3).joinToString(", ")
+            val extra = if (disabledContent.size > 3) " +${disabledContent.size - 3}" else ""
+            reasons.add("Tắt ${disabledContent.size} mục chặn Shorts/Reels/Web ($preview$extra)")
         }
 
         // 3. Chế độ xử lý (STRICT -> MINDFUL là nới lỏng; MINDFUL -> STRICT luôn miễn phí)
@@ -1323,7 +1504,8 @@ object GroupCopyHelper {
             friction = source.friction.copy(),
             pausedUntilMs = 0L,
             detoxUntilMs = 0L,
-            blockedWebRules = source.blockedWebRules.toSet()
+            blockedWebRules = source.blockedWebRules.toSet(),
+            contentRules = source.contentRules.copy()
         )
     }
 
@@ -1348,6 +1530,7 @@ object GroupCopyHelper {
         if (original.enabled != draft.enabled) return true
         if (original.packages != draft.packages) return true
         if (original.blockedWebRules != draft.blockedWebRules) return true
+        if (original.contentRules != draft.contentRules) return true
         if (original.rules != draft.rules) return true
         if (original.friction != draft.friction) return true
         if (original.schedule.enabled != draft.schedule.enabled) return true

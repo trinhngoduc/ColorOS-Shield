@@ -53,9 +53,9 @@ class AppBlockerService : AccessibilityService() {
     private var lastOverlayWasFloating: Boolean = false
     private var overlayDismissUsesBack: Boolean = false
     @Volatile
-    private var contentBlockConfig: ContentBlockConfig = ContentBlockConfig()
+    private var cachedMonitoredInAppPackages: Set<String> = emptySet()
     @Volatile
-    private var hasGroupWebRules: Boolean = false
+    private var cachedHasGroupWebRules: Boolean = false
     private var contentCheckPending: Boolean = false
     private var lastContentCheckPkg: String? = null
     private var lastContentCheckScheduleMs: Long = 0L
@@ -65,6 +65,20 @@ class AppBlockerService : AccessibilityService() {
     private var lastContentToastMs: Long = 0L
     private var lastContentLogKey: String? = null
     private var lastContentLogMs: Long = 0L
+
+    private fun refreshGroupContentRuleCaches() {
+        val groups = prefs.getAppGroups()
+        cachedMonitoredInAppPackages = ScheduleHelper.monitoredInAppPackagesFor(groups)
+        cachedHasGroupWebRules = groups.any {
+            it.blockedWebRules.isNotEmpty() || it.contentRules.hasBuiltInWebEnabled()
+        }
+    }
+
+    private fun isCandidateContentPackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        return pkg in cachedMonitoredInAppPackages ||
+            (cachedHasGroupWebRules && pkg in ContentBlocker.ALL_WEB_PACKAGES)
+    }
 
     private val contentCheckRunnable: Runnable = object : Runnable {
         override fun run() {
@@ -76,11 +90,8 @@ class AppBlockerService : AccessibilityService() {
             ) {
                 return
             }
-            val config = contentBlockConfig
-            val groupWebActive = hasGroupWebRules
-            if (!config.isActiveNow() && !groupWebActive) return
             val targetPkg = lastContentCheckPkg
-            if (!ContentBlocker.isMonitoredPackage(targetPkg, config, groupWebActive)) return
+            if (!isCandidateContentPackage(targetPkg)) return
             val nowMs = System.currentTimeMillis()
             val sinceLastAction = nowMs - lastContentActionMs
             if (sinceLastAction < CONTENT_ACTION_COOLDOWN_MS) {
@@ -158,16 +169,12 @@ class AppBlockerService : AccessibilityService() {
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
             key == PrefsManager.KEY_SMART_EXCLUDE_SUB_APPS ||
-            key == PrefsManager.KEY_CONTENT_BLOCK_JSON ||
             key == PrefsManager.KEY_MONITORING_MODE ||
             key == PrefsManager.KEY_AUTO_FALLBACK_USAGE
         ) {
             mainHandler.post {
-                if (key == PrefsManager.KEY_CONTENT_BLOCK_JSON) {
-                    contentBlockConfig = prefs.getContentBlockConfig()
-                }
                 if (key == PrefsManager.KEY_APP_GROUPS_JSON) {
-                    hasGroupWebRules = prefs.hasAnyGroupWebRules()
+                    refreshGroupContentRuleCaches()
                 }
                 scheduleNextWakeupTimers()
                 if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY || !prefs.isBlockingActiveNow()) {
@@ -187,8 +194,7 @@ class AppBlockerService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = PrefsManager.getInstance(applicationContext)
-        contentBlockConfig = prefs.getContentBlockConfig()
-        hasGroupWebRules = prefs.hasAnyGroupWebRules()
+        refreshGroupContentRuleCaches()
         prefs.registerChangeListener(prefsListener)
         alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -273,11 +279,7 @@ class AppBlockerService : AccessibilityService() {
             if (overlayBlocker.isShowing() || isDismissingOverlay || BlockerActivity.isActive) {
                 return
             }
-            val config = contentBlockConfig
-            val groupWebActive = hasGroupWebRules
-            if ((!config.isActiveNow() && !groupWebActive) ||
-                !ContentBlocker.isMonitoredPackage(eventPkg, config, groupWebActive)
-            ) {
+            if (!isCandidateContentPackage(eventPkg)) {
                 return
             }
             scheduleContentCheck(eventPkg)
@@ -350,7 +352,7 @@ class AppBlockerService : AccessibilityService() {
 
         val appGroups = prefs.getAppGroups()
         val hasAppRules = appGroups.isNotEmpty() || prefs.getBlockedPackages().isNotEmpty()
-        val hasContentRules = contentBlockConfig.isActiveNow() || hasGroupWebRules
+        val hasContentRules = cachedMonitoredInAppPackages.isNotEmpty() || cachedHasGroupWebRules
         if (!hasAppRules && !hasContentRules) {
             return
         }
@@ -715,7 +717,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (!BlockerActivity.isActive && (contentBlockConfig.isActiveNow() || hasGroupWebRules)) {
+        if (!BlockerActivity.isActive && (cachedMonitoredInAppPackages.isNotEmpty() || cachedHasGroupWebRules)) {
             checkContentBlockInWindows(currentWindows, nowMs)
         }
     }
@@ -725,19 +727,25 @@ class AppBlockerService : AccessibilityService() {
         nowMs: Long,
         onlyPackage: String? = null
     ): Boolean {
-        val config = contentBlockConfig
-        val groupWebActive = hasGroupWebRules
-        if (!config.isActiveNow() && !groupWebActive) return false
         if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return false
+        val groupsSnapshot = prefs.getAppGroups()
+        if (groupsSnapshot.isEmpty()) return false
+        val effectiveConfig = ScheduleHelper.buildEffectiveContentConfig(groupsSnapshot, nowMs)
+        val groupWebActive = groupsSnapshot.any {
+            it.blockedWebRules.isNotEmpty() || it.contentRules.hasBuiltInWebEnabled()
+        }
+        if (!effectiveConfig.hasInAppEnabled() && !groupWebActive) return false
 
+        val matchedWebActionByRule = mutableMapOf<String, ContentBlockAction>()
         val groupWebMatcher: ((String, String) -> ContentBlockHit?)? = if (groupWebActive) {
-            val groupsSnapshot = prefs.getAppGroups()
             val matcher: (String, String) -> ContentBlockHit? = { host, path ->
                 val match = ScheduleHelper.findEffectiveActiveGroupForWebRule(groupsSnapshot, host, path, nowMs)
                 if (match != null) {
                     val (group, rule) = match
+                    val ruleKey = "group_web:${group.id}:$rule"
+                    matchedWebActionByRule[ruleKey] = group.contentRules.action
                     ContentBlockHit(
-                        ruleKey = "group_web:${group.id}:$rule",
+                        ruleKey = ruleKey,
                         displayTitle = rule,
                         isWeb = true,
                         detail = host,
@@ -762,17 +770,31 @@ class AppBlockerService : AccessibilityService() {
                 val pkg = rootNode.packageName?.toString() ?: continue
                 if (pkg == packageName) continue
                 if (onlyPackage != null && pkg != onlyPackage) continue
-                if (!ContentBlocker.isMonitoredPackage(pkg, config, groupWebActive)) continue
+                if (!ContentBlocker.isMonitoredPackage(pkg, effectiveConfig, groupWebActive)) continue
                 val hit = ContentBlocker.inspectWindow(
                     pkg = pkg,
                     root = rootNode,
-                    config = config,
+                    config = effectiveConfig,
                     screenWidthPx = screenW,
                     screenHeightPx = screenH,
                     groupWebMatcher = groupWebMatcher
                 )
                 if (hit != null) {
-                    handleContentBlockHit(pkg, hit, config, nowMs, rootNode, screenH)
+                    if (hit.isWeb) {
+                        val action = matchedWebActionByRule[hit.ruleKey] ?: ContentBlockAction.BACK
+                        handleContentBlockHit(pkg, hit, action, nowMs, rootNode, screenH)
+                        return true
+                    }
+                    val matchedGroup = ScheduleHelper.findEffectiveActiveGroupForContentRule(
+                        groups = groupsSnapshot,
+                        ruleKey = hit.ruleKey,
+                        nowMs = nowMs
+                    ) ?: continue
+                    val enrichedHit = hit.copy(
+                        groupName = matchedGroup.name,
+                        isStrict = ScheduleHelper.isGroupStrictEnforcedNow(matchedGroup, nowMs)
+                    )
+                    handleContentBlockHit(pkg, enrichedHit, matchedGroup.contentRules.action, nowMs, rootNode, screenH)
                     return true
                 }
             } catch (_: Throwable) {
@@ -787,7 +809,7 @@ class AppBlockerService : AccessibilityService() {
     private fun handleContentBlockHit(
         pkg: String,
         hit: ContentBlockHit,
-        config: ContentBlockConfig,
+        action: ContentBlockAction,
         nowMs: Long,
         rootNode: AccessibilityNodeInfo?,
         screenHeightPx: Int
@@ -806,18 +828,20 @@ class AppBlockerService : AccessibilityService() {
             )
         }
 
-        val useOverlay = config.action == ContentBlockAction.OVERLAY || hit.isStrict
+        val useOverlay = action == ContentBlockAction.OVERLAY || hit.isStrict
         if (useOverlay) {
             val statusText = when {
                 hit.isWeb && hit.groupName.isNotBlank() ->
                     getString(R.string.content_block_overlay_group_web_status, hit.groupName, hit.detail)
                 hit.isWeb ->
                     getString(R.string.content_block_overlay_web_status, hit.detail)
+                hit.groupName.isNotBlank() ->
+                    getString(R.string.content_block_overlay_group_app_status, hit.groupName, hit.displayTitle)
                 else ->
                     getString(R.string.content_block_overlay_app_status, hit.displayTitle)
             }
             val badgeText = when {
-                hit.isWeb && hit.groupName.isNotBlank() ->
+                hit.groupName.isNotBlank() ->
                     getString(R.string.overlay_group_badge, hit.groupName)
                 hit.isWeb ->
                     getString(R.string.content_block_badge_web)
@@ -868,11 +892,12 @@ class AppBlockerService : AccessibilityService() {
             lastContentHitAtMs = nowMs
             if (nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
                 lastContentToastMs = nowMs
-                Toast.makeText(
-                    applicationContext,
-                    getString(R.string.content_block_toast_back, hit.displayTitle),
-                    Toast.LENGTH_SHORT
-                ).show()
+                val toastMsg = if (hit.groupName.isNotBlank()) {
+                    getString(R.string.content_block_toast_group_back, hit.groupName, hit.displayTitle)
+                } else {
+                    getString(R.string.content_block_toast_back, hit.displayTitle)
+                }
+                Toast.makeText(applicationContext, toastMsg, Toast.LENGTH_SHORT).show()
             }
             schedulePostActionContentRecheck(pkg)
             return

@@ -109,7 +109,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestOverlay: MaterialButton
     private lateinit var cardSmartExcludeSubApps: View
     private lateinit var switchSmartExcludeSubApps: MaterialSwitch
-    private lateinit var contentBlockerController: ContentBlockerCardController
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
     private lateinit var btnEditCustomPrompts: MaterialButton
@@ -186,9 +185,6 @@ class MainActivity : AppCompatActivity() {
                     refreshOverviewStatus()
                     refreshGroupsLists()
                     refreshProtectionFrictionOverview()
-                    if (::contentBlockerController.isInitialized) {
-                        contentBlockerController.refresh()
-                    }
                     refreshWidgetPreviews()
                     refreshHistoryList()
                     updateKpiStats()
@@ -367,22 +363,6 @@ class MainActivity : AppCompatActivity() {
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
         cardSmartExcludeSubApps = findViewById(R.id.cardSmartExcludeSubApps)
         switchSmartExcludeSubApps = findViewById(R.id.switchSmartExcludeSubApps)
-        contentBlockerController = ContentBlockerCardController(
-            context = this,
-            prefs = prefs,
-            onRequestFriction = { title, subtitle, frictionConfig, onApproved ->
-                requestSensitiveAction(
-                    title = title,
-                    subtitle = subtitle,
-                    frictionConfig = frictionConfig,
-                    scopedGroupId = "__content_blocker__",
-                    onApproved = onApproved
-                )
-            },
-            onHistoryChanged = { refreshHistoryList() }
-        ).also {
-            it.bind(findViewById(R.id.cardContentBlocker))
-        }
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
         btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
@@ -754,12 +734,22 @@ class MainActivity : AppCompatActivity() {
             "Chờ ${group.rules.basePauseSeconds}s · ${group.rules.maxSessionMinutes}p/lần$cd"
         }
         val schedText = ScheduleHelper.formatScheduleSummary(group.schedule)
-        val webMetaPart = if (group.blockedWebRules.isNotEmpty()) {
-            " · " + getString(R.string.group_web_meta_count, group.blockedWebRules.size)
+        val reelCount = group.contentRules.enabledInAppCount()
+        val combinedWebSet = linkedSetOf<String>().apply {
+            addAll(group.contentRules.builtInWebDomains())
+            addAll(group.blockedWebRules.sorted())
+        }
+        val reelMetaPart = if (reelCount > 0) {
+            " · " + getString(R.string.group_content_meta_reel, reelCount)
         } else {
             ""
         }
-        tvMeta.text = "${group.packages.size} app$webMetaPart · $modeText · $schedText"
+        val webMetaPart = if (combinedWebSet.isNotEmpty()) {
+            " · " + getString(R.string.group_web_meta_count, combinedWebSet.size)
+        } else {
+            ""
+        }
+        tvMeta.text = "${group.packages.size} app$reelMetaPart$webMetaPart · $modeText · $schedText"
 
         val appPreview = if (group.packages.isNotEmpty()) {
             group.packages.take(4).joinToString(", ") { pkg -> appLabelsByPackage[pkg] ?: pkg } +
@@ -767,19 +757,26 @@ class MainActivity : AppCompatActivity() {
         } else {
             ""
         }
-        val webPreview = if (group.blockedWebRules.isNotEmpty()) {
-            val sortedWeb = group.blockedWebRules.sorted()
-            val shown = sortedWeb.take(3).joinToString(", ")
-            val more = if (sortedWeb.size > 3) " +${sortedWeb.size - 3}" else ""
+        val reelLabels = group.contentRules.shortInAppLabels()
+        val reelPreview = if (reelLabels.isNotEmpty()) {
+            val shown = reelLabels.take(2).joinToString(", ")
+            val more = if (reelLabels.size > 2) " +${reelLabels.size - 2}" else ""
+            "$shown$more"
+        } else {
+            ""
+        }
+        val webPreview = if (combinedWebSet.isNotEmpty()) {
+            val shown = combinedWebSet.take(3).joinToString(", ")
+            val more = if (combinedWebSet.size > 3) " +${combinedWebSet.size - 3}" else ""
             "Web: $shown$more"
         } else {
             ""
         }
-        tvApps.text = when {
-            appPreview.isNotEmpty() && webPreview.isNotEmpty() -> "$appPreview · $webPreview"
-            appPreview.isNotEmpty() -> appPreview
-            webPreview.isNotEmpty() -> webPreview
-            else -> getString(R.string.group_no_apps_yet)
+        val previewParts = listOf(appPreview, reelPreview, webPreview).filter { it.isNotEmpty() }
+        tvApps.text = if (previewParts.isNotEmpty()) {
+            previewParts.joinToString(" · ")
+        } else {
+            getString(R.string.group_no_apps_yet)
         }
 
         view.setOnClickListener { onClick() }
@@ -872,6 +869,18 @@ class MainActivity : AppCompatActivity() {
         val btnFilterFree = dialogView.findViewById<MaterialButton>(R.id.btnPickerFilterFree)
         val rvGroupApps = dialogView.findViewById<RecyclerView>(R.id.rvGroupApps)
         val chipGroupWebPresets = dialogView.findViewById<ChipGroup>(R.id.chipGroupWebPresets)
+        val tvGroupContentStatusBadge = dialogView.findViewById<TextView>(R.id.tvGroupContentStatusBadge)
+        val btnGroupContentActionBack = dialogView.findViewById<MaterialButton>(R.id.btnGroupContentActionBack)
+        val btnGroupContentActionOverlay = dialogView.findViewById<MaterialButton>(R.id.btnGroupContentActionOverlay)
+        val switchGroupYtShorts = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupYtShorts)
+        val switchGroupFbReels = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupFbReels)
+        val switchGroupIgReels = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupIgReels)
+        val switchGroupZaloVideo = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupZaloVideo)
+        val switchGroupShopeeVideo = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupShopeeVideo)
+        val switchGroupWebFb = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupWebFb)
+        val switchGroupWebIg = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupWebIg)
+        val switchGroupWebTiktok = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupWebTiktok)
+        val switchGroupWebYtShorts = dialogView.findViewById<MaterialSwitch>(R.id.switchGroupWebYtShorts)
         val etGroupWebDomain = dialogView.findViewById<EditText>(R.id.etGroupWebDomain)
         val btnAddGroupWebDomain = dialogView.findViewById<MaterialButton>(R.id.btnAddGroupWebDomain)
         val tvGroupWebRulesEmpty = dialogView.findViewById<TextView>(R.id.tvGroupWebRulesEmpty)
@@ -885,6 +894,7 @@ class MainActivity : AppCompatActivity() {
         var editDetoxUntilMs = initialGroup.detoxUntilMs
         var editPackages = initialGroup.packages.toMutableSet()
         val editWebRules = initialGroup.blockedWebRules.toMutableSet()
+        var editContentAction = initialGroup.contentRules.action
         val editWindows = ScheduleHelper.effectiveWindows(initialGroup.schedule)
             .map { it.copy(activeDays = it.activeDays.toSet()) }
             .toMutableList()
@@ -1532,14 +1542,91 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
-        // Chặn trang web theo từng nhóm (áp dụng cả trình duyệt trong Messenger/Zalo/Instagram/Telegram).
+        // Chặn nội dung ngắn & trang web theo từng nhóm (mặc định đều tắt; áp dụng cả trình duyệt trong Messenger/Zalo/Instagram/Telegram).
+        val initialContent = initialGroup.contentRules
+        switchGroupYtShorts.isChecked = initialContent.blockYoutubeShorts
+        switchGroupFbReels.isChecked = initialContent.blockFacebookReels
+        switchGroupIgReels.isChecked = initialContent.blockInstagramReels
+        switchGroupZaloVideo.isChecked = initialContent.blockZaloVideo
+        switchGroupShopeeVideo.isChecked = initialContent.blockShopeeVideo
+        switchGroupWebFb.isChecked = initialContent.blockWebFacebook
+        switchGroupWebIg.isChecked = initialContent.blockWebInstagram
+        switchGroupWebTiktok.isChecked = initialContent.blockWebTiktok
+        switchGroupWebYtShorts.isChecked = initialContent.blockWebYoutubeShorts
+
+        fun readCurrentContentRules(): GroupContentRules = GroupContentRules(
+            blockYoutubeShorts = switchGroupYtShorts.isChecked,
+            blockFacebookReels = switchGroupFbReels.isChecked,
+            blockInstagramReels = switchGroupIgReels.isChecked,
+            blockZaloVideo = switchGroupZaloVideo.isChecked,
+            blockShopeeVideo = switchGroupShopeeVideo.isChecked,
+            blockWebFacebook = switchGroupWebFb.isChecked,
+            blockWebInstagram = switchGroupWebIg.isChecked,
+            blockWebTiktok = switchGroupWebTiktok.isChecked,
+            blockWebYoutubeShorts = switchGroupWebYtShorts.isChecked,
+            action = editContentAction
+        )
+
+        fun refreshContentActionButtons() {
+            val isBack = editContentAction == ContentBlockAction.BACK
+            val activeBg = ColorStateList.valueOf(getColor(R.color.accent_soft))
+            val inactiveBg = ColorStateList.valueOf(getColor(R.color.surface_bg))
+            val activeStroke = ColorStateList.valueOf(getColor(R.color.accent_primary))
+            val inactiveStroke = ColorStateList.valueOf(getColor(R.color.divider_soft))
+            val activeText = getColor(R.color.accent_primary)
+            val inactiveText = getColor(R.color.text_secondary)
+
+            btnGroupContentActionBack.backgroundTintList = if (isBack) activeBg else inactiveBg
+            btnGroupContentActionBack.strokeColor = if (isBack) activeStroke else inactiveStroke
+            btnGroupContentActionBack.setTextColor(if (isBack) activeText else inactiveText)
+
+            btnGroupContentActionOverlay.backgroundTintList = if (!isBack) activeBg else inactiveBg
+            btnGroupContentActionOverlay.strokeColor = if (!isBack) activeStroke else inactiveStroke
+            btnGroupContentActionOverlay.setTextColor(if (!isBack) activeText else inactiveText)
+        }
+
+        fun refreshGroupContentBadge() {
+            val count = readCurrentContentRules().enabledTotalCount() + editWebRules.size
+            if (count > 0) {
+                tvGroupContentStatusBadge.text = getString(R.string.group_content_badge_on, count)
+                tvGroupContentStatusBadge.setTextColor(getColor(R.color.accent_primary))
+                tvGroupContentStatusBadge.backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent_soft))
+            } else {
+                tvGroupContentStatusBadge.text = getString(R.string.group_content_badge_off)
+                tvGroupContentStatusBadge.setTextColor(getColor(R.color.text_secondary))
+                tvGroupContentStatusBadge.backgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_bg))
+            }
+        }
+
+        btnGroupContentActionBack.setOnClickListener {
+            editContentAction = ContentBlockAction.BACK
+            refreshContentActionButtons()
+        }
+        btnGroupContentActionOverlay.setOnClickListener {
+            editContentAction = ContentBlockAction.OVERLAY
+            refreshContentActionButtons()
+        }
+        listOf(
+            switchGroupYtShorts,
+            switchGroupFbReels,
+            switchGroupIgReels,
+            switchGroupZaloVideo,
+            switchGroupShopeeVideo,
+            switchGroupWebFb,
+            switchGroupWebIg,
+            switchGroupWebTiktok,
+            switchGroupWebYtShorts
+        ).forEach { sw ->
+            sw.setOnCheckedChangeListener { _, _ -> refreshGroupContentBadge() }
+        }
+        refreshContentActionButtons()
+
         val webPresets = listOf(
-            "facebook.com",
-            "instagram.com",
-            "tiktok.com",
-            "youtube.com/shorts",
             "x.com",
-            "reddit.com"
+            "reddit.com",
+            "threads.net",
+            "youtube.com",
+            "shopee.vn"
         )
         val presetChipViews = LinkedHashMap<String, Chip>(webPresets.size)
 
@@ -1582,6 +1669,7 @@ class MainActivity : AppCompatActivity() {
                     chipGroupGroupWebRules.addView(chip)
                 }
             }
+            refreshGroupContentBadge()
         }
 
         fun addWebRuleFromInput(rawInput: String, clearField: Boolean) {
@@ -1687,6 +1775,7 @@ class MainActivity : AppCompatActivity() {
                 enabled = editEnabled,
                 packages = editPackages.toSet(),
                 blockedWebRules = editWebRules.toSet(),
+                contentRules = readCurrentContentRules(),
                 rules = ScreenZenRules(
                     mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
                     basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),
@@ -2178,9 +2267,6 @@ class MainActivity : AppCompatActivity() {
         if (::switchSmartExcludeSubApps.isInitialized && switchSmartExcludeSubApps.isChecked != desiredSmartExclude) {
             switchSmartExcludeSubApps.isChecked = desiredSmartExclude
         }
-        if (::contentBlockerController.isInitialized) {
-            contentBlockerController.refresh()
-        }
         refreshWidgetPreviews()
         val groups = prefs.getAppGroups()
         protectionGroupsFrictionContainer.removeAllViews()
@@ -2521,9 +2607,6 @@ class MainActivity : AppCompatActivity() {
         )
 
         cardSmartExcludeSubApps.visibility = if (failoverActive) View.GONE else View.VISIBLE
-        if (::contentBlockerController.isInitialized) {
-            contentBlockerController.refresh()
-        }
 
         // Cập nhật nội dung từng dòng quyền
         when {

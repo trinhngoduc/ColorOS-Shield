@@ -496,6 +496,14 @@
     <string name="group_web_empty">Chưa thêm trang web nào vào nhóm này.</string>
     <string name="group_web_meta_count">%1$d web</string>
     <string name="content_block_overlay_group_web_status">Nhóm “%1$s” đang chặn %2$s</string>
+    <string name="content_block_overlay_group_app_status">Nhóm “%1$s” đang chặn %2$s</string>
     <string name="content_block_toast_group_back">Nhóm %1$s đã chặn %2$s</string>
     <string name="content_block_toast_group_home">Nhóm %1$s đã thoát khỏi %2$s</string>
+    <string name="group_content_section_title">Chặn nội dung ngắn &amp; Web (tùy chọn)</string>
+    <string name="group_content_section_desc">Mặc định đều tắt. Tự bật mục nào bạn muốn áp dụng theo lịch giờ, chế độ nhắc nhở/chặn cứng, Detox và khóa ma sát của riêng nhóm này.</string>
+    <string name="group_content_badge_off">Đang tắt</string>
+    <string name="group_content_badge_on">Đang bật %1$d mục</string>
+    <string name="group_content_section_web">Trên trình duyệt &amp; trong Messenger/Zalo/Instagram/Telegram</string>
+    <string name="group_content_custom_web_title">Trang web tự thêm</string>
+    <string name="group_content_meta_reel">%1$d reel</string>
 </resources>
