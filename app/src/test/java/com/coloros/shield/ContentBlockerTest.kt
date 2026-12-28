@@ -302,4 +302,76 @@ class ContentBlockerTest {
         assertTrue(ContentBlocker.isPureTuberShortsHashtag("#dualeoshort"))
         assertFalse(ContentBlocker.isPureTuberShortsHashtag("#music #vietnam"))
     }
+
+    @Test
+    fun shopeeVideo_protectsHomeAndShoppingWhileBlockingVideoPlayer() {
+        val shopeeOnly = ContentBlockConfig(blockShopeeVideo = true)
+        assertTrue(ContentBlocker.isMonitoredPackage("com.shopee.vn", shopeeOnly))
+        assertTrue(ContentBlocker.isMonitoredPackage("com.shopee.lite.vn", shopeeOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.google.android.youtube", shopeeOnly))
+        assertFalse(ContentBlocker.isMonitoredPackage("com.zing.zalo", shopeeOnly))
+
+        assertTrue(ContentBlocker.isShopeeVideoViewIds(listOf("com.shopee.vn:id/shopee_video_player_root")))
+        assertTrue(ContentBlocker.isShopeeVideoViewIds(listOf("com.shopee.vn:id/sv_feed_pager")))
+        assertFalse(ContentBlocker.isShopeeVideoViewIds(listOf("com.shopee.vn:id/home_video_preview_card")))
+
+        // Trang chủ Shopee (có ShopeePay, SPayLater, Điểm danh, thẻ xem trước SHOPEE VIDEO >) -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isShopeeShortVideoSignal(
+                labels = listOf(
+                    "ShopeePay", "Điểm danh", "SPayLater", "ShopeeFood", "SHOPEE LIVE", "SHOPEE VIDEO",
+                    "Home", "Deals", "Mall", "Live & Video", "Thông báo", "Tôi"
+                ),
+                hasRightEdgeShare = false,
+                hasAlignedCounterAboveShare = false,
+                hasShopeeVideoTabSelected = false
+            )
+        )
+        // Trang sản phẩm / Giỏ hàng -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isShopeeShortVideoSignal(
+                labels = listOf("Thêm vào giỏ", "Mua ngay", "Giỏ hàng", "Chia sẻ"),
+                hasRightEdgeShare = true,
+                hasAlignedCounterAboveShare = true,
+                hasShopeeVideoTabSelected = false
+            )
+        )
+        // Bấm tab Live & Video dưới đáy -> CHẶN
+        assertTrue(
+            ContentBlocker.isShopeeShortVideoSignal(
+                labels = listOf("Khám phá", "Đang theo dõi", "Home", "Live & Video"),
+                hasRightEdgeShare = false,
+                hasAlignedCounterAboveShare = false,
+                hasShopeeVideoTabSelected = true
+            )
+        )
+        // Mở video từ thẻ SHOPEE VIDEO trên Trang chủ (có cột Chia sẻ + bộ đếm bên phải) -> CHẶN
+        assertTrue(
+            ContentBlocker.isShopeeShortVideoSignal(
+                labels = listOf("Dành cho bạn", "Chia sẻ", "1,5k"),
+                hasRightEdgeShare = true,
+                hasAlignedCounterAboveShare = true,
+                hasShopeeVideoTabSelected = false
+            )
+        )
+
+        // Màn mở sản phẩm có Live/Video lớn (ảnh 1: Voucher Đặc Biệt cho bạn + Mua cùng Voucher + Theo dõi) -> TỰ BẤM VÀO CHI TIẾT
+        assertTrue(
+            ContentBlocker.isShopeeVideoProductLandingSignal(
+                listOf("+ Theo dõi", "Voucher Đặc Biệt cho bạn", "168.148đ", "Giá Sau Voucher", "Áo Len Nữ Hàn Quốc Phối Ren", "Mua cùng Voucher 168.148đ")
+            )
+        )
+        // Trang Chi tiết sản phẩm thật (ảnh 2: Mua với voucher + Màu sắc) -> KHÔNG bấm nữa
+        assertFalse(
+            ContentBlocker.isShopeeVideoProductLandingSignal(
+                listOf("168.148đ", "Giá Sau Voucher", "Áo Len Nữ Hàn Quốc Phối Ren", "Màu sắc", "Mua với voucher 168.148đ")
+            )
+        )
+        // Trang chủ Shopee -> KHÔNG khớp màn mở trung gian
+        assertFalse(
+            ContentBlocker.isShopeeVideoProductLandingSignal(
+                listOf("ShopeePay", "Điểm danh", "SHOPEE LIVE", "SHOPEE VIDEO", "Home")
+            )
+        )
+    }
 }

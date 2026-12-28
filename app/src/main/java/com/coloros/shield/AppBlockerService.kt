@@ -54,6 +54,8 @@ class AppBlockerService : AccessibilityService() {
     private var lastContentActionMs: Long = 0L
     private var lastContentHitKey: String? = null
     private var lastContentHitAtMs: Long = 0L
+    private var shopeeSkipAttempts: Int = 0
+    private var lastShopeeSkipMs: Long = 0L
     private var lastContentToastMs: Long = 0L
     private var lastContentLogKey: String? = null
     private var lastContentLogMs: Long = 0L
@@ -528,7 +530,7 @@ class AppBlockerService : AccessibilityService() {
                 if (!ContentBlocker.isMonitoredPackage(pkg, config)) continue
                 val hit = ContentBlocker.inspectWindow(pkg, rootNode, config, screenW, screenH)
                 if (hit != null) {
-                    handleContentBlockHit(pkg, hit, config, nowMs, rootNode, screenH)
+                    handleContentBlockHit(pkg, hit, config, nowMs, rootNode, screenW, screenH)
                     return true
                 }
             } catch (_: Throwable) {
@@ -546,6 +548,7 @@ class AppBlockerService : AccessibilityService() {
         config: ContentBlockConfig,
         nowMs: Long,
         rootNode: AccessibilityNodeInfo?,
+        screenWidthPx: Int,
         screenHeightPx: Int
     ) {
         lastContentActionMs = nowMs
@@ -597,8 +600,28 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        // Với Pure Tuber Shorts: bấm thẳng tab "Trang chủ" trong app để về Home giống YouTube, không thoát app!
-        if (hit.ruleKey == "app:pure_tuber_shorts") {
+        // Màn mở sản phẩm kèm video/live lớn trên Shopee -> tự bấm thẳng vào tiêu đề để nhảy sang Chi tiết sản phẩm thật.
+        if (hit.ruleKey == "app:shopee_video_skip_to_product") {
+            val recentSkip = (nowMs - lastShopeeSkipMs) in 0L..2500L
+            shopeeSkipAttempts = if (recentSkip) shopeeSkipAttempts + 1 else 1
+            if (shopeeSkipAttempts > 2) {
+                return
+            }
+            lastShopeeSkipMs = nowMs
+            val skipped = ContentBlocker.clickShopeeProductTitleToSkipVideo(rootNode, screenWidthPx, screenHeightPx)
+            if (skipped && nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
+                lastContentToastMs = nowMs
+                Toast.makeText(
+                    applicationContext,
+                    R.string.content_block_shopee_skipped_to_product,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+
+        // Với Pure Tuber Shorts / Shopee Video: bấm thẳng tab "Trang chủ" / "Home" trong app để về Home, không thoát app!
+        if (hit.ruleKey == "app:pure_tuber_shorts" || hit.ruleKey == "app:shopee_video") {
             val wentToHomeTab = ContentBlocker.clickBottomHomeTab(rootNode, screenHeightPx)
             if (!wentToHomeTab) {
                 performGlobalAction(GLOBAL_ACTION_BACK)

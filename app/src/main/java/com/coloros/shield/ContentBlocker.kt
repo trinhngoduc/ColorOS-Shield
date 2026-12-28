@@ -24,6 +24,7 @@ data class ContentBlockConfig(
     val blockFacebookReels: Boolean = false,
     val blockInstagramReels: Boolean = false,
     val blockZaloVideo: Boolean = false,
+    val blockShopeeVideo: Boolean = false,
     val blockWebFacebook: Boolean = false,
     val blockWebInstagram: Boolean = false,
     val blockWebTiktok: Boolean = false,
@@ -57,7 +58,7 @@ data class ContentBlockConfig(
     fun isActiveNow(calendar: Calendar = Calendar.getInstance()): Boolean =
         hasAnyEnabled() && isScheduleActiveNow(calendar)
     fun hasInAppEnabled(): Boolean =
-        blockYoutubeShorts || blockFacebookReels || blockInstagramReels || blockZaloVideo
+        blockYoutubeShorts || blockFacebookReels || blockInstagramReels || blockZaloVideo || blockShopeeVideo
 
     fun hasWebEnabled(): Boolean =
         blockWebFacebook ||
@@ -97,6 +98,7 @@ data class ContentBlockConfig(
             put("blockFacebookReels", blockFacebookReels)
             put("blockInstagramReels", blockInstagramReels)
             put("blockZaloVideo", blockZaloVideo)
+            put("blockShopeeVideo", blockShopeeVideo)
             put("blockWebFacebook", blockWebFacebook)
             put("blockWebInstagram", blockWebInstagram)
             put("blockWebTiktok", blockWebTiktok)
@@ -164,6 +166,7 @@ data class ContentBlockConfig(
                     blockFacebookReels = obj.optBoolean("blockFacebookReels", false),
                     blockInstagramReels = obj.optBoolean("blockInstagramReels", false),
                     blockZaloVideo = obj.optBoolean("blockZaloVideo", false),
+                    blockShopeeVideo = obj.optBoolean("blockShopeeVideo", false),
                     blockWebFacebook = obj.optBoolean("blockWebFacebook", false),
                     blockWebInstagram = obj.optBoolean("blockWebInstagram", false),
                     blockWebTiktok = obj.optBoolean("blockWebTiktok", false),
@@ -242,6 +245,11 @@ object ContentBlocker {
 
     val ZALO_PACKAGES: Set<String> = setOf(
         "com.zing.zalo"
+    )
+
+    val SHOPEE_PACKAGES: Set<String> = setOf(
+        "com.shopee.vn",
+        "com.shopee.lite.vn"
     )
 
     val BROWSER_PACKAGES: Set<String> = setOf(
@@ -488,6 +496,90 @@ object ContentBlocker {
         "like"
     )
 
+    // --- Shopee Video (tránh tuyệt đối chặn nhầm Trang chủ có thẻ xem trước "SHOPEE VIDEO >", Giỏ hàng, Sản phẩm, Chat) ---
+    private val SHOPEE_VIDEO_PLAYER_VIEW_IDS = listOf(
+        "sv_player",
+        "shopee_video_player",
+        "sz_video_player",
+        "video_feed_container",
+        "video_feed_pager",
+        "short_video_player",
+        "short_video_viewer",
+        "video_player_fragment",
+        "sv_view_pager",
+        "sv_feed_"
+    )
+
+    private val SHOPEE_HOME_GUARD_LABELS = setOf(
+        "shopeepay",
+        "spaylater",
+        "điểm danh",
+        "shopeefood",
+        "shopeevip",
+        "shopee home",
+        "khách thân"
+    )
+
+    private val SHOPEE_SHOPPING_GUARD_LABELS = setOf(
+        "giỏ hàng",
+        "thêm vào giỏ",
+        "mua ngay",
+        "thanh toán",
+        "chi tiết sản phẩm",
+        "đơn mua",
+        "chờ xác nhận",
+        "trò chuyện",
+        "nhập tin nhắn",
+        "tìm kiếm",
+        "mã giảm giá",
+        "đặt hàng"
+    )
+
+    private val SHOPEE_VIDEO_TAB_LABELS = setOf(
+        "live & video",
+        "video & live"
+    )
+
+    private val SHOPEE_PLAYER_TOP_TABS = setOf(
+        "khám phá",
+        "đang theo dõi",
+        "dành cho bạn",
+        "cho bạn",
+        "discover",
+        "following",
+        "for you",
+        "video",
+        "live"
+    )
+
+    // --- Màn mở trung gian có video/live to phía trên khi bấm vào sản phẩm (cần bấm tiêu đề để nhảy thẳng sang trang chi tiết) ---
+    private val SHOPEE_VIDEO_LANDING_CTA_LABELS = listOf(
+        "mua cùng voucher",
+        "mua từ video",
+        "mua trong live",
+        "buy with voucher"
+    )
+
+    private val SHOPEE_VIDEO_LANDING_BADGE_LABELS = listOf(
+        "voucher đặc biệt cho bạn",
+        "special voucher for you"
+    )
+
+    private val SHOPEE_FOLLOW_LABELS = setOf(
+        "+ theo dõi",
+        "theo dõi",
+        "+ follow",
+        "follow"
+    )
+
+    private val SHOPEE_PRODUCT_DETAIL_GUARD_LABELS = listOf(
+        "mua với voucher",
+        "màu sắc",
+        "phân loại hàng",
+        "mô tả sản phẩm",
+        "đánh giá sản phẩm"
+    )
+
     private val BROWSER_URL_BAR_ID_MARKERS = listOf(
         "url_bar",
         "mozac_browser_toolbar_url_view",
@@ -528,6 +620,7 @@ object ContentBlocker {
             (config.blockFacebookReels && pkg in FACEBOOK_PACKAGES) ||
             (config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES) ||
             (config.blockZaloVideo && pkg in ZALO_PACKAGES) ||
+            (config.blockShopeeVideo && pkg in SHOPEE_PACKAGES) ||
             (config.hasWebEnabled() && pkg in BROWSER_PACKAGES)
     }
 
@@ -1009,6 +1102,204 @@ object ContentBlocker {
         }
     }
 
+    fun isShopeeVideoViewIds(viewIds: Collection<String>): Boolean {
+        for (raw in viewIds) {
+            val id = raw.lowercase(Locale.ROOT)
+            if (SHOPEE_VIDEO_PLAYER_VIEW_IDS.any { id.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isShopeeVideoTabSelected(
+        node: AccessibilityNodeInfo,
+        screenHeightPx: Int = 0
+    ): Boolean {
+        val textLower = node.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val descLower = node.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (textLower !in SHOPEE_VIDEO_TAB_LABELS && descLower !in SHOPEE_VIDEO_TAB_LABELS) {
+            return false
+        }
+        if (!(node.isSelected || node.isChecked) && !isImmediateTabParentSelected(node)) {
+            return false
+        }
+        if (screenHeightPx > 0) {
+            val rect = Rect()
+            try {
+                node.getBoundsInScreen(rect)
+                if (rect.top < screenHeightPx * 0.82f) return false
+            } catch (_: Throwable) {
+                return false
+            }
+        }
+        return true
+    }
+
+    fun isShopeeShortVideoSignal(
+        labels: Collection<String>,
+        hasRightEdgeShare: Boolean,
+        hasAlignedCounterAboveShare: Boolean,
+        hasShopeeVideoTabSelected: Boolean = false
+    ): Boolean {
+        var homeGuardHits = 0
+        val matchedHomeGuards = mutableSetOf<String>()
+        var hasShoppingGuard = false
+        var playerTopTabHits = 0
+        val matchedTopTabs = mutableSetOf<String>()
+
+        for (raw in labels) {
+            val lower = raw.trim().lowercase(Locale.ROOT)
+            if (lower.isEmpty()) continue
+            if (lower in SHOPEE_HOME_GUARD_LABELS && matchedHomeGuards.add(lower)) {
+                homeGuardHits++
+            }
+            if (lower in SHOPEE_SHOPPING_GUARD_LABELS) {
+                hasShoppingGuard = true
+            }
+            if (lower in SHOPEE_PLAYER_TOP_TABS && matchedTopTabs.add(lower)) {
+                playerTopTabHits++
+            }
+        }
+
+        // Trang chủ Shopee (có ShopeePay / SPayLater / Điểm danh / ShopeeFood...) -> KHÔNG bao giờ chặn.
+        if (homeGuardHits >= 2) return false
+        if (hasShopeeVideoTabSelected) return true
+        // Màn Giỏ hàng / Sản phẩm / Đơn mua / Chat -> KHÔNG bao giờ chặn.
+        if (hasShoppingGuard) return false
+        // Trình phát video ngắn mở từ thẻ "SHOPEE VIDEO >" trên Trang chủ:
+        // cần thấy rõ cột nút dọc bên phải (Chia sẻ + bộ đếm thẳng hàng phía trên) hoặc tab đầu trình phát + Chia sẻ bên phải.
+        return hasRightEdgeShare && (hasAlignedCounterAboveShare || playerTopTabHits >= 1)
+    }
+
+    /**
+     * Nhận diện màn mở trung gian của Shopee khi bấm vào sản phẩm từ Live/Video:
+     * có video/live lớn ở nửa trên + "Voucher Đặc Biệt cho bạn" + nút "Mua cùng Voucher",
+     * khác với trang Chi tiết sản phẩm thật (nút "Mua với voucher", có "Màu sắc" / "Phân loại hàng").
+     */
+    fun isShopeeVideoProductLandingSignal(labels: Collection<String>): Boolean {
+        var hasVideoLandingCta = false
+        var hasSpecialVoucherBanner = false
+        var hasFollowButton = false
+        var hasDetailGuard = false
+        for (raw in labels) {
+            val lower = raw.trim().lowercase(Locale.ROOT)
+            if (lower.isEmpty()) continue
+            if (SHOPEE_PRODUCT_DETAIL_GUARD_LABELS.any { lower.contains(it) }) {
+                hasDetailGuard = true
+            }
+            if (SHOPEE_VIDEO_LANDING_CTA_LABELS.any { lower.contains(it) }) {
+                hasVideoLandingCta = true
+            }
+            if (SHOPEE_VIDEO_LANDING_BADGE_LABELS.any { lower.contains(it) }) {
+                hasSpecialVoucherBanner = true
+            }
+            if (lower in SHOPEE_FOLLOW_LABELS) {
+                hasFollowButton = true
+            }
+        }
+        if (hasDetailGuard) return false
+        return hasVideoLandingCta || (hasSpecialVoucherBanner && hasFollowButton)
+    }
+
+    /**
+     * Trên màn mở trung gian Live/Video sản phẩm của Shopee, tìm và bấm thẳng vào vùng tiêu đề sản phẩm
+     * (nằm giữa nhãn giá/đã bán và nút "Mua cùng Voucher", khoảng y = 64%–84% màn hình) để nhảy sang
+     * trang Chi tiết sản phẩm thật không còn video lớn phía trên.
+     */
+    fun clickShopeeProductTitleToSkipVideo(
+        root: AccessibilityNodeInfo?,
+        screenWidthPx: Int,
+        screenHeightPx: Int
+    ): Boolean {
+        if (root == null || screenWidthPx <= 0 || screenHeightPx <= 0) return false
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val rootCopy = try {
+            AccessibilityNodeInfo.obtain(root)
+        } catch (_: Throwable) {
+            return false
+        }
+        queue.add(rootCopy to 0)
+        var visited = 0
+        val rect = Rect()
+        var bestCandidate: AccessibilityNodeInfo? = null
+        var bestScore = Int.MIN_VALUE
+        try {
+            while (queue.isNotEmpty() && visited < EXTENDED_MAX_SCAN_NODES) {
+                val (node, depth) = queue.removeFirst()
+                var keepNode = false
+                try {
+                    visited++
+                    if (depth > 0) {
+                        val visible = try {
+                            node.isVisibleToUser
+                        } catch (_: Throwable) {
+                            true
+                        }
+                        if (!visible) continue
+                    }
+                    val text = node.text?.toString()?.trim().orEmpty()
+                    val lower = text.lowercase(Locale.ROOT)
+                    if (text.length >= 10 &&
+                        !lower.contains("voucher") &&
+                        !lower.contains("đã bán") &&
+                        !lower.contains("giảm giá") &&
+                        !lower.contains("kết thúc sau") &&
+                        !lower.contains("mua cùng") &&
+                        !lower.contains("giá sau")
+                    ) {
+                        val boundsOk = try {
+                            node.getBoundsInScreen(rect)
+                            val topR = rect.top.toFloat() / screenHeightPx
+                            val botR = rect.bottom.toFloat() / screenHeightPx
+                            val widthR = rect.width().toFloat() / screenWidthPx
+                            topR >= 0.62f && botR <= 0.86f && widthR >= 0.35f
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (boundsOk) {
+                            // Ưu tiên dòng tiêu đề dài nhất (tên sản phẩm), điểm cộng nếu là node clickable hoặc không chứa "đánh giá".
+                            val score = text.length +
+                                (if (node.isClickable) 40 else 0) +
+                                (if (lower.contains("đánh giá")) -15 else 25)
+                            if (score > bestScore) {
+                                recycleQuietly(bestCandidate)
+                                bestCandidate = node
+                                bestScore = score
+                                keepNode = true
+                            }
+                        }
+                    }
+                    if (depth < EXTENDED_MAX_SCAN_DEPTH) {
+                        val childCount = node.childCount.coerceAtMost(32)
+                        for (i in 0 until childCount) {
+                            if (visited + queue.size >= EXTENDED_MAX_SCAN_NODES) break
+                            val child = try {
+                                node.getChild(i)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            if (child != null) {
+                                queue.add(child to (depth + 1))
+                            }
+                        }
+                    }
+                } finally {
+                    if (!keepNode) {
+                        recycleQuietly(node)
+                    }
+                }
+            }
+            val target = bestCandidate ?: return false
+            return performClickOnNodeOrParent(target)
+        } finally {
+            recycleQuietly(bestCandidate)
+            while (queue.isNotEmpty()) {
+                recycleQuietly(queue.removeFirst().first)
+            }
+        }
+    }
+
     fun isBrowserUrlBarViewId(viewId: String?): Boolean {
         if (viewId.isNullOrBlank()) return false
         val id = viewId.lowercase(Locale.ROOT)
@@ -1033,9 +1324,10 @@ object ContentBlocker {
         val checkFacebook = config.blockFacebookReels && pkg in FACEBOOK_PACKAGES
         val checkInstagram = config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES
         val checkZalo = config.blockZaloVideo && pkg in ZALO_PACKAGES
+        val checkShopee = config.blockShopeeVideo && pkg in SHOPEE_PACKAGES
         val checkWeb = config.hasWebEnabled() && pkg in BROWSER_PACKAGES
 
-        if (!checkYoutube && !checkFacebook && !checkInstagram && !checkZalo && !checkWeb) return null
+        if (!checkYoutube && !checkFacebook && !checkInstagram && !checkZalo && !checkShopee && !checkWeb) return null
 
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         val rootCopy = try {
@@ -1046,18 +1338,20 @@ object ContentBlocker {
         queue.add(rootCopy to 0)
 
         var visited = 0
-        val useExtendedScan = checkZalo || checkPureTuber
+        val useExtendedScan = checkZalo || checkPureTuber || checkShopee
         val maxNodes = if (useExtendedScan) EXTENDED_MAX_SCAN_NODES else MAX_SCAN_NODES
         val maxDepth = if (useExtendedScan) EXTENDED_MAX_SCAN_DEPTH else MAX_SCAN_DEPTH
-        val collectLabels = checkFacebook || checkZalo || checkPureTuber
-        val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(32) else null
+        val collectLabels = checkFacebook || checkZalo || checkPureTuber || checkShopee
+        val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram || checkShopee) ArrayList<String>(32) else null
         val collectedLabels = if (collectLabels) ArrayList<String>(40) else null
-        val boundsRect = if (checkPureTuber && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
+        val checkRightRail = checkPureTuber || checkShopee
+        val boundsRect = if (checkRightRail && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
         var pureTuberShareCenterX = -1f
         var pureTuberShareCenterY = -1f
         var pureTuberHasRightEdgeShare = false
         var pureTuberNonShortsHeader = false
-        val pureTuberCounterCenters = if (checkPureTuber) ArrayList<Pair<Float, Float>>(8) else null
+        var shopeeVideoTabSelected = false
+        val pureTuberCounterCenters = if (checkRightRail) ArrayList<Pair<Float, Float>>(8) else null
         val maxChildCount = if (useExtendedScan) 32 else 24
 
         try {
@@ -1091,6 +1385,10 @@ object ContentBlocker {
                             isWeb = false,
                             detail = "Video ngắn Zalo"
                         )
+                    }
+
+                    if (checkShopee && isShopeeVideoTabSelected(node, screenHeightPx)) {
+                        shopeeVideoTabSelected = true
                     }
 
                     if (checkYoutube && isShortsTabSelected(node, screenHeightPx, requireBottomBar = checkPureTuber)) {
@@ -1146,6 +1444,14 @@ object ContentBlocker {
                                 detail = "Trình phát Reels"
                             )
                         }
+                        if (checkShopee && isShopeeVideoViewIds(listOf(resId))) {
+                            return ContentBlockHit(
+                                ruleKey = "app:shopee_video",
+                                displayTitle = "Shopee Video",
+                                isWeb = false,
+                                detail = "Trình phát Shopee Video"
+                            )
+                        }
                     }
 
                     if (collectLabels && collectedLabels != null) {
@@ -1158,14 +1464,14 @@ object ContentBlocker {
                         rawText?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
                         }
-                        if (checkPureTuber && boundsRect != null) {
+                        if (checkRightRail && boundsRect != null) {
                             val candidate = rawText?.trim()?.takeIf { it.isNotEmpty() }
                                 ?: rawDesc?.trim()?.takeIf { it.isNotEmpty() }
                             if (candidate != null) {
                                 val lowerCand = candidate.lowercase(Locale.ROOT)
                                 val isShare = lowerCand in PURE_TUBER_SHARE_LABELS
                                 val isCounter = !isShare && isCompactCounterLabel(candidate)
-                                val isHeaderGuard = lowerCand in PURE_TUBER_NON_SHORTS_HEADER_LABELS
+                                val isHeaderGuard = checkPureTuber && lowerCand in PURE_TUBER_NON_SHORTS_HEADER_LABELS
                                 if (isShare || isCounter || isHeaderGuard) {
                                     try {
                                         node.getBoundsInScreen(boundsRect)
@@ -1212,6 +1518,39 @@ object ContentBlocker {
         } finally {
             while (queue.isNotEmpty()) {
                 recycleQuietly(queue.removeFirst().first)
+            }
+        }
+
+        if (checkShopee && collectedLabels != null) {
+            if (isShopeeVideoProductLandingSignal(collectedLabels)) {
+                return ContentBlockHit(
+                    ruleKey = "app:shopee_video_skip_to_product",
+                    displayTitle = "Shopee Video",
+                    isWeb = false,
+                    detail = "Chuyển thẳng sang chi tiết sản phẩm"
+                )
+            }
+            val alignedCounterCount = if (pureTuberHasRightEdgeShare && pureTuberCounterCenters != null && screenWidthPx > 0) {
+                val maxHorizontalDrift = screenWidthPx * 0.14f
+                pureTuberCounterCenters.count { (cx, cy) ->
+                    cy < pureTuberShareCenterY && kotlin.math.abs(cx - pureTuberShareCenterX) <= maxHorizontalDrift
+                }
+            } else {
+                0
+            }
+            if (isShopeeShortVideoSignal(
+                    labels = collectedLabels,
+                    hasRightEdgeShare = pureTuberHasRightEdgeShare,
+                    hasAlignedCounterAboveShare = alignedCounterCount >= 1,
+                    hasShopeeVideoTabSelected = shopeeVideoTabSelected
+                )
+            ) {
+                return ContentBlockHit(
+                    ruleKey = "app:shopee_video",
+                    displayTitle = "Shopee Video",
+                    isWeb = false,
+                    detail = "Video ngắn Shopee"
+                )
             }
         }
 
