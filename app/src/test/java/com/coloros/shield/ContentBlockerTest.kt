@@ -228,4 +228,66 @@ class ContentBlockerTest {
         assertFalse(noRules.needsFrictionForScheduleWeakening())
         assertTrue(scheduled.needsFrictionForScheduleWeakening())
     }
+
+    @Test
+    fun pureTuberShorts_matchesBothScreenshotsAndIgnoresHomeAndLongVideo() {
+        // Ảnh 1: mở từ tab Shorts (bottom nav có Shorts, FANS ZONE, VIDEO CỦA TÔI, Địa phương + cột phải Chia sẻ / 178 N / 2,2 N)
+        assertTrue(
+            ContentBlocker.isPureTuberShortVideoSignal(
+                labels = listOf(
+                    "Tìm kiếm", "Manan mp3 Live", "Feeling Bad For Clock! #trendingshorts #chesspuzzle",
+                    "178 N", "2,2 N", "Chia sẻ", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"
+                ),
+                hasRightEdgeShare = true,
+                rightEdgeCounterCount = 2
+            )
+        )
+        // Ảnh 2: mở Shorts từ Trang chủ (bottom nav vẫn tô xanh "Trang chủ"!)
+        assertTrue(
+            ContentBlocker.isPureTuberShortVideoSignal(
+                labels = listOf(
+                    "Tìm kiếm", "History Nè", "Tiếng ma trong máy ghi âm từ đâu ra? #dualeo #dualeoshort #historyne",
+                    "53", "1", "Chia sẻ", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"
+                ),
+                hasRightEdgeShare = true,
+                rightEdgeCounterCount = 2
+            )
+        )
+        // Dự phòng theo chữ khi bounds màn hình rỗng
+        assertTrue(
+            ContentBlocker.isPureTuberShortVideoSignal(
+                labels = listOf("Chia sẻ", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"),
+                hasRightEdgeShare = false,
+                rightEdgeCounterCount = 0
+            )
+        )
+        // Trang chủ Pure Tuber (có dải tab Đăng ký / Tất cả / Trực tiếp / Trò chơi) -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isPureTuberShortVideoSignal(
+                labels = listOf(
+                    "Tìm kiếm", "Đăng ký", "Tất cả", "Trực tiếp", "Trò chơi",
+                    "4:37", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"
+                ),
+                hasRightEdgeShare = false,
+                rightEdgeCounterCount = 0
+            )
+        )
+        // Trang xem video dài (không có bottom nav, có nút Tải xuống / Không thích / Chia sẻ ngang) -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isPureTuberShortVideoSignal(
+                labels = listOf("Thích", "Không thích", "Chia sẻ", "Tải xuống", "Phát nền", "Tiếp theo"),
+                hasRightEdgeShare = false,
+                rightEdgeCounterCount = 0
+            )
+        )
+        assertTrue(ContentBlocker.isCompactCounterLabel("178 N"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("2,2 N"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("53"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("1.2K"))
+        assertFalse(ContentBlocker.isCompactCounterLabel("4:37"))
+        assertFalse(ContentBlocker.isCompactCounterLabel("16 N xem"))
+        assertTrue(ContentBlocker.isPureTuberShortsHashtag("#trendingshorts #chesspuzzle"))
+        assertTrue(ContentBlocker.isPureTuberShortsHashtag("#dualeoshort"))
+        assertFalse(ContentBlocker.isPureTuberShortsHashtag("#music #vietnam"))
+    }
 }

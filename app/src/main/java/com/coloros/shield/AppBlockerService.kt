@@ -54,6 +54,7 @@ class AppBlockerService : AccessibilityService() {
     private var lastContentActionMs: Long = 0L
     private var lastContentHitKey: String? = null
     private var lastContentHitAtMs: Long = 0L
+    private var consecutiveContentHits: Int = 0
     private var lastContentToastMs: Long = 0L
     private var lastContentLogKey: String? = null
     private var lastContentLogMs: Long = 0L
@@ -516,6 +517,7 @@ class AppBlockerService : AccessibilityService() {
         if (!config.isActiveNow()) return false
         if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return false
 
+        val (screenW, screenH) = getScreenSizePx()
         for (window in currentWindows) {
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
             var rootNode: AccessibilityNodeInfo? = null
@@ -525,7 +527,7 @@ class AppBlockerService : AccessibilityService() {
                 if (pkg == packageName) continue
                 if (onlyPackage != null && pkg != onlyPackage) continue
                 if (!ContentBlocker.isMonitoredPackage(pkg, config)) continue
-                val hit = ContentBlocker.inspectWindow(pkg, rootNode, config)
+                val hit = ContentBlocker.inspectWindow(pkg, rootNode, config, screenW, screenH)
                 if (hit != null) {
                     handleContentBlockHit(pkg, hit, config, nowMs)
                     return true
@@ -594,17 +596,28 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        // Mặc định (hoặc dự phòng nếu lớp phủ lỗi): tự bấm Quay lại; riêng web bị kẹt vòng lặp redirect -> thoát về Home.
+        // Mặc định (hoặc dự phòng nếu lớp phủ lỗi): tự bấm Quay lại;
+        // web bị kẹt vòng lặp redirect hoặc app cứ đứng lì ở màn Shorts sau 3 lần Back liên tiếp -> thoát về Home.
+        val sameHitRecent = lastContentHitKey == hit.ruleKey &&
+            (nowMs - lastContentHitAtMs) in 0L..CONTENT_STUCK_WINDOW_MS
+        consecutiveContentHits = if (sameHitRecent) consecutiveContentHits + 1 else 1
         val stuckOnSameWeb = hit.isWeb &&
             lastContentHitKey == hit.ruleKey &&
             (nowMs - lastContentHitAtMs) in 0L..WEB_STUCK_WINDOW_MS
+        val stuckInShortPlayer = !hit.isWeb &&
+            hit.ruleKey == "app:pure_tuber_shorts" &&
+            consecutiveContentHits >= 3
+        val shouldGoHome = stuckOnSameWeb || stuckInShortPlayer
+        if (shouldGoHome) {
+            consecutiveContentHits = 0
+        }
         lastContentHitKey = hit.ruleKey
         lastContentHitAtMs = nowMs
-        performGlobalAction(if (stuckOnSameWeb) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+        performGlobalAction(if (shouldGoHome) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
 
         if (nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
             lastContentToastMs = nowMs
-            val msg = if (stuckOnSameWeb) {
+            val msg = if (shouldGoHome) {
                 getString(R.string.content_block_toast_home, hit.displayTitle)
             } else {
                 getString(R.string.content_block_toast_back, hit.displayTitle)
@@ -835,6 +848,7 @@ class AppBlockerService : AccessibilityService() {
         private const val CONTENT_ACTION_COOLDOWN_MS = 750L
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
+        private const val CONTENT_STUCK_WINDOW_MS = 4000L
 
         @Volatile
         var isServiceConnected: Boolean = false

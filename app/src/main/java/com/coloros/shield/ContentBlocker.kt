@@ -1,5 +1,6 @@
 package com.coloros.shield
 
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
 import org.json.JSONObject
@@ -214,9 +215,9 @@ object ContentBlocker {
         )
 
     private const val MAX_SCAN_NODES = 72
-    private const val EXTENDED_MAX_SCAN_NODES = 140
+    private const val EXTENDED_MAX_SCAN_NODES = 180
     private const val MAX_SCAN_DEPTH = 9
-    private const val EXTENDED_MAX_SCAN_DEPTH = 13
+    private const val EXTENDED_MAX_SCAN_DEPTH = 15
 
     val YOUTUBE_PACKAGES: Set<String> = setOf(
         "com.google.android.youtube",
@@ -294,9 +295,57 @@ object ContentBlocker {
         "shorts_fragment",
         "shorts_container",
         "shorts_recycler",
+        "shorts_feed",
+        "short_feed",
         "short_video_player",
-        "short_video_viewer"
+        "short_video_viewer",
+        "vertical_video"
     )
+
+    // Dấu hiệu màn Trang chủ của Pure Tuber (dải tab lọc phía trên).
+    private val PURE_TUBER_HOME_TAB_LABELS = setOf(
+        "đăng ký",
+        "tất cả",
+        "trực tiếp",
+        "trò chơi",
+        "subscriptions",
+        "all",
+        "live",
+        "gaming"
+    )
+
+    // Dấu hiệu thanh điều hướng dưới của Pure Tuber (chỉ có trên feed/Shorts, không có khi xem video dài toàn màn).
+    private val PURE_TUBER_BOTTOM_NAV_LABELS = setOf(
+        "fans zone",
+        "video của tôi",
+        "địa phương",
+        "my video",
+        "local"
+    )
+
+    // Dấu hiệu trang xem video dài thông thường trong Pure Tuber (tránh chặn nhầm video dài).
+    private val PURE_TUBER_LONG_VIDEO_LABELS = setOf(
+        "tải xuống",
+        "download",
+        "phát nền",
+        "background",
+        "cửa sổ nổi",
+        "popup",
+        "không thích",
+        "dislike",
+        "tiếp theo",
+        "up next",
+        "đề xuất",
+        "related"
+    )
+
+    private val PURE_TUBER_SHARE_LABELS = setOf(
+        "chia sẻ",
+        "share"
+    )
+
+    private val PURE_TUBER_COUNTER_REGEX = Regex("^\\d+([.,]\\d+)?\\s*[nkmbtr]?$", RegexOption.IGNORE_CASE)
+    private val PURE_TUBER_SHORTS_HASHTAG_REGEX = Regex("#(shorts|short|trendingshorts|youtubeshorts|viralshorts|[a-z0-9_]*short)\\b", RegexOption.IGNORE_CASE)
 
     private val FACEBOOK_REELS_PLAYER_VIEW_IDS = listOf(
         "fb_shorts_",
@@ -584,14 +633,14 @@ object ContentBlocker {
 
     /**
      * Khớp khi đang đứng trên tab Shorts của YouTube / Pure Tuber.
-     * Chỉ trả true khi node hoặc container trực tiếp (tối đa 2 cấp, <= 4 con) có isSelected = true,
-     * để không bao giờ chặn nhầm trên Trang chủ khi chữ "Shorts" luôn hiện ở thanh dưới.
+     * Kiểm tra cả isSelected lẫn isChecked (một số thanh tab tùy biến dùng checked thay vì selected),
+     * chỉ kiểm tra container trực tiếp (tối đa 2 cấp, <= 4 con) để tránh chặn nhầm trên Trang chủ.
      */
     private fun isShortsTabSelected(node: AccessibilityNodeInfo): Boolean {
         val textMatch = isExactShortsTabLabel(node.text?.toString())
         val descMatch = isExactShortsTabLabel(node.contentDescription?.toString())
         if (!textMatch && !descMatch) return false
-        if (node.isSelected) return true
+        if (node.isSelected || node.isChecked) return true
         return isImmediateTabParentSelected(node)
     }
 
@@ -604,7 +653,7 @@ object ContentBlocker {
         var depth = 0
         try {
             while (current != null && depth < 2) {
-                if (current.childCount <= 4 && current.isSelected) {
+                if (current.childCount <= 4 && (current.isSelected || current.isChecked)) {
                     return true
                 }
                 val next = try {
@@ -619,6 +668,83 @@ object ContentBlocker {
         } finally {
             recycleQuietly(current)
         }
+        return false
+    }
+
+    fun isCompactCounterLabel(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val trimmed = raw.trim()
+        if (trimmed.length > 10) return false
+        return PURE_TUBER_COUNTER_REGEX.matches(trimmed)
+    }
+
+    fun isPureTuberShortsHashtag(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return PURE_TUBER_SHORTS_HASHTAG_REGEX.containsMatchIn(raw)
+    }
+
+    /**
+     * Nhận diện trình phát video dọc Shorts của Pure Tuber (cả khi bấm tab Shorts lẫn khi
+     * mở một video Shorts trực tiếp từ Trang chủ — khi đó thanh dưới vẫn tô xanh "Trang chủ").
+     */
+    fun isPureTuberShortVideoSignal(
+        labels: Collection<String>,
+        hasRightEdgeShare: Boolean,
+        rightEdgeCounterCount: Int,
+        hasShortsHashtag: Boolean = false
+    ): Boolean {
+        var homeTabHits = 0
+        val matchedHomeTabs = mutableSetOf<String>()
+        var hasBottomNav = false
+        var hasShareLabel = false
+        var hasLongVideoMarker = false
+        var detectedHashtag = hasShortsHashtag
+
+        for (raw in labels) {
+            val lower = raw.trim().lowercase(Locale.ROOT)
+            if (lower.isEmpty()) continue
+            if (lower in PURE_TUBER_HOME_TAB_LABELS && matchedHomeTabs.add(lower)) {
+                homeTabHits++
+            }
+            if (lower in PURE_TUBER_BOTTOM_NAV_LABELS) {
+                hasBottomNav = true
+            }
+            if (lower in PURE_TUBER_SHARE_LABELS) {
+                hasShareLabel = true
+            }
+            if (lower in PURE_TUBER_LONG_VIDEO_LABELS) {
+                hasLongVideoMarker = true
+            }
+            if (!detectedHashtag && lower.contains('#') && isPureTuberShortsHashtag(lower)) {
+                detectedHashtag = true
+            }
+        }
+
+        // Màn Trang chủ (có >= 2 tab lọc: Đăng ký / Tất cả / Trực tiếp / Trò chơi) -> KHÔNG bao giờ chặn.
+        if (homeTabHits >= 2) {
+            return false
+        }
+
+        // Dấu hiệu mạnh nhất: nút "Chia sẻ" / "Share" nằm dọc bên mép phải của trình phát Shorts.
+        if (hasRightEdgeShare && (hasBottomNav || rightEdgeCounterCount >= 1) && !hasLongVideoMarker) {
+            return true
+        }
+
+        // Dự phòng theo hình học cột nút phải (icon + bộ đếm thích/bình luận xếp dọc bên phải màn hình).
+        if (hasBottomNav && rightEdgeCounterCount >= 2 && !hasLongVideoMarker) {
+            return true
+        }
+
+        // Dự phòng theo chữ khi bounds màn hình không lấy được (chia đôi / cửa sổ nổi / giả lập).
+        if (hasBottomNav && hasShareLabel && !hasLongVideoMarker) {
+            return true
+        }
+
+        // Nếu có hashtag #shorts / #trendingshorts kèm nút Chia sẻ (và không phải trang video dài).
+        if (detectedHashtag && (hasShareLabel || hasRightEdgeShare) && !hasLongVideoMarker) {
+            return true
+        }
+
         return false
     }
 
@@ -758,7 +884,9 @@ object ContentBlocker {
     fun inspectWindow(
         pkg: String?,
         root: AccessibilityNodeInfo?,
-        config: ContentBlockConfig
+        config: ContentBlockConfig,
+        screenWidthPx: Int = 0,
+        screenHeightPx: Int = 0
     ): ContentBlockHit? {
         if (pkg.isNullOrBlank() || root == null || !isMonitoredPackage(pkg, config)) return null
 
@@ -783,9 +911,14 @@ object ContentBlocker {
         val useExtendedScan = checkZalo || checkPureTuber
         val maxNodes = if (useExtendedScan) EXTENDED_MAX_SCAN_NODES else MAX_SCAN_NODES
         val maxDepth = if (useExtendedScan) EXTENDED_MAX_SCAN_DEPTH else MAX_SCAN_DEPTH
-        val collectLabels = checkFacebook || checkZalo
-        val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(24) else null
-        val collectedLabels = if (collectLabels) ArrayList<String>(24) else null
+        val collectLabels = checkFacebook || checkZalo || checkPureTuber
+        val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(32) else null
+        val collectedLabels = if (collectLabels) ArrayList<String>(40) else null
+        val boundsRect = if (checkPureTuber && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
+        var pureTuberRightEdgeShare = false
+        var pureTuberRightEdgeCounters = 0
+        var pureTuberShortsHashtag = false
+        val maxChildCount = if (useExtendedScan) 32 else 24
 
         try {
             while (queue.isNotEmpty() && visited < maxNodes) {
@@ -876,16 +1009,49 @@ object ContentBlocker {
                     }
 
                     if (collectLabels && collectedLabels != null) {
-                        node.contentDescription?.toString()?.takeIf { it.isNotBlank() && it.length <= 60 }?.let {
+                        val rawDesc = node.contentDescription?.toString()
+                        val rawText = node.text?.toString()
+                        val labelMaxLen = if (checkPureTuber) 140 else 60
+                        rawDesc?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
+                            if (checkPureTuber && !pureTuberShortsHashtag && it.contains('#') && isPureTuberShortsHashtag(it)) {
+                                pureTuberShortsHashtag = true
+                            }
                         }
-                        node.text?.toString()?.takeIf { it.isNotBlank() && it.length <= 60 }?.let {
+                        rawText?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
+                            if (checkPureTuber && !pureTuberShortsHashtag && it.contains('#') && isPureTuberShortsHashtag(it)) {
+                                pureTuberShortsHashtag = true
+                            }
+                        }
+                        if (checkPureTuber && boundsRect != null) {
+                            val candidate = rawText?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: rawDesc?.trim()?.takeIf { it.isNotEmpty() }
+                            if (candidate != null) {
+                                val lowerCand = candidate.lowercase(Locale.ROOT)
+                                val isShare = lowerCand in PURE_TUBER_SHARE_LABELS
+                                val isCounter = !isShare && isCompactCounterLabel(candidate)
+                                if (isShare || isCounter) {
+                                    try {
+                                        node.getBoundsInScreen(boundsRect)
+                                        val topRatio = boundsRect.top.toFloat() / screenHeightPx
+                                        val bottomRatio = boundsRect.bottom.toFloat() / screenHeightPx
+                                        val leftRatio = boundsRect.left.toFloat() / screenWidthPx
+                                        if (isShare && leftRatio >= 0.65f && topRatio >= 0.42f && bottomRatio <= 0.95f) {
+                                            pureTuberRightEdgeShare = true
+                                        } else if (isCounter && leftRatio >= 0.72f && topRatio >= 0.42f && bottomRatio <= 0.92f) {
+                                            pureTuberRightEdgeCounters++
+                                        }
+                                    } catch (_: Throwable) {
+                                        // Bỏ qua lỗi đọc tọa độ tạm thời.
+                                    }
+                                }
+                            }
                         }
                     }
 
                     if (depth < maxDepth) {
-                        val childCount = node.childCount.coerceAtMost(24)
+                        val childCount = node.childCount.coerceAtMost(maxChildCount)
                         for (i in 0 until childCount) {
                             if (visited + queue.size >= maxNodes) break
                             val child = try {
@@ -905,6 +1071,23 @@ object ContentBlocker {
         } finally {
             while (queue.isNotEmpty()) {
                 recycleQuietly(queue.removeFirst().first)
+            }
+        }
+
+        if (checkPureTuber && collectedLabels != null) {
+            if (isPureTuberShortVideoSignal(
+                    labels = collectedLabels,
+                    hasRightEdgeShare = pureTuberRightEdgeShare,
+                    rightEdgeCounterCount = pureTuberRightEdgeCounters,
+                    hasShortsHashtag = pureTuberShortsHashtag
+                )
+            ) {
+                return ContentBlockHit(
+                    ruleKey = "app:pure_tuber_shorts",
+                    displayTitle = "Pure Tuber Shorts",
+                    isWeb = false,
+                    detail = "Video ngắn Pure Tuber"
+                )
             }
         }
 
