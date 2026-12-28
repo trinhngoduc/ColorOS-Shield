@@ -408,8 +408,7 @@
     <string name="content_block_zalo_video_title">Zalo Video (video ngắn)</string>
     <string name="content_block_zalo_video_desc">Chặn mục Zalo Video, vẫn giữ nguyên nhắn tin và gọi điện bình thường.</string>
     <string name="content_block_shopee_video_title">Shopee Video (Live &amp; Video)</string>
-    <string name="content_block_shopee_video_desc">Chặn tab Live &amp; Video, trình phát video ngắn và tự bỏ qua màn video lớn để nhảy thẳng vào trang sản phẩm.</string>
-    <string name="content_block_shopee_skipped_to_product">Đã nhảy thẳng vào trang sản phẩm</string>
+    <string name="content_block_shopee_video_desc">Chặn tab Live &amp; Video và trình phát video ngắn trên Shopee, giữ nguyên Trang chủ và mua sắm.</string>
     <string name="content_block_section_web">Trên trình duyệt web</string>
     <string name="content_block_web_fb_title">Facebook trên web</string>
     <string name="content_block_web_fb_desc">Chặn facebook.com, m.facebook.com, fb.com, fb.watch.</string>

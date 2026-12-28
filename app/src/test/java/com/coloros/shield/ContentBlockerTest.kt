@@ -354,24 +354,5 @@ class ContentBlockerTest {
                 hasShopeeVideoTabSelected = false
             )
         )
-
-        // Màn mở sản phẩm có Live/Video lớn (ảnh 1: Voucher Đặc Biệt cho bạn + Mua cùng Voucher + Theo dõi) -> TỰ BẤM VÀO CHI TIẾT
-        assertTrue(
-            ContentBlocker.isShopeeVideoProductLandingSignal(
-                listOf("+ Theo dõi", "Voucher Đặc Biệt cho bạn", "168.148đ", "Giá Sau Voucher", "Áo Len Nữ Hàn Quốc Phối Ren", "Mua cùng Voucher 168.148đ")
-            )
-        )
-        // Trang Chi tiết sản phẩm thật (ảnh 2: Mua với voucher + Màu sắc) -> KHÔNG bấm nữa
-        assertFalse(
-            ContentBlocker.isShopeeVideoProductLandingSignal(
-                listOf("168.148đ", "Giá Sau Voucher", "Áo Len Nữ Hàn Quốc Phối Ren", "Màu sắc", "Mua với voucher 168.148đ")
-            )
-        )
-        // Trang chủ Shopee -> KHÔNG khớp màn mở trung gian
-        assertFalse(
-            ContentBlocker.isShopeeVideoProductLandingSignal(
-                listOf("ShopeePay", "Điểm danh", "SHOPEE LIVE", "SHOPEE VIDEO", "Home")
-            )
-        )
     }
 }
