@@ -828,7 +828,9 @@ class AppBlockerService : AccessibilityService() {
             )
         }
 
-        val useOverlay = action == ContentBlockAction.OVERLAY || hit.isStrict
+        // Luôn tôn trọng đúng lựa chọn "Tự bấm Back" / "Hiện màn che" đã cài trong nhóm,
+        // kể cả khi nhóm đang ở giờ khóa cứng, chế độ Chặn cứng hoặc Detox.
+        val useOverlay = action == ContentBlockAction.OVERLAY
         if (useOverlay) {
             val statusText = when {
                 hit.isWeb && hit.groupName.isNotBlank() ->
