@@ -356,12 +356,16 @@ class AppBlockerService : AccessibilityService() {
                         SystemGuardPackages.resolveEffectiveRulePackage(pkg, isCompanionBlocked)
                     } else null
                     val candidateGroup = rulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
-                    val inDetox = candidateGroup != null && GroupTimerHelper.isDetoxActiveNow(candidateGroup, nowMs)
-                    if (rulePkg != null && candidateGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(rulePkg, nowMs))) {
+                    val strictNow = candidateGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(candidateGroup, nowMs)
+                    val unlockedNow = rulePkg != null && prefs.isTemporarilyUnlocked(rulePkg, nowMs)
+                    if (rulePkg != null && candidateGroup != null && (strictNow || !unlockedNow)) {
                         val exemptSharedHost = smartExclude &&
                             rulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
                             sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
                         if (!exemptSharedHost) {
+                            if (strictNow && unlockedNow) {
+                                prefs.revokeTimedSession(rulePkg, nowMs)
+                            }
                             window.getBoundsInScreen(windowBounds)
                             val isFloating = FloatingWindowCloser.isLikelyFloatingWindowBounds(
                                 windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
@@ -397,12 +401,16 @@ class AppBlockerService : AccessibilityService() {
                 }
                 val fallbackRulePkg = SystemGuardPackages.resolveEffectiveRulePackage(eventPackage, isCompanionBlocked)
                 val fallbackGroup = fallbackRulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
-                val inDetox = fallbackGroup != null && GroupTimerHelper.isDetoxActiveNow(fallbackGroup, nowMs)
-                if (fallbackRulePkg != null && fallbackGroup != null && (inDetox || !prefs.isTemporarilyUnlocked(fallbackRulePkg, nowMs))) {
+                val strictNow = fallbackGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(fallbackGroup, nowMs)
+                val unlockedNow = fallbackRulePkg != null && prefs.isTemporarilyUnlocked(fallbackRulePkg, nowMs)
+                if (fallbackRulePkg != null && fallbackGroup != null && (strictNow || !unlockedNow)) {
                     val exemptSharedHost = smartExclude &&
                         fallbackRulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
                         sharedHostTracker.shouldExemptGoogleHost(null, nowMs, isCompanionBlocked)
                     if (!exemptSharedHost) {
+                        if (strictNow && unlockedNow) {
+                            prefs.revokeTimedSession(fallbackRulePkg, nowMs)
+                        }
                         matchedRulePackage = fallbackRulePkg
                         matchedObservedPackage = eventPackage
                     }
@@ -459,10 +467,10 @@ class AppBlockerService : AccessibilityService() {
                             ) {
                                 val nowCheck = System.currentTimeMillis()
                                 val activeGroupCheck = prefs.findActiveGroupForPackage(rulePkgForVerify, nowCheck)
-                                val inDetoxCheck = activeGroupCheck != null &&
-                                    GroupTimerHelper.isDetoxActiveNow(activeGroupCheck, nowCheck)
+                                val strictCheck = activeGroupCheck != null &&
+                                    ScheduleHelper.isGroupStrictEnforcedNow(activeGroupCheck, nowCheck)
                                 val stillBlocked = activeGroupCheck != null &&
-                                    (inDetoxCheck || !prefs.isTemporarilyUnlocked(rulePkgForVerify, nowCheck))
+                                    (strictCheck || !prefs.isTemporarilyUnlocked(rulePkgForVerify, nowCheck))
                                 if (stillBlocked) {
                                     performGlobalAction(GLOBAL_ACTION_HOME)
                                 }
@@ -597,9 +605,16 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        // Với Pure Tuber Shorts / Shopee Video: bấm thẳng tab "Trang chủ" / "Home" trong app để về Home, không thoát app!
-        if (hit.ruleKey == "app:pure_tuber_shorts" || hit.ruleKey == "app:shopee_video") {
-            val wentToHomeTab = ContentBlocker.clickBottomHomeTab(rootNode, screenHeightPx)
+        // Với Pure Tuber Shorts / Shopee Video / Facebook Reels: ưu tiên quay về tab Trang chủ/Bảng tin trong app thay vì thoát app.
+        if (hit.ruleKey == "app:pure_tuber_shorts" ||
+            hit.ruleKey == "app:shopee_video" ||
+            hit.ruleKey == "app:facebook_reels"
+        ) {
+            val wentToHomeTab = if (hit.ruleKey == "app:facebook_reels") {
+                ContentBlocker.clickFacebookHomeTab(rootNode, screenHeightPx)
+            } else {
+                ContentBlocker.clickBottomHomeTab(rootNode, screenHeightPx)
+            }
             if (!wentToHomeTab) {
                 performGlobalAction(GLOBAL_ACTION_BACK)
             }

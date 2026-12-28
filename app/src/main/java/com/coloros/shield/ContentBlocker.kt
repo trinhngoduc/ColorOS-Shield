@@ -219,8 +219,10 @@ object ContentBlocker {
 
     private const val MAX_SCAN_NODES = 72
     private const val EXTENDED_MAX_SCAN_NODES = 180
+    private const val FACEBOOK_MAX_SCAN_NODES = 260
     private const val MAX_SCAN_DEPTH = 9
     private const val EXTENDED_MAX_SCAN_DEPTH = 15
+    private const val FACEBOOK_MAX_SCAN_DEPTH = 18
 
     val YOUTUBE_PACKAGES: Set<String> = setOf(
         "com.google.android.youtube",
@@ -380,7 +382,10 @@ object ContentBlocker {
         "home"
     )
 
-    private val PURE_TUBER_COUNTER_REGEX = Regex("^\\d+([.,]\\d+)?\\s*[nkmbtr]?$", RegexOption.IGNORE_CASE)
+    private val PURE_TUBER_COUNTER_REGEX = Regex(
+        "^(\\d{1,3}([.,]\\d{3})+|\\d+([.,]\\d+)?\\s*(triệu|nghìn|tr|[kmbn])?)$",
+        RegexOption.IGNORE_CASE
+    )
     private val PURE_TUBER_SHORTS_HASHTAG_REGEX = Regex("#(shorts|short|trendingshorts|youtubeshorts|viralshorts|[a-z0-9_]*short)\\b", RegexOption.IGNORE_CASE)
 
     private val FACEBOOK_REELS_PLAYER_VIEW_IDS = listOf(
@@ -407,6 +412,84 @@ object ContentBlocker {
         "original audio",
         "thước phim",
         "reels"
+    )
+
+    // Dấu hiệu phụ đặc trưng trên trình phát Reels/Video dọc mới của Facebook (không xuất hiện ở bài viết thường).
+    private val FACEBOOK_REELS_RAIL_SECONDARY_LABELS = listOf(
+        "toàn màn hình",
+        "full screen",
+        "tiếp theo:",
+        "up next:",
+        "âm thanh gốc",
+        "original audio",
+        "thước phim",
+        "reels",
+        "phối lại",
+        "remix",
+        "new for you",
+        "mới dành cho bạn"
+    )
+
+    // Guard tránh chặn nhầm Bảng tin (Feed composer) hoặc khung nhập bình luận đang mở.
+    private val FACEBOOK_NON_REELS_GUARD_LABELS = listOf(
+        "bạn đang nghĩ gì",
+        "what's on your mind",
+        "viết bình luận",
+        "write a comment",
+        "nhập bình luận",
+        "thêm bình luận",
+        "add a comment",
+        "bình luận dưới tên",
+        "comment as"
+    )
+
+    private val FACEBOOK_HOME_TAB_LABELS = setOf(
+        "trang chủ",
+        "bảng tin",
+        "home",
+        "feed",
+        "news feed",
+        "tab trang chủ",
+        "tab bảng tin",
+        "home tab",
+        "feed tab"
+    )
+
+    private val FACEBOOK_REELS_TAB_LABELS = setOf(
+        "reels",
+        "thước phim",
+        "tab reels",
+        "tab thước phim",
+        "reels tab"
+    )
+
+    private val FACEBOOK_ACTION_COUNT_LIKE_REGEX = Regex(
+        "^\\d[\\d.,\\s]*(triệu|nghìn|tr|[kmbn])?\\s*(lượt thích|cảm xúc|likes?|reactions?)(?:$|[\\s.,;:])",
+        RegexOption.IGNORE_CASE
+    )
+    private val FACEBOOK_ACTION_COUNT_COMMENT_REGEX = Regex(
+        "^\\d[\\d.,\\s]*(triệu|nghìn|tr|[kmbn])?\\s*(bình luận|comments?)(?:$|[\\s.,;:])",
+        RegexOption.IGNORE_CASE
+    )
+    private val FACEBOOK_ACTION_COUNT_SHARE_REGEX = Regex(
+        "^\\d[\\d.,\\s]*(triệu|nghìn|tr|[kmbn])?\\s*(lượt chia sẻ|shares?)(?:$|[\\s.,;:])",
+        RegexOption.IGNORE_CASE
+    )
+    private val FACEBOOK_ACTION_COUNT_SAVE_REGEX = Regex(
+        "^\\d[\\d.,\\s]*(triệu|nghìn|tr|[kmbn])?\\s*(lượt lưu|saves?)(?:$|[\\s.,;:])",
+        RegexOption.IGNORE_CASE
+    )
+
+    data class FacebookRailNode(
+        val centerX: Float,
+        val centerY: Float,
+        val isCounter: Boolean,
+        val actionType: String?
+    )
+
+    data class FacebookRightRailSignal(
+        val alignedCounterCount: Int = 0,
+        val alignedActionTypes: Set<String> = emptySet()
     )
 
     private val INSTAGRAM_REELS_PLAYER_VIEW_IDS = listOf(
@@ -782,7 +865,7 @@ object ContentBlocker {
     fun isCompactCounterLabel(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val trimmed = raw.trim()
-        if (trimmed.length > 10) return false
+        if (trimmed.length > 14) return false
         return PURE_TUBER_COUNTER_REGEX.matches(trimmed)
     }
 
@@ -951,9 +1034,240 @@ object ContentBlocker {
         return false
     }
 
+    fun classifyFacebookReelAction(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim().lowercase(Locale.ROOT).trimEnd('.', ',', ';', ':')
+        if (trimmed.isEmpty() || trimmed.length > 48) return null
+        if (trimmed == "lưu ý" || trimmed.startsWith("lưu ý ")) return null
+
+        if (trimmed in setOf("thích", "bỏ thích", "like", "unlike", "react", "cảm xúc", "nút thích", "like button", "bày tỏ cảm xúc") ||
+            trimmed.startsWith("thích,") ||
+            trimmed.startsWith("thích.") ||
+            trimmed.startsWith("thích video") ||
+            trimmed.startsWith("thích thước phim") ||
+            trimmed.startsWith("like,") ||
+            trimmed.startsWith("like.") ||
+            trimmed.startsWith("like reel") ||
+            trimmed.startsWith("like video") ||
+            trimmed.startsWith("like button") ||
+            trimmed.startsWith("nút thích") ||
+            FACEBOOK_ACTION_COUNT_LIKE_REGEX.containsMatchIn(trimmed)
+        ) {
+            return "like"
+        }
+
+        if (trimmed in setOf("bình luận", "comment", "comments", "nút bình luận", "comment button", "xem bình luận") ||
+            trimmed.startsWith("bình luận,") ||
+            trimmed.startsWith("bình luận.") ||
+            trimmed.startsWith("bình luận ") ||
+            trimmed.startsWith("comment,") ||
+            trimmed.startsWith("comment.") ||
+            trimmed.startsWith("comment ") ||
+            trimmed.startsWith("nút bình luận") ||
+            trimmed.startsWith("comment button") ||
+            FACEBOOK_ACTION_COUNT_COMMENT_REGEX.containsMatchIn(trimmed)
+        ) {
+            return "comment"
+        }
+
+        if (trimmed in setOf("chia sẻ", "share", "send", "nút chia sẻ", "share button", "gửi") ||
+            trimmed.startsWith("chia sẻ,") ||
+            trimmed.startsWith("chia sẻ.") ||
+            trimmed.startsWith("chia sẻ ") ||
+            trimmed.startsWith("share,") ||
+            trimmed.startsWith("share.") ||
+            trimmed.startsWith("share ") ||
+            trimmed.startsWith("nút chia sẻ") ||
+            trimmed.startsWith("share button") ||
+            FACEBOOK_ACTION_COUNT_SHARE_REGEX.containsMatchIn(trimmed)
+        ) {
+            return "share"
+        }
+
+        if (trimmed in setOf("lưu", "đã lưu", "lưu lại", "lưu video", "lưu thước phim", "save", "saved", "save reel", "save video", "bookmark", "nút lưu", "save button") ||
+            trimmed.startsWith("lưu,") ||
+            trimmed.startsWith("lưu.") ||
+            trimmed.startsWith("save,") ||
+            trimmed.startsWith("save.") ||
+            trimmed.startsWith("nút lưu") ||
+            trimmed.startsWith("save button") ||
+            FACEBOOK_ACTION_COUNT_SAVE_REGEX.containsMatchIn(trimmed)
+        ) {
+            return "save"
+        }
+
+        return null
+    }
+
+    private fun isFacebookTabLabel(raw: String?, tabSet: Set<String>): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val normalized = raw.trim().lowercase(Locale.ROOT)
+        if (normalized in tabSet) return true
+        val prefix = normalized.substringBefore(',').substringBefore('.').trim()
+        return prefix in tabSet
+    }
+
+    private fun isFacebookReelsTabSelected(
+        node: AccessibilityNodeInfo,
+        screenHeightPx: Int
+    ): Boolean {
+        val textMatch = isFacebookTabLabel(node.text?.toString(), FACEBOOK_REELS_TAB_LABELS)
+        val descMatch = isFacebookTabLabel(node.contentDescription?.toString(), FACEBOOK_REELS_TAB_LABELS)
+        if (!textMatch && !descMatch) return false
+        if (!(node.isSelected || node.isChecked) && !isImmediateTabParentSelected(node)) {
+            return false
+        }
+        if (screenHeightPx > 0) {
+            val rect = Rect()
+            try {
+                node.getBoundsInScreen(rect)
+                val inTopBar = rect.bottom <= screenHeightPx * 0.28f
+                val inBottomBar = rect.top >= screenHeightPx * 0.82f
+                if (!inTopBar && !inBottomBar) return false
+            } catch (_: Throwable) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Bấm tab "Trang chủ"/"Bảng tin" ở thanh tab trên cùng (hoặc dưới đáy) của Facebook
+     * khi đang đứng ở tab Reels để quay về Bảng tin thay vì thoát app.
+     */
+    fun clickFacebookHomeTab(
+        root: AccessibilityNodeInfo?,
+        screenHeightPx: Int
+    ): Boolean {
+        if (root == null || screenHeightPx <= 0) return false
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val rootCopy = try {
+            AccessibilityNodeInfo.obtain(root)
+        } catch (_: Throwable) {
+            return false
+        }
+        queue.add(rootCopy to 0)
+        var visited = 0
+        val rect = Rect()
+        try {
+            while (queue.isNotEmpty() && visited < FACEBOOK_MAX_SCAN_NODES) {
+                val (node, depth) = queue.removeFirst()
+                try {
+                    visited++
+                    if (depth > 0) {
+                        val visible = try {
+                            node.isVisibleToUser
+                        } catch (_: Throwable) {
+                            true
+                        }
+                        if (!visible) continue
+                    }
+                    val textMatch = isFacebookTabLabel(node.text?.toString(), FACEBOOK_HOME_TAB_LABELS)
+                    val descMatch = isFacebookTabLabel(node.contentDescription?.toString(), FACEBOOK_HOME_TAB_LABELS)
+                    if (textMatch || descMatch) {
+                        val alreadySelected = node.isSelected || node.isChecked || isImmediateTabParentSelected(node)
+                        if (!alreadySelected) {
+                            val inTabBar = try {
+                                node.getBoundsInScreen(rect)
+                                rect.bottom <= screenHeightPx * 0.28f || rect.top >= screenHeightPx * 0.82f
+                            } catch (_: Throwable) {
+                                false
+                            }
+                            if (inTabBar && performClickOnNodeOrParent(node)) {
+                                return true
+                            }
+                        }
+                    }
+                    if (depth < FACEBOOK_MAX_SCAN_DEPTH) {
+                        val childCount = node.childCount.coerceAtMost(32)
+                        for (i in 0 until childCount) {
+                            if (visited + queue.size >= FACEBOOK_MAX_SCAN_NODES) break
+                            val child = try {
+                                node.getChild(i)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            if (child != null) {
+                                queue.add(child to (depth + 1))
+                            }
+                        }
+                    }
+                } finally {
+                    recycleQuietly(node)
+                }
+            }
+        } finally {
+            while (queue.isNotEmpty()) {
+                recycleQuietly(queue.removeFirst().first)
+            }
+        }
+        return false
+    }
+
+    /**
+     * Gom các nút/số đếm dọc theo mép phải màn hình Facebook thành một cột thẳng hàng
+     * để phân biệt trình phát Reels dọc với hàng nút Like/Comment/Share nằm ngang của News Feed.
+     */
+    fun computeFacebookRightRailSignal(
+        items: Collection<FacebookRailNode>,
+        screenWidthPx: Int,
+        screenHeightPx: Int
+    ): FacebookRightRailSignal {
+        if (items.isEmpty() || screenWidthPx <= 0 || screenHeightPx <= 0) {
+            return FacebookRightRailSignal()
+        }
+        val maxHorizontalDrift = screenWidthPx * 0.14f
+        val minVerticalGap = screenHeightPx * 0.04f
+
+        var bestCounterCount = 0
+        var bestActionTypes: Set<String> = emptySet()
+
+        for (anchor in items) {
+            val column = items.filter { kotlin.math.abs(it.centerX - anchor.centerX) <= maxHorizontalDrift }
+
+            val counterYs = mutableListOf<Float>()
+            for (c in column) {
+                if (!c.isCounter) continue
+                if (counterYs.none { kotlin.math.abs(it - c.centerY) < minVerticalGap }) {
+                    counterYs.add(c.centerY)
+                }
+            }
+
+            // Các actionType phải ở ít nhất 2 mức Y khác nhau để loại trừ nút ngang chồng nhãn.
+            val actionsByType = mutableMapOf<String, Float>()
+            for (a in column) {
+                val type = a.actionType ?: continue
+                if (!actionsByType.containsKey(type)) {
+                    actionsByType[type] = a.centerY
+                }
+            }
+            val distinctActionYs = mutableListOf<Float>()
+            val stackedActionTypes = mutableSetOf<String>()
+            for ((type, y) in actionsByType) {
+                if (distinctActionYs.none { kotlin.math.abs(it - y) < minVerticalGap }) {
+                    distinctActionYs.add(y)
+                    stackedActionTypes.add(type)
+                }
+            }
+
+            val currentScore = stackedActionTypes.size * 10 + counterYs.size
+            val bestScore = bestActionTypes.size * 10 + bestCounterCount
+            if (currentScore > bestScore) {
+                bestCounterCount = counterYs.size
+                bestActionTypes = stackedActionTypes
+            }
+        }
+        return FacebookRightRailSignal(
+            alignedCounterCount = bestCounterCount,
+            alignedActionTypes = bestActionTypes
+        )
+    }
+
     fun isFacebookReelsSignal(
         viewIds: Collection<String>,
-        labels: Collection<String>
+        labels: Collection<String>,
+        rightRailSignal: FacebookRightRailSignal = FacebookRightRailSignal(),
+        hasSelectedReelsTab: Boolean = false
     ): Boolean {
         for (raw in viewIds) {
             val id = raw.lowercase(Locale.ROOT)
@@ -961,19 +1275,43 @@ object ContentBlocker {
                 return true
             }
         }
+        var hasNonReelsGuard = false
         var hasStrongLabel = false
         var hasSupportLabel = false
+        var hasRailSecondaryLabel = false
         for (raw in labels) {
             val lower = raw.lowercase(Locale.ROOT)
+            if (FACEBOOK_NON_REELS_GUARD_LABELS.any { lower.contains(it) }) {
+                hasNonReelsGuard = true
+            }
             if (FACEBOOK_REELS_PLAYER_LABELS.any { lower.contains(it) }) {
                 hasStrongLabel = true
             }
             if (FACEBOOK_REELS_SUPPORT_LABELS.any { lower.contains(it) }) {
                 hasSupportLabel = true
             }
-            if (hasStrongLabel && hasSupportLabel) {
-                return true
+            if (FACEBOOK_REELS_RAIL_SECONDARY_LABELS.any { lower.contains(it) }) {
+                hasRailSecondaryLabel = true
             }
+        }
+        if (hasNonReelsGuard) {
+            return false
+        }
+        if (hasSelectedReelsTab) {
+            return true
+        }
+        if (hasStrongLabel && hasSupportLabel) {
+            return true
+        }
+        // Cột nút dọc bên phải đặc trưng của Reels/Video mới trên Facebook (không có chữ "Reels").
+        if (rightRailSignal.alignedActionTypes.size >= 2) {
+            return true
+        }
+        if (rightRailSignal.alignedCounterCount >= 3) {
+            return true
+        }
+        if (rightRailSignal.alignedCounterCount >= 2 && hasRailSecondaryLabel) {
+            return true
         }
         return false
     }
@@ -1182,20 +1520,30 @@ object ContentBlocker {
         queue.add(rootCopy to 0)
 
         var visited = 0
-        val useExtendedScan = checkZalo || checkPureTuber || checkShopee
-        val maxNodes = if (useExtendedScan) EXTENDED_MAX_SCAN_NODES else MAX_SCAN_NODES
-        val maxDepth = if (useExtendedScan) EXTENDED_MAX_SCAN_DEPTH else MAX_SCAN_DEPTH
+        val useExtendedScan = checkZalo || checkPureTuber || checkShopee || checkFacebook
+        val maxNodes = when {
+            checkFacebook -> FACEBOOK_MAX_SCAN_NODES
+            useExtendedScan -> EXTENDED_MAX_SCAN_NODES
+            else -> MAX_SCAN_NODES
+        }
+        val maxDepth = when {
+            checkFacebook -> FACEBOOK_MAX_SCAN_DEPTH
+            useExtendedScan -> EXTENDED_MAX_SCAN_DEPTH
+            else -> MAX_SCAN_DEPTH
+        }
         val collectLabels = checkFacebook || checkZalo || checkPureTuber || checkShopee
         val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram || checkShopee) ArrayList<String>(32) else null
-        val collectedLabels = if (collectLabels) ArrayList<String>(40) else null
+        val collectedLabels = if (collectLabels) ArrayList<String>(48) else null
         val checkRightRail = checkPureTuber || checkShopee
-        val boundsRect = if (checkRightRail && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
+        val boundsRect = if ((checkRightRail || checkFacebook) && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
         var pureTuberShareCenterX = -1f
         var pureTuberShareCenterY = -1f
         var pureTuberHasRightEdgeShare = false
         var pureTuberNonShortsHeader = false
         var shopeeVideoTabSelected = false
+        var facebookReelsTabSelected = false
         val pureTuberCounterCenters = if (checkRightRail) ArrayList<Pair<Float, Float>>(8) else null
+        val facebookRailNodes = if (checkFacebook && screenWidthPx > 0 && screenHeightPx > 0) ArrayList<FacebookRailNode>(16) else null
         val maxChildCount = if (useExtendedScan) 32 else 24
 
         try {
@@ -1233,6 +1581,10 @@ object ContentBlocker {
 
                     if (checkShopee && isShopeeVideoTabSelected(node, screenHeightPx)) {
                         shopeeVideoTabSelected = true
+                    }
+
+                    if (checkFacebook && isFacebookReelsTabSelected(node, screenHeightPx)) {
+                        facebookReelsTabSelected = true
                     }
 
                     if (checkYoutube && isShortsTabSelected(node, screenHeightPx, requireBottomBar = checkPureTuber)) {
@@ -1301,12 +1653,47 @@ object ContentBlocker {
                     if (collectLabels && collectedLabels != null) {
                         val rawDesc = node.contentDescription?.toString()
                         val rawText = node.text?.toString()
-                        val labelMaxLen = if (checkPureTuber) 100 else 60
+                        val labelMaxLen = if (checkPureTuber || checkFacebook) 100 else 60
                         rawDesc?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
                         }
                         rawText?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
+                        }
+                        if (checkFacebook && facebookRailNodes != null && boundsRect != null) {
+                            val textTrim = rawText?.trim().orEmpty()
+                            val descTrim = rawDesc?.trim().orEmpty()
+                            val isCounter = isCompactCounterLabel(textTrim) || isCompactCounterLabel(descTrim)
+                            val actionType = classifyFacebookReelAction(descTrim) ?: classifyFacebookReelAction(textTrim)
+                            if (isCounter || actionType != null) {
+                                try {
+                                    node.getBoundsInScreen(boundsRect)
+                                    val centerX = boundsRect.exactCenterX()
+                                    val centerY = boundsRect.exactCenterY()
+                                    val widthRatio = boundsRect.width().toFloat() / screenWidthPx
+                                    val heightRatio = boundsRect.height().toFloat() / screenHeightPx
+                                    val centerXRatio = centerX / screenWidthPx
+                                    val topRatio = boundsRect.top.toFloat() / screenHeightPx
+                                    val bottomRatio = boundsRect.bottom.toFloat() / screenHeightPx
+                                    if (centerXRatio >= 0.78f &&
+                                        widthRatio <= 0.35f &&
+                                        heightRatio <= 0.22f &&
+                                        topRatio >= 0.38f &&
+                                        bottomRatio <= 0.96f
+                                    ) {
+                                        facebookRailNodes.add(
+                                            FacebookRailNode(
+                                                centerX = centerX,
+                                                centerY = centerY,
+                                                isCounter = isCounter,
+                                                actionType = actionType
+                                            )
+                                        )
+                                    }
+                                } catch (_: Throwable) {
+                                    // Bỏ qua lỗi đọc tọa độ tạm thời.
+                                }
+                            }
                         }
                         if (checkRightRail && boundsRect != null) {
                             val candidate = rawText?.trim()?.takeIf { it.isNotEmpty() }
@@ -1417,7 +1804,18 @@ object ContentBlocker {
         }
 
         if (checkFacebook && collectedIds != null && collectedLabels != null) {
-            if (isFacebookReelsSignal(collectedIds, collectedLabels)) {
+            val railSignal = if (facebookRailNodes != null) {
+                computeFacebookRightRailSignal(facebookRailNodes, screenWidthPx, screenHeightPx)
+            } else {
+                FacebookRightRailSignal()
+            }
+            if (isFacebookReelsSignal(
+                    viewIds = collectedIds,
+                    labels = collectedLabels,
+                    rightRailSignal = railSignal,
+                    hasSelectedReelsTab = facebookReelsTabSelected
+                )
+            ) {
                 return ContentBlockHit(
                     ruleKey = "app:facebook_reels",
                     displayTitle = "Facebook Reels",

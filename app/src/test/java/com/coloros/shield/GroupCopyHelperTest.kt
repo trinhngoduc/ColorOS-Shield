@@ -126,6 +126,54 @@ class GroupCopyHelperTest {
     }
 
     @Test
+    fun strictEnforcementAndCombinedRulesNeverDropTougherLimits() {
+        val gPause = sampleGroup("g1", "Chờ lâu").copy(
+            packages = setOf("com.facebook.katana"),
+            rules = ScreenZenRules(
+                mode = BlockMode.MINDFUL,
+                basePauseSeconds = 20,
+                extraPausePerOpenSeconds = 5,
+                maxSessionMinutes = 30,
+                maxDailyOpensPerApp = 0,
+                maxDailyMinutesPerApp = 60,
+                cooldownMinutes = 0
+            ),
+            schedule = sampleGroup("g1", "Chờ lâu").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+        val gCooldown = sampleGroup("g2", "Nghỉ dài").copy(
+            packages = setOf("com.facebook.katana"),
+            rules = ScreenZenRules(
+                mode = BlockMode.MINDFUL,
+                basePauseSeconds = 5,
+                extraPausePerOpenSeconds = 2,
+                maxSessionMinutes = 10,
+                maxDailyOpensPerApp = 3,
+                maxDailyMinutesPerApp = 25,
+                cooldownMinutes = 15
+            ),
+            schedule = sampleGroup("g2", "Nghỉ dài").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+        val active = ScheduleHelper.findAllActiveGroupsForPackage(listOf(gPause, gCooldown), "com.facebook.katana", nowMs = 1_000L)
+        val combined = ScheduleHelper.combineActiveRules(active, nowMs = 1_000L)!!
+        assertEquals(20, combined.basePauseSeconds)
+        assertEquals(5, combined.extraPausePerOpenSeconds)
+        assertEquals(10, combined.maxSessionMinutes)
+        assertEquals(3, combined.maxDailyOpensPerApp)
+        assertEquals(25, combined.maxDailyMinutesPerApp)
+        assertEquals(15, combined.cooldownMinutes)
+
+        val strictGroup = gCooldown.copy(rules = gCooldown.rules.copy(mode = BlockMode.STRICT))
+        assertTrue(ScheduleHelper.isGroupStrictEnforcedNow(strictGroup, nowMs = 1_000L))
+        assertEquals(false, ScheduleHelper.isGroupStrictEnforcedNow(gPause, nowMs = 1_000L))
+        assertEquals(false, ScheduleHelper.isGroupStrictEnforcedNow(strictGroup.copy(pausedUntilMs = 9_999L), nowMs = 1_000L))
+        assertTrue(ScheduleHelper.isGroupStrictEnforcedNow(gPause.copy(detoxUntilMs = 9_999L), nowMs = 1_000L))
+    }
+
+    @Test
     fun insertAfterSourcePlacesCopyRightNextToOriginal() {
         val g1 = sampleGroup("g1", "Một")
         val g2 = sampleGroup("g2", "Hai")

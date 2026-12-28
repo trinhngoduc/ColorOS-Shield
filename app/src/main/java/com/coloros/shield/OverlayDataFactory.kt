@@ -17,21 +17,25 @@ object OverlayDataFactory {
         nowMs: Long,
         group: AppGroup?
     ): OverlayLaunchData {
-        val rules = group?.rules ?: prefs.getScreenZenRules()
-        val schedule = group?.schedule ?: prefs.getScheduleConfig()
+        val allActiveGroups = prefs.findAllActiveGroupsForPackage(pkg, nowMs)
+        val effectiveGroup = group ?: allActiveGroups.firstOrNull()
+        val rules = ScheduleHelper.combineActiveRules(allActiveGroups, nowMs)
+            ?: effectiveGroup?.rules
+            ?: prefs.getScreenZenRules()
+        val schedule = effectiveGroup?.schedule ?: prefs.getScheduleConfig()
         val opensToday = prefs.getDailyOpens(pkg, nowMs)
         val minutesUsedToday = prefs.getDailyMinutesUsed(pkg, nowMs)
         val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val resolvedAction = if (group != null) {
-            ScheduleHelper.resolveActionAt(group, evalCalendar)
+        val resolvedAction = if (effectiveGroup != null) {
+            ScheduleHelper.resolveActionAt(effectiveGroup, evalCalendar)
         } else {
             ScheduleHelper.resolveActionAt(schedule, rules.mode, evalCalendar)
         }
         val inStrictSchedule = resolvedAction == WindowAction.STRICT
         val cooldownRemainingMs = prefs.getCooldownRemainingMs(pkg, rules.cooldownMinutes, nowMs)
 
-        val detoxRemainingMs = if (group != null && GroupTimerHelper.isDetoxActiveNow(group, nowMs)) {
-            (group.detoxUntilMs - nowMs).coerceAtLeast(0L)
+        val detoxRemainingMs = if (effectiveGroup != null && GroupTimerHelper.isDetoxActiveNow(effectiveGroup, nowMs)) {
+            (effectiveGroup.detoxUntilMs - nowMs).coerceAtLeast(0L)
         } else {
             0L
         }
@@ -97,8 +101,11 @@ object OverlayDataFactory {
         pkg: String,
         nowMs: Long
     ): UnlockEligibility {
-        val activeGroup = prefs.findActiveGroupForPackage(pkg, nowMs)
-        val rules = activeGroup?.rules ?: prefs.getScreenZenRules()
+        val allActiveGroups = prefs.findAllActiveGroupsForPackage(pkg, nowMs)
+        val activeGroup = allActiveGroups.firstOrNull()
+        val rules = ScheduleHelper.combineActiveRules(allActiveGroups, nowMs)
+            ?: activeGroup?.rules
+            ?: prefs.getScreenZenRules()
         val schedule = activeGroup?.schedule ?: prefs.getScheduleConfig()
         val evalCalendar = Calendar.getInstance().apply { timeInMillis = nowMs }
         val resolvedAction = if (activeGroup != null) {

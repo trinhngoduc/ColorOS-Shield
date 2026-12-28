@@ -625,6 +625,12 @@ class PrefsManager private constructor(context: Context) {
         return getAppGroups().firstOrNull { it.packages.contains(packageName) }
     }
 
+    fun findAllActiveGroupsForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): List<AppGroup> {
+        val groups = getAppGroups()
+        if (groups.isEmpty()) return emptyList()
+        return ScheduleHelper.findAllActiveGroupsForPackage(groups, packageName, nowMs)
+    }
+
     fun findActiveGroupForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): AppGroup? {
         val groups = getAppGroups()
         if (groups.isNotEmpty()) {

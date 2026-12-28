@@ -1085,6 +1085,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnStartDetox.setOnClickListener {
+            if (editPackages != savedGroupSnapshot.packages) {
+                Toast.makeText(
+                    this,
+                    "Có thay đổi danh sách ứng dụng chưa lưu — hãy bấm Lưu trước khi bật Detox để không sót app.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
             val d = etDetoxDays.text.toString().toIntOrNull() ?: 0
             val h = etDetoxHours.text.toString().toIntOrNull() ?: 0
             val durationMs = GroupTimerHelper.computeDurationMs(d, h, 0)

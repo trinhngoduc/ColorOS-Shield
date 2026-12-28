@@ -93,10 +93,14 @@ class BlockerActivity : AppCompatActivity() {
         }
         val nowMs = System.currentTimeMillis()
         val activeGroup = prefs.findActiveGroupForPackage(rulePkg, nowMs)
-        val inDetox = activeGroup != null && GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
-        if (activeGroup == null || (!inDetox && prefs.isTemporarilyUnlocked(rulePkg, nowMs))) {
+        val strictNow = activeGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(activeGroup, nowMs)
+        val unlockedNow = prefs.isTemporarilyUnlocked(rulePkg, nowMs)
+        if (activeGroup == null || (!strictNow && unlockedNow)) {
             finish()
             return
+        }
+        if (strictNow && unlockedNow) {
+            prefs.revokeTimedSession(rulePkg, nowMs)
         }
 
         val label = OverlayDataFactory.resolveAppLabel(this, rulePkg)

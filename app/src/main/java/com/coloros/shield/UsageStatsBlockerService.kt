@@ -257,8 +257,12 @@ class UsageStatsBlockerService : Service() {
             }
             val rulePkg = SystemGuardPackages.resolveEffectiveRulePackage(candidatePkg, isPackageBlocked) ?: continue
             val activeGroup = prefs.findActiveGroupForPackage(rulePkg, nowMs) ?: continue
-            val inDetox = GroupTimerHelper.isDetoxActiveNow(activeGroup, nowMs)
-            if (inDetox || !prefs.isTemporarilyUnlocked(rulePkg, nowMs)) {
+            val strictNow = ScheduleHelper.isGroupStrictEnforcedNow(activeGroup, nowMs)
+            val unlockedNow = prefs.isTemporarilyUnlocked(rulePkg, nowMs)
+            if (strictNow || !unlockedNow) {
+                if (strictNow && unlockedNow) {
+                    prefs.revokeTimedSession(rulePkg, nowMs)
+                }
                 matchedRulePkg = rulePkg
                 matchedObservedPkg = candidatePkg
                 matchedGroup = activeGroup
@@ -301,8 +305,8 @@ class UsageStatsBlockerService : Service() {
                         if (!isServiceRunning) return@postDelayed
                         val checkNow = System.currentTimeMillis()
                         val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
-                        val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
-                        if (stillGroup == null || (!stillDetox && prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
+                        val stillStrict = stillGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(stillGroup, checkNow)
+                        if (stillGroup == null || (!stillStrict && prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
                             return@postDelayed
                         }
                         val launchedAfterHome = BlockerActivity.launch(this, rulePkgForVerify)
@@ -321,8 +325,8 @@ class UsageStatsBlockerService : Service() {
                             ) {
                                 val checkNow = System.currentTimeMillis()
                                 val stillGroup = prefs.findActiveGroupForPackage(rulePkgForVerify, checkNow)
-                                val stillDetox = stillGroup != null && GroupTimerHelper.isDetoxActiveNow(stillGroup, checkNow)
-                                if (stillGroup != null && (stillDetox || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
+                                val stillStrict = stillGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(stillGroup, checkNow)
+                                if (stillGroup != null && (stillStrict || !prefs.isTemporarilyUnlocked(rulePkgForVerify, checkNow))) {
                                     if (checkNow - lastHomePushMs >= HOME_PUSH_COOLDOWN_MS) {
                                         lastHomePushMs = checkNow
                                         sendHomeIntent()

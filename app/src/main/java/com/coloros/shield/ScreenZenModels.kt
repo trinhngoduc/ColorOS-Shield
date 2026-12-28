@@ -294,14 +294,25 @@ object ScheduleHelper {
     }
 
     /**
-     * Khi 1 ứng dụng nằm trong nhiều nhóm (ví dụ sau khi sao chép nhóm để đặt lịch sáng/tối riêng),
-     * luôn ưu tiên nhóm đang có hiệu lực CHẶT NHẤT: Detox > Chặn cứng > Nhắc nhở.
+     * Trả về true nếu nhóm đang thực sự khóa cứng ngay lúc này (do Detox hoặc do lịch/chế độ Chặn cứng).
+     * Khi true, mọi phiên mở tạm (timed session) cũ đều phải bị thu hồi ngay, không được phép lọt qua.
      */
-    fun findEffectiveActiveGroup(
+    fun isGroupStrictEnforcedNow(group: AppGroup, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (GroupTimerHelper.isDetoxActiveNow(group, nowMs)) return true
+        if (!group.enabled || GroupTimerHelper.isPausedNow(group, nowMs)) return false
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        return resolveActionAt(group, calendar) == WindowAction.STRICT
+    }
+
+    /**
+     * Liệt kê TẤT CẢ các nhóm đang có hiệu lực với ứng dụng tại thời điểm nowMs,
+     * sắp xếp từ chặt nhất -> nhẹ nhất: Detox > Chặn cứng > Nhắc nhở.
+     */
+    fun findAllActiveGroupsForPackage(
         groups: List<AppGroup>,
         packageName: String,
         nowMs: Long = System.currentTimeMillis()
-    ): AppGroup? {
+    ): List<AppGroup> {
         val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
         val activeMatches = mutableListOf<Pair<Int, AppGroup>>()
         for (group in groups) {
@@ -317,10 +328,47 @@ object ScheduleHelper {
             }
             activeMatches.add(rank to group)
         }
-        return activeMatches.maxWithOrNull(
-            compareBy<Pair<Int, AppGroup>> { it.first }
-                .thenBy { ProtectionChangeEvaluator.computeGroupStrictnessScore(it.second) }
-        )?.second
+        return activeMatches.sortedWith(
+            compareByDescending<Pair<Int, AppGroup>> { it.first }
+                .thenByDescending { ProtectionChangeEvaluator.computeGroupStrictnessScore(it.second) }
+        ).map { it.second }
+    }
+
+    /**
+     * Khi 1 ứng dụng nằm trong nhiều nhóm (ví dụ sau khi sao chép nhóm để đặt lịch sáng/tối riêng),
+     * luôn ưu tiên nhóm đang có hiệu lực CHẶT NHẤT: Detox > Chặn cứng > Nhắc nhở.
+     */
+    fun findEffectiveActiveGroup(
+        groups: List<AppGroup>,
+        packageName: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): AppGroup? {
+        return findAllActiveGroupsForPackage(groups, packageName, nowMs).firstOrNull()
+    }
+
+    /**
+     * Gộp quy tắc chặt nhất từ mọi nhóm Nhắc nhở đang cùng hiệu lực trên 1 ứng dụng,
+     * để không bao giờ bị rơi mất cooldown, giới hạn phút/ngày hoặc số lần mở/ngày của nhóm còn lại.
+     */
+    fun combineActiveRules(activeGroups: List<AppGroup>, nowMs: Long = System.currentTimeMillis()): ScreenZenRules? {
+        if (activeGroups.isEmpty()) return null
+        val winner = activeGroups.first()
+        if (activeGroups.size == 1 || isGroupStrictEnforcedNow(winner, nowMs)) {
+            return winner.rules
+        }
+        fun tightestPositiveCap(values: List<Int>): Int {
+            val positives = values.filter { it > 0 }
+            return positives.minOrNull() ?: 0
+        }
+        return ScreenZenRules(
+            mode = BlockMode.MINDFUL,
+            basePauseSeconds = activeGroups.maxOf { it.rules.basePauseSeconds },
+            extraPausePerOpenSeconds = activeGroups.maxOf { it.rules.extraPausePerOpenSeconds },
+            maxSessionMinutes = activeGroups.minOf { it.rules.maxSessionMinutes.coerceAtLeast(1) },
+            maxDailyOpensPerApp = tightestPositiveCap(activeGroups.map { it.rules.maxDailyOpensPerApp }),
+            maxDailyMinutesPerApp = tightestPositiveCap(activeGroups.map { it.rules.maxDailyMinutesPerApp }),
+            cooldownMinutes = activeGroups.maxOf { it.rules.cooldownMinutes }
+        )
     }
 
     fun formatTime(hour: Int, minute: Int): String {
@@ -733,9 +781,14 @@ object ProtectionChangeEvaluator {
             score += 500
         } else {
             score += group.rules.basePauseSeconds * 3
+            score += group.rules.cooldownMinutes * 2
             score += (120 - group.rules.maxSessionMinutes.coerceIn(1, 120))
-            if (group.rules.maxDailyMinutesPerApp > 0) score += 80
-            if (group.rules.maxDailyOpensPerApp > 0) score += 60
+            if (group.rules.maxDailyMinutesPerApp > 0) {
+                score += 80 + (480 - group.rules.maxDailyMinutesPerApp.coerceIn(1, 480)) / 6
+            }
+            if (group.rules.maxDailyOpensPerApp > 0) {
+                score += 60 + (99 - group.rules.maxDailyOpensPerApp.coerceIn(1, 99))
+            }
         }
         if (!group.schedule.enabled) {
             score += 120

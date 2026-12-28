@@ -355,4 +355,118 @@ class ContentBlockerTest {
             )
         )
     }
+
+    @Test
+    fun facebookReels_matchesNewVerticalLayoutAndProtectsFeedAndComments() {
+        // Số đếm có dấu chấm hàng nghìn theo định dạng Việt Nam trên Facebook (7.036, 25.876, 1.234.567)
+        assertTrue(ContentBlocker.isCompactCounterLabel("7.036"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("25.876"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("1.234"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("5.007"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("1.233"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("1.234.567"))
+        assertTrue(ContentBlocker.isCompactCounterLabel("2,5 triệu"))
+        assertFalse(ContentBlocker.isCompactCounterLabel("0:42"))
+        assertFalse(ContentBlocker.isCompactCounterLabel("1/1"))
+        assertFalse(ContentBlocker.isCompactCounterLabel("16.000đ"))
+
+        // Phân loại nhãn hành động cột phải Reels
+        assertEquals("like", ContentBlocker.classifyFacebookReelAction("Thích"))
+        assertEquals("like", ContentBlocker.classifyFacebookReelAction("7.036 lượt thích"))
+        assertEquals("like", ContentBlocker.classifyFacebookReelAction("25.876 cảm xúc"))
+        assertEquals("comment", ContentBlocker.classifyFacebookReelAction("Bình luận"))
+        assertEquals("comment", ContentBlocker.classifyFacebookReelAction("47 bình luận"))
+        assertEquals("share", ContentBlocker.classifyFacebookReelAction("Chia sẻ"))
+        assertEquals("share", ContentBlocker.classifyFacebookReelAction("1.234 lượt chia sẻ"))
+        assertEquals("save", ContentBlocker.classifyFacebookReelAction("Lưu"))
+        assertEquals("save", ContentBlocker.classifyFacebookReelAction("5.007 lượt lưu"))
+        assertNull(ContentBlocker.classifyFacebookReelAction("Lưu ý khi xem phim này"))
+        assertNull(ContentBlocker.classifyFacebookReelAction("Ta thích cô ấy lắm luôn"))
+
+        val w = 1080
+        val h = 2400
+
+        // Ảnh 1 (tab Reels/Video trên cùng): cột dọc phải chỉ lộ 4 số đếm (7.036, 47, 1.234, 5.007), không có chữ "Reels"
+        val shot1CountersOnly = listOf(
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 1560f, isCounter = true, actionType = null),
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 1760f, isCounter = true, actionType = null),
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 1960f, isCounter = true, actionType = null),
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 2160f, isCounter = true, actionType = null)
+        )
+        val shot1Signal = ContentBlocker.computeFacebookRightRailSignal(shot1CountersOnly, w, h)
+        assertEquals(4, shot1Signal.alignedCounterCount)
+        assertTrue(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("facebook", "Toàn màn hình", "Lâm Review Phim AI", "New for you • 1/1", "xem thêm"),
+                rightRailSignal = shot1Signal
+            )
+        )
+
+        // Ảnh 2 (trình phát toàn màn hình): chỉ cần nhãn hành động dọc phải (Thích / Bình luận / Chia sẻ / Lưu) cũng CHẶN
+        val shot2ActionsOnly = listOf(
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 1400f, isCounter = false, actionType = "like"),
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 1600f, isCounter = false, actionType = "comment"),
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 1800f, isCounter = false, actionType = "share"),
+            ContentBlocker.FacebookRailNode(centerX = 1000f, centerY = 2000f, isCounter = false, actionType = "save")
+        )
+        val shot2Signal = ContentBlocker.computeFacebookRightRailSignal(shot2ActionsOnly, w, h)
+        assertEquals(4, shot2Signal.alignedActionTypes.size)
+        assertTrue(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("V79 Yêu Sử Việt Nam", "Theo dõi", "TIẾP THEO: Dấu chấm cảm • 0:42"),
+                rightRailSignal = shot2Signal
+            )
+        )
+
+        // Trường hợp chỉ còn 2 số đếm dọc phải nhưng có nhãn phụ đặc trưng "Toàn màn hình" -> CHẶN
+        val partialSignal = ContentBlocker.computeFacebookRightRailSignal(shot1CountersOnly.take(2), w, h)
+        assertTrue(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("Toàn màn hình"),
+                rightRailSignal = partialSignal
+            )
+        )
+
+        // News Feed thường (2 bài viết đều chỉ có nút Chia sẻ bên phải, cùng 1 actionType) -> KHÔNG chặn nhầm
+        val feedShareOnly = listOf(
+            ContentBlocker.FacebookRailNode(centerX = 950f, centerY = 1100f, isCounter = false, actionType = "share"),
+            ContentBlocker.FacebookRailNode(centerX = 950f, centerY = 1900f, isCounter = false, actionType = "share")
+        )
+        val feedSignal = ContentBlocker.computeFacebookRightRailSignal(feedShareOnly, w, h)
+        assertFalse(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("Theo dõi", "xem thêm"),
+                rightRailSignal = feedSignal
+            )
+        )
+
+        // News Feed có ô "Bạn đang nghĩ gì?" hoặc khung "Viết bình luận..." -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("Bạn đang nghĩ gì?", "Toàn màn hình"),
+                rightRailSignal = shot1Signal
+            )
+        )
+        assertFalse(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("Viết bình luận..."),
+                rightRailSignal = shot2Signal
+            )
+        )
+
+        // Đang đứng ở tab Reels đã được chọn -> CHẶN
+        assertTrue(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("Reels"),
+                hasSelectedReelsTab = true
+            )
+        )
+    }
 }
