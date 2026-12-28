@@ -1,8 +1,11 @@
 package com.coloros.shield
 
+import android.app.TimePickerDialog
 import android.content.Context
+import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
@@ -11,6 +14,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
+import java.util.Calendar
 
 /**
  * Điều khiển thẻ "Chặn nội dung ngắn & Web" trong tab Bảo vệ.
@@ -47,6 +51,11 @@ class ContentBlockerCardController(
     private var layoutFrictionLevel: View? = null
     private var toggleFrictionLevel: MaterialButtonToggleGroup? = null
     private var tvFrictionSummary: TextView? = null
+    private var switchSchedule: MaterialSwitch? = null
+    private var layoutSchedule: View? = null
+    private var tvScheduleStatus: TextView? = null
+    private var containerScheduleWindows: LinearLayout? = null
+    private var btnAddScheduleWindow: MaterialButton? = null
 
     private var bindingSilently = false
 
@@ -71,6 +80,11 @@ class ContentBlockerCardController(
         layoutFrictionLevel = container.findViewById(R.id.layoutContentBlockFrictionLevel)
         toggleFrictionLevel = container.findViewById(R.id.toggleContentBlockFrictionLevel)
         tvFrictionSummary = container.findViewById(R.id.tvContentBlockFrictionSummary)
+        switchSchedule = container.findViewById(R.id.switchContentBlockSchedule)
+        layoutSchedule = container.findViewById(R.id.layoutContentBlockSchedule)
+        tvScheduleStatus = container.findViewById(R.id.tvContentBlockScheduleStatus)
+        containerScheduleWindows = container.findViewById(R.id.containerContentBlockScheduleWindows)
+        btnAddScheduleWindow = container.findViewById(R.id.btnAddContentScheduleWindow)
 
         toggleAction?.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (bindingSilently || !isChecked) return@addOnButtonCheckedListener
@@ -158,6 +172,47 @@ class ContentBlockerCardController(
             }
         }
 
+        switchSchedule?.setOnCheckedChangeListener { view, checked ->
+            if (bindingSilently) return@setOnCheckedChangeListener
+            val current = prefs.getContentBlockConfig()
+            val ensuredWindows = if (checked && current.scheduleWindows.isEmpty()) {
+                listOf(ContentBlocker.defaultScheduleWindow("cw_default"))
+            } else {
+                current.scheduleWindows
+            }
+            if (!checked || !current.needsFrictionForScheduleWeakening()) {
+                updateConfig { it.copy(scheduleEnabled = checked, scheduleWindows = ensuredWindows) }
+                Toast.makeText(
+                    context,
+                    if (checked) R.string.content_block_schedule_toast_enabled
+                    else R.string.content_block_schedule_toast_disabled,
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@setOnCheckedChangeListener
+            }
+            // Bật lịch giới hạn giờ chặn (tức là sẽ có giờ tự do) -> cần qua cổng ma sát.
+            setSwitchSilently(view as? MaterialSwitch, false)
+            onRequestFriction(
+                context.getString(R.string.content_block_schedule_dialog_enable_title),
+                context.getString(R.string.content_block_schedule_dialog_enable_subtitle),
+                current.effectiveFrictionConfig()
+            ) { reason ->
+                updateConfig { it.copy(scheduleEnabled = true, scheduleWindows = ensuredWindows) }
+                recordFrictionLog("Bật lịch giới hạn giờ chặn nội dung ngắn & Web", reason)
+                Toast.makeText(context, R.string.content_block_schedule_toast_enabled, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnAddScheduleWindow?.setOnClickListener {
+            val current = prefs.getContentBlockConfig()
+            if (current.scheduleWindows.size >= ContentBlocker.MAX_SCHEDULE_WINDOWS) {
+                Toast.makeText(context, R.string.content_block_schedule_toast_limit, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val newWin = ContentBlocker.defaultScheduleWindow("cw_${System.currentTimeMillis()}")
+            updateConfig { it.copy(scheduleWindows = it.scheduleWindows + newWin) }
+        }
+
         btnAddDomain?.setOnClickListener { addCustomDomainFromInput() }
         etCustomDomain?.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -195,6 +250,7 @@ class ContentBlockerCardController(
             switchWebTiktok?.isChecked = config.blockWebTiktok
             switchWebYtShorts?.isChecked = config.blockWebYoutubeShorts
             switchFriction?.isChecked = config.disableFrictionEnabled
+            switchSchedule?.isChecked = config.scheduleEnabled
             val targetFrictionBtnId = frictionLevelToButtonId(config.disableFrictionLevel)
             if (toggleFrictionLevel?.checkedButtonId != targetFrictionBtnId) {
                 toggleFrictionLevel?.check(targetFrictionBtnId)
@@ -203,12 +259,44 @@ class ContentBlockerCardController(
             bindingSilently = false
         }
 
+        layoutSchedule?.visibility = if (config.scheduleEnabled) View.VISIBLE else View.GONE
+        if (config.scheduleEnabled) {
+            val activeWin = config.activeScheduleWindow()
+            tvScheduleStatus?.apply {
+                when {
+                    config.scheduleWindows.isEmpty() -> {
+                        setText(R.string.content_block_schedule_empty_windows)
+                        setTextColor(context.getColor(R.color.status_warning))
+                    }
+                    activeWin != null -> {
+                        text = context.getString(
+                            R.string.content_block_schedule_active_now,
+                            ScheduleHelper.formatWindowRange(activeWin)
+                        )
+                        setTextColor(context.getColor(R.color.accent_primary))
+                    }
+                    else -> {
+                        setText(R.string.content_block_schedule_inactive_now)
+                        setTextColor(context.getColor(R.color.text_secondary))
+                    }
+                }
+            }
+            renderScheduleWindows(config.scheduleWindows)
+        } else {
+            containerScheduleWindows?.removeAllViews()
+        }
+
         layoutFrictionLevel?.visibility = if (config.disableFrictionEnabled) View.VISIBLE else View.GONE
         tvFrictionSummary?.text = FrictionLogic.summarizeFriction(config.effectiveFrictionConfig())
 
         val anyEnabled = config.hasAnyEnabled()
+        val inSchedule = config.isScheduleActiveNow()
         tvStatusBadge?.apply {
             when {
+                anyEnabled && a11yReady && !inSchedule -> {
+                    setText(R.string.content_block_badge_outside_schedule)
+                    setTextColor(context.getColor(R.color.text_secondary))
+                }
                 anyEnabled && a11yReady -> {
                     setText(R.string.content_block_badge_active)
                     setTextColor(context.getColor(R.color.accent_primary))
@@ -368,5 +456,159 @@ class ContentBlockerCardController(
             }
             group.addView(chip)
         }
+    }
+
+    private fun renderScheduleWindows(windows: List<ScheduleWindow>) {
+        val container = containerScheduleWindows ?: return
+        container.removeAllViews()
+        val inflater = LayoutInflater.from(context)
+
+        windows.forEachIndexed { index, win ->
+            val itemView = inflater.inflate(R.layout.item_content_schedule_window, container, false)
+            val tvTitle = itemView.findViewById<TextView>(R.id.tvContentWinTitle)
+            val tvDuration = itemView.findViewById<TextView>(R.id.tvContentWinDuration)
+            val swEnabled = itemView.findViewById<MaterialSwitch>(R.id.switchContentWinEnabled)
+            val btnRemove = itemView.findViewById<MaterialButton>(R.id.btnRemoveContentWin)
+            val btnStart = itemView.findViewById<MaterialButton>(R.id.btnContentWinStart)
+            val btnEnd = itemView.findViewById<MaterialButton>(R.id.btnContentWinEnd)
+            val chipGroupDays = itemView.findViewById<ChipGroup>(R.id.chipGroupContentWinDays)
+
+            val rangeLabel = ScheduleHelper.formatWindowRange(win)
+            tvTitle.text = context.getString(R.string.content_block_schedule_window_title, index + 1)
+            val durationMin = ScheduleHelper.windowDurationMinutes(win)
+            val durText = if (durationMin % 60 == 0) "${durationMin / 60} giờ" else "${durationMin / 60}g${durationMin % 60}p"
+            tvDuration.text = if (ScheduleHelper.isOvernightWindow(win)) "Qua đêm · $durText" else durText
+
+            btnStart.text = ScheduleHelper.formatTime(win.startHour, win.startMinute)
+            btnEnd.text = ScheduleHelper.formatTime(win.endHour, win.endMinute)
+
+            swEnabled.isChecked = win.enabled
+            swEnabled.setOnCheckedChangeListener { _, checked ->
+                if (bindingSilently || checked == win.enabled) return@setOnCheckedChangeListener
+                val current = prefs.getContentBlockConfig()
+                if (checked || !current.needsFrictionForScheduleWeakening()) {
+                    replaceScheduleWindow(win.id) { it.copy(enabled = checked) }
+                    return@setOnCheckedChangeListener
+                }
+                setSwitchSilently(swEnabled, true)
+                onRequestFriction(
+                    context.getString(R.string.content_block_schedule_dialog_disable_win_title, rangeLabel),
+                    context.getString(R.string.content_block_schedule_dialog_disable_win_subtitle),
+                    current.effectiveFrictionConfig()
+                ) { reason ->
+                    replaceScheduleWindow(win.id) { it.copy(enabled = false) }
+                    recordFrictionLog("Tắt khung giờ chặn nội dung $rangeLabel", reason)
+                }
+            }
+
+            btnRemove.setOnClickListener {
+                val current = prefs.getContentBlockConfig()
+                if (!current.needsFrictionForScheduleWeakening()) {
+                    updateConfig { cfg -> cfg.copy(scheduleWindows = cfg.scheduleWindows.filterNot { it.id == win.id }) }
+                    return@setOnClickListener
+                }
+                onRequestFriction(
+                    context.getString(R.string.content_block_schedule_dialog_remove_title, rangeLabel),
+                    context.getString(R.string.content_block_schedule_dialog_remove_subtitle),
+                    current.effectiveFrictionConfig()
+                ) { reason ->
+                    updateConfig { cfg -> cfg.copy(scheduleWindows = cfg.scheduleWindows.filterNot { it.id == win.id }) }
+                    recordFrictionLog("Xóa khung giờ chặn nội dung $rangeLabel", reason)
+                }
+            }
+
+            btnStart.setOnClickListener {
+                TimePickerDialog(context, { _, h, m ->
+                    if (h == win.startHour && m == win.startMinute) return@TimePickerDialog
+                    applyGuardedWindowEdit(win.id, rangeLabel) { it.copy(startHour = h, startMinute = m) }
+                }, win.startHour, win.startMinute, true).show()
+            }
+
+            btnEnd.setOnClickListener {
+                TimePickerDialog(context, { _, h, m ->
+                    if (h == win.endHour && m == win.endMinute) return@TimePickerDialog
+                    applyGuardedWindowEdit(win.id, rangeLabel) { it.copy(endHour = h, endMinute = m) }
+                }, win.endHour, win.endMinute, true).show()
+            }
+
+            ScheduleHelper.DAY_ORDER.forEach { dayConst ->
+                val chip = Chip(context).apply {
+                    text = dayShortLabel(dayConst)
+                    isCheckable = true
+                    isChecked = dayConst in win.activeDays
+                    setEnsureMinTouchTargetSize(true)
+                    setOnClickListener {
+                        val removingDay = dayConst in win.activeDays
+                        if (removingDay && win.activeDays.size <= 1) {
+                            isChecked = true
+                            Toast.makeText(context, R.string.content_block_schedule_toast_empty_days, Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        val nextDays = if (removingDay) win.activeDays - dayConst else win.activeDays + dayConst
+                        val current = prefs.getContentBlockConfig()
+                        if (!removingDay || !current.needsFrictionForScheduleWeakening()) {
+                            replaceScheduleWindow(win.id) { it.copy(activeDays = nextDays) }
+                        } else {
+                            isChecked = true
+                            onRequestFriction(
+                                context.getString(R.string.content_block_schedule_dialog_edit_title),
+                                context.getString(R.string.content_block_schedule_dialog_edit_subtitle, rangeLabel),
+                                current.effectiveFrictionConfig()
+                            ) { reason ->
+                                replaceScheduleWindow(win.id) { it.copy(activeDays = nextDays) }
+                                recordFrictionLog("Bớt ngày trong khung giờ chặn $rangeLabel", reason)
+                            }
+                        }
+                    }
+                }
+                chipGroupDays.addView(chip)
+            }
+
+            container.addView(itemView)
+        }
+    }
+
+    private fun applyGuardedWindowEdit(
+        windowId: String,
+        rangeLabel: String,
+        transform: (ScheduleWindow) -> ScheduleWindow
+    ) {
+        val current = prefs.getContentBlockConfig()
+        if (!current.needsFrictionForScheduleWeakening()) {
+            replaceScheduleWindow(windowId, transform)
+            return
+        }
+        onRequestFriction(
+            context.getString(R.string.content_block_schedule_dialog_edit_title),
+            context.getString(R.string.content_block_schedule_dialog_edit_subtitle, rangeLabel),
+            current.effectiveFrictionConfig()
+        ) { reason ->
+            replaceScheduleWindow(windowId, transform)
+            recordFrictionLog("Chỉnh khung giờ chặn nội dung $rangeLabel", reason)
+        }
+    }
+
+    private fun replaceScheduleWindow(
+        windowId: String,
+        transform: (ScheduleWindow) -> ScheduleWindow
+    ) {
+        updateConfig { cfg ->
+            cfg.copy(
+                scheduleWindows = cfg.scheduleWindows.map { w ->
+                    if (w.id == windowId) transform(w) else w
+                }
+            )
+        }
+    }
+
+    private fun dayShortLabel(dayConst: Int): String = when (dayConst) {
+        Calendar.MONDAY -> "T2"
+        Calendar.TUESDAY -> "T3"
+        Calendar.WEDNESDAY -> "T4"
+        Calendar.THURSDAY -> "T5"
+        Calendar.FRIDAY -> "T6"
+        Calendar.SATURDAY -> "T7"
+        Calendar.SUNDAY -> "CN"
+        else -> "?"
     }
 }

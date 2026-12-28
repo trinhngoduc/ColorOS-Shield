@@ -4,6 +4,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.ArrayDeque
+import java.util.Calendar
 import java.util.Locale
 
 enum class ContentBlockAction(val key: String) {
@@ -29,13 +30,31 @@ data class ContentBlockConfig(
     val customBlockedDomains: List<String> = emptyList(),
     val action: ContentBlockAction = ContentBlockAction.BACK,
     val disableFrictionEnabled: Boolean = true,
-    val disableFrictionLevel: FrictionLevel = FrictionLevel.MEDIUM
+    val disableFrictionLevel: FrictionLevel = FrictionLevel.MEDIUM,
+    val scheduleEnabled: Boolean = false,
+    val scheduleWindows: List<ScheduleWindow> = emptyList()
 ) {
     fun effectiveFrictionConfig(): GroupFrictionConfig =
         GroupFrictionConfig.defaultFor(disableFrictionLevel, lockDuringStrict = false)
 
     fun needsFrictionToLowerLevel(nextLevel: FrictionLevel): Boolean =
         disableFrictionEnabled && nextLevel.severity < disableFrictionLevel.severity
+
+    fun needsFrictionForScheduleWeakening(): Boolean =
+        disableFrictionEnabled && hasAnyEnabled()
+
+    fun activeScheduleWindow(calendar: Calendar = Calendar.getInstance()): ScheduleWindow? {
+        if (!scheduleEnabled) return null
+        return scheduleWindows.firstOrNull { ScheduleHelper.isWithinWindow(it, calendar) }
+    }
+
+    fun isScheduleActiveNow(calendar: Calendar = Calendar.getInstance()): Boolean {
+        if (!scheduleEnabled) return true
+        return scheduleWindows.any { ScheduleHelper.isWithinWindow(it, calendar) }
+    }
+
+    fun isActiveNow(calendar: Calendar = Calendar.getInstance()): Boolean =
+        hasAnyEnabled() && isScheduleActiveNow(calendar)
     fun hasInAppEnabled(): Boolean =
         blockYoutubeShorts || blockFacebookReels || blockInstagramReels || blockZaloVideo
 
@@ -52,6 +71,26 @@ data class ContentBlockConfig(
         val domains = JSONArray().apply {
             customBlockedDomains.forEach { put(it) }
         }
+        val windowsArr = JSONArray().apply {
+            scheduleWindows.take(ContentBlocker.MAX_SCHEDULE_WINDOWS).forEach { win ->
+                put(
+                    JSONObject().apply {
+                        put("id", win.id)
+                        put("startHour", win.startHour.coerceIn(0, 23))
+                        put("startMinute", win.startMinute.coerceIn(0, 59))
+                        put("endHour", win.endHour.coerceIn(0, 23))
+                        put("endMinute", win.endMinute.coerceIn(0, 59))
+                        put("enabled", win.enabled)
+                        put(
+                            "activeDays",
+                            JSONArray().apply {
+                                win.activeDays.sorted().forEach { put(it) }
+                            }
+                        )
+                    }
+                )
+            }
+        }
         return JSONObject().apply {
             put("blockYoutubeShorts", blockYoutubeShorts)
             put("blockFacebookReels", blockFacebookReels)
@@ -65,6 +104,8 @@ data class ContentBlockConfig(
             put("action", action.key)
             put("disableFrictionEnabled", disableFrictionEnabled)
             put("disableFrictionLevel", disableFrictionLevel.key)
+            put("scheduleEnabled", scheduleEnabled)
+            put("scheduleWindows", windowsArr)
         }.toString()
     }
 
@@ -83,6 +124,40 @@ data class ContentBlockConfig(
                 } else {
                     emptyList()
                 }
+                val windowsArr = obj.optJSONArray("scheduleWindows")
+                val windows = if (windowsArr != null) {
+                    buildList(windowsArr.length()) {
+                        for (i in 0 until windowsArr.length()) {
+                            val w = windowsArr.optJSONObject(i) ?: continue
+                            val daysArr = w.optJSONArray("activeDays")
+                            val days = if (daysArr != null) {
+                                buildSet {
+                                    for (j in 0 until daysArr.length()) {
+                                        val d = daysArr.optInt(j, -1)
+                                        if (d in Calendar.SUNDAY..Calendar.SATURDAY) add(d)
+                                    }
+                                }
+                            } else {
+                                ScheduleHelper.DAY_ORDER.toSet()
+                            }
+                            add(
+                                ScheduleWindow(
+                                    id = w.optString("id").ifBlank { "cw_${i + 1}" },
+                                    startHour = w.optInt("startHour", 8).coerceIn(0, 23),
+                                    startMinute = w.optInt("startMinute", 0).coerceIn(0, 59),
+                                    endHour = w.optInt("endHour", 22).coerceIn(0, 23),
+                                    endMinute = w.optInt("endMinute", 0).coerceIn(0, 59),
+                                    activeDays = days,
+                                    strictDuringWindow = false,
+                                    action = WindowAction.MINDFUL,
+                                    enabled = w.optBoolean("enabled", true)
+                                )
+                            )
+                        }
+                    }.take(ContentBlocker.MAX_SCHEDULE_WINDOWS)
+                } else {
+                    emptyList()
+                }
                 ContentBlockConfig(
                     blockYoutubeShorts = obj.optBoolean("blockYoutubeShorts", false),
                     blockFacebookReels = obj.optBoolean("blockFacebookReels", false),
@@ -95,7 +170,9 @@ data class ContentBlockConfig(
                     customBlockedDomains = domains,
                     action = ContentBlockAction.fromKey(obj.optString("action")),
                     disableFrictionEnabled = obj.optBoolean("disableFrictionEnabled", true),
-                    disableFrictionLevel = FrictionLevel.fromKey(obj.optString("disableFrictionLevel"))
+                    disableFrictionLevel = FrictionLevel.fromKey(obj.optString("disableFrictionLevel")),
+                    scheduleEnabled = obj.optBoolean("scheduleEnabled", false),
+                    scheduleWindows = windows
                 )
             } catch (_: Exception) {
                 ContentBlockConfig()
@@ -121,6 +198,21 @@ data class ContentBlockHit(
 object ContentBlocker {
 
     const val MAX_CUSTOM_DOMAINS = 40
+    const val MAX_SCHEDULE_WINDOWS = 10
+
+    fun defaultScheduleWindow(id: String = "cw_${System.currentTimeMillis()}"): ScheduleWindow =
+        ScheduleWindow(
+            id = id,
+            startHour = 8,
+            startMinute = 0,
+            endHour = 22,
+            endMinute = 0,
+            activeDays = ScheduleHelper.DAY_ORDER.toSet(),
+            strictDuringWindow = false,
+            action = WindowAction.MINDFUL,
+            enabled = true
+        )
+
     private const val MAX_SCAN_NODES = 72
     private const val EXTENDED_MAX_SCAN_NODES = 140
     private const val MAX_SCAN_DEPTH = 9

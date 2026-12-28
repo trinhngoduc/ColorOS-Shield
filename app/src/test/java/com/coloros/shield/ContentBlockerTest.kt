@@ -165,4 +165,67 @@ class ContentBlockerTest {
         val disabledCfg = defaultCfg.copy(disableFrictionEnabled = false, disableFrictionLevel = FrictionLevel.EXTREME)
         assertFalse(disabledCfg.needsFrictionToLowerLevel(FrictionLevel.GENTLE))
     }
+
+    @Test
+    fun schedule_evaluatesRegularOvernightAndDisabledWindows() {
+        fun calAt(dayOfWeek: Int, hour: Int, minute: Int): java.util.Calendar {
+            return java.util.Calendar.getInstance().apply {
+                set(java.util.Calendar.DAY_OF_WEEK, dayOfWeek)
+                set(java.util.Calendar.HOUR_OF_DAY, hour)
+                set(java.util.Calendar.MINUTE, minute)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+        }
+
+        val alwaysOn = ContentBlockConfig(blockYoutubeShorts = true, scheduleEnabled = false)
+        assertTrue(alwaysOn.isScheduleActiveNow(calAt(java.util.Calendar.MONDAY, 3, 0)))
+        assertTrue(alwaysOn.isActiveNow(calAt(java.util.Calendar.MONDAY, 3, 0)))
+
+        val morningWin = ScheduleWindow(
+            id = "w1",
+            startHour = 8,
+            startMinute = 0,
+            endHour = 12,
+            endMinute = 0,
+            activeDays = setOf(java.util.Calendar.MONDAY, java.util.Calendar.TUESDAY),
+            enabled = true
+        )
+        val nightWin = ScheduleWindow(
+            id = "w2",
+            startHour = 22,
+            startMinute = 0,
+            endHour = 7,
+            endMinute = 0,
+            activeDays = setOf(java.util.Calendar.SUNDAY),
+            enabled = true
+        )
+        val disabledWin = ScheduleWindow(
+            id = "w3",
+            startHour = 0,
+            startMinute = 0,
+            endHour = 23,
+            endMinute = 59,
+            activeDays = ScheduleHelper.DAY_ORDER.toSet(),
+            enabled = false
+        )
+        val scheduled = ContentBlockConfig(
+            blockYoutubeShorts = true,
+            scheduleEnabled = true,
+            scheduleWindows = listOf(morningWin, nightWin, disabledWin)
+        )
+
+        assertTrue(scheduled.isActiveNow(calAt(java.util.Calendar.MONDAY, 9, 30)))
+        assertFalse(scheduled.isActiveNow(calAt(java.util.Calendar.MONDAY, 13, 0)))
+        assertFalse(scheduled.isActiveNow(calAt(java.util.Calendar.WEDNESDAY, 9, 30)))
+        // Qua đêm: Chủ nhật 23:00 và sáng thứ Hai 06:30 đều thuộc khung của Chủ nhật
+        assertTrue(scheduled.isActiveNow(calAt(java.util.Calendar.SUNDAY, 23, 0)))
+        assertTrue(scheduled.isActiveNow(calAt(java.util.Calendar.MONDAY, 6, 30)))
+        assertFalse(scheduled.isActiveNow(calAt(java.util.Calendar.MONDAY, 7, 15)))
+        // Không có mục chặn nào bật -> luôn false kể cả trong khung giờ
+        val noRules = scheduled.copy(blockYoutubeShorts = false)
+        assertFalse(noRules.isActiveNow(calAt(java.util.Calendar.MONDAY, 9, 30)))
+        assertFalse(noRules.needsFrictionForScheduleWeakening())
+        assertTrue(scheduled.needsFrictionForScheduleWeakening())
+    }
 }

@@ -68,7 +68,7 @@ class AppBlockerService : AccessibilityService() {
             return@Runnable
         }
         val config = contentBlockConfig
-        if (!config.hasAnyEnabled()) return@Runnable
+        if (!config.isActiveNow()) return@Runnable
         val targetPkg = lastContentCheckPkg
         if (!ContentBlocker.isMonitoredPackage(targetPkg, config)) return@Runnable
         val nowMs = System.currentTimeMillis()
@@ -252,7 +252,7 @@ class AppBlockerService : AccessibilityService() {
                 return
             }
             val config = contentBlockConfig
-            if (!config.hasAnyEnabled() || !ContentBlocker.isMonitoredPackage(eventPkg, config)) {
+            if (!config.isActiveNow() || !ContentBlocker.isMonitoredPackage(eventPkg, config)) {
                 return
             }
             scheduleContentCheck(eventPkg)
@@ -312,7 +312,7 @@ class AppBlockerService : AccessibilityService() {
 
         val appGroups = prefs.getAppGroups()
         val hasAppRules = appGroups.isNotEmpty() || prefs.getBlockedPackages().isNotEmpty()
-        val hasContentRules = contentBlockConfig.hasAnyEnabled()
+        val hasContentRules = contentBlockConfig.isActiveNow()
         if (!hasAppRules && !hasContentRules) {
             return
         }
@@ -502,7 +502,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (!BlockerActivity.isActive && contentBlockConfig.hasAnyEnabled()) {
+        if (!BlockerActivity.isActive && contentBlockConfig.isActiveNow()) {
             checkContentBlockInWindows(currentWindows, nowMs)
         }
     }
@@ -513,7 +513,7 @@ class AppBlockerService : AccessibilityService() {
         onlyPackage: String? = null
     ): Boolean {
         val config = contentBlockConfig
-        if (!config.hasAnyEnabled()) return false
+        if (!config.isActiveNow()) return false
         if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return false
 
         for (window in currentWindows) {

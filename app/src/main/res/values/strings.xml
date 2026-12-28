@@ -452,4 +452,25 @@
     <string name="content_block_friction_toast_removed_domain">Đã xóa chặn %1$s.</string>
     <string name="content_block_friction_toast_friction_off">Đã tắt khóa ma sát cho mục Chặn nội dung ngắn &amp; Web.</string>
     <string name="content_block_friction_toast_level_updated">Đã đổi mức ma sát thành: %1$s.</string>
+    <string name="content_block_badge_outside_schedule">Ngoài giờ</string>
+    <string name="content_block_schedule_title">Lịch bật/tắt tự động</string>
+    <string name="content_block_schedule_desc">Chỉ chặn Shorts/Reels/Web trong các khung giờ đã chọn (hỗ trợ qua đêm như 22:00–07:00). Tắt lịch = chặn 24/7.</string>
+    <string name="content_block_schedule_active_now">Đang trong khung giờ bật chặn (%1$s).</string>
+    <string name="content_block_schedule_inactive_now">Đang ngoài khung giờ — tạm ngưng chặn Shorts/Reels/Web.</string>
+    <string name="content_block_schedule_empty_windows">Chưa có khung giờ nào — tạm ngưng chặn. Nhấn + Thêm khung giờ để bật.</string>
+    <string name="content_block_schedule_add_window">+ Thêm khung giờ</string>
+    <string name="content_block_schedule_window_title">Khung %1$d</string>
+    <string name="content_block_schedule_window_toggle_desc">Bật hoặc tắt khung giờ này</string>
+    <string name="content_block_schedule_dialog_enable_title">Bật lịch giới hạn giờ chặn?</string>
+    <string name="content_block_schedule_dialog_enable_subtitle">Ngoài các khung giờ đã chọn, Shorts/Reels/Web sẽ được mở tự do.</string>
+    <string name="content_block_schedule_dialog_edit_title">Chỉnh lịch chặn?</string>
+    <string name="content_block_schedule_dialog_edit_subtitle">Hoàn tất đủ các bước để thay đổi khung giờ %1$s.</string>
+    <string name="content_block_schedule_dialog_remove_title">Xóa khung giờ %1$s?</string>
+    <string name="content_block_schedule_dialog_remove_subtitle">Khung giờ này sẽ không còn tự bật chặn nữa.</string>
+    <string name="content_block_schedule_dialog_disable_win_title">Tắt khung giờ %1$s?</string>
+    <string name="content_block_schedule_dialog_disable_win_subtitle">Khung giờ này sẽ tạm ngưng tự bật chặn.</string>
+    <string name="content_block_schedule_toast_limit">Tối đa 10 khung giờ cho mục Chặn nội dung ngắn &amp; Web.</string>
+    <string name="content_block_schedule_toast_empty_days">Mỗi khung giờ cần chọn ít nhất 1 ngày.</string>
+    <string name="content_block_schedule_toast_enabled">Đã bật lịch tắt/bật tự động.</string>
+    <string name="content_block_schedule_toast_disabled">Đã tắt lịch — chuyển về chặn 24/7.</string>
 </resources>
