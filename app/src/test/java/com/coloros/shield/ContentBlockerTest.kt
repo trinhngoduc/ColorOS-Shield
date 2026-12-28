@@ -444,19 +444,29 @@ class ContentBlockerTest {
             )
         )
 
-        // News Feed có ô "Bạn đang nghĩ gì?" hoặc khung "Viết bình luận..." -> KHÔNG chặn nhầm
-        assertFalse(
+        // Mở Reels trực tiếp từ Trang chủ (nền vẫn còn "Bạn đang nghĩ gì?" hoặc đáy có "Viết bình luận...")
+        // nhưng rõ cột dọc 4 nút/số đếm bên phải -> VẪN CHẶN
+        assertTrue(
             ContentBlocker.isFacebookReelsSignal(
                 viewIds = emptyList(),
                 labels = listOf("Bạn đang nghĩ gì?", "Toàn màn hình"),
                 rightRailSignal = shot1Signal
             )
         )
-        assertFalse(
+        assertTrue(
             ContentBlocker.isFacebookReelsSignal(
                 viewIds = emptyList(),
                 labels = listOf("Viết bình luận..."),
                 rightRailSignal = shot2Signal
+            )
+        )
+
+        // Tín hiệu yếu (chỉ 2 số đếm) kèm guard Bảng tin/Bình luận -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isFacebookReelsSignal(
+                viewIds = emptyList(),
+                labels = listOf("Bạn đang nghĩ gì?", "Toàn màn hình"),
+                rightRailSignal = partialSignal
             )
         )
 

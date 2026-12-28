@@ -219,10 +219,10 @@ object ContentBlocker {
 
     private const val MAX_SCAN_NODES = 72
     private const val EXTENDED_MAX_SCAN_NODES = 180
-    private const val FACEBOOK_MAX_SCAN_NODES = 260
+    private const val FACEBOOK_MAX_SCAN_NODES = 380
     private const val MAX_SCAN_DEPTH = 9
     private const val EXTENDED_MAX_SCAN_DEPTH = 15
-    private const val FACEBOOK_MAX_SCAN_DEPTH = 18
+    private const val FACEBOOK_MAX_SCAN_DEPTH = 22
 
     val YOUTUBE_PACKAGES: Set<String> = setOf(
         "com.google.android.youtube",
@@ -1294,6 +1294,14 @@ object ContentBlocker {
                 hasRailSecondaryLabel = true
             }
         }
+        // Cột nút dọc bên phải đặc trưng của Reels/Video mới (khi mở từ Bảng tin, Facebook thường giữ
+        // "Bạn đang nghĩ gì?" ở nền hoặc thanh "Thêm/Viết bình luận..." ở đáy nên KHÔNG để guard chặn tín hiệu mạnh này).
+        if (rightRailSignal.alignedActionTypes.size >= 2) {
+            return true
+        }
+        if (rightRailSignal.alignedCounterCount >= 3) {
+            return true
+        }
         if (hasNonReelsGuard) {
             return false
         }
@@ -1301,13 +1309,6 @@ object ContentBlocker {
             return true
         }
         if (hasStrongLabel && hasSupportLabel) {
-            return true
-        }
-        // Cột nút dọc bên phải đặc trưng của Reels/Video mới trên Facebook (không có chữ "Reels").
-        if (rightRailSignal.alignedActionTypes.size >= 2) {
-            return true
-        }
-        if (rightRailSignal.alignedCounterCount >= 3) {
             return true
         }
         if (rightRailSignal.alignedCounterCount >= 2 && hasRailSecondaryLabel) {
@@ -1675,11 +1676,16 @@ object ContentBlocker {
                                     val centerXRatio = centerX / screenWidthPx
                                     val topRatio = boundsRect.top.toFloat() / screenHeightPx
                                     val bottomRatio = boundsRect.bottom.toFloat() / screenHeightPx
-                                    if (centerXRatio >= 0.78f &&
-                                        widthRatio <= 0.35f &&
-                                        heightRatio <= 0.22f &&
-                                        topRatio >= 0.38f &&
-                                        bottomRatio <= 0.96f
+                                    val onScreen = boundsRect.right > 0 &&
+                                        boundsRect.left < screenWidthPx &&
+                                        boundsRect.bottom > 0 &&
+                                        boundsRect.top < screenHeightPx
+                                    if (onScreen &&
+                                        centerXRatio >= 0.76f &&
+                                        widthRatio <= 0.36f &&
+                                        heightRatio <= 0.24f &&
+                                        topRatio >= 0.34f &&
+                                        bottomRatio <= 0.98f
                                     ) {
                                         facebookRailNodes.add(
                                             FacebookRailNode(

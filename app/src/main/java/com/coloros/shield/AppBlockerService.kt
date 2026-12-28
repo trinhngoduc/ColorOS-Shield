@@ -329,6 +329,53 @@ class AppBlockerService : AccessibilityService() {
         val windowBounds = Rect()
         val smartExclude = prefs.isSmartExcludeSubAppsEnabled()
         val isCompanionBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
+        var systemShadeCovering = false
+
+        // Ưu tiên phát hiện thanh thông báo / trung tâm điều khiển / màn khóa đang phủ màn hình
+        // để không bao giờ bật bảng chặn đè lên khi người dùng kéo thông báo xuống.
+        for (window in currentWindows) {
+            if (window.type == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                var sysRoot: AccessibilityNodeInfo? = null
+                try {
+                    sysRoot = window.root
+                    val sysPkg = sysRoot?.packageName?.toString()
+                    window.getBoundsInScreen(windowBounds)
+                    if (WindowVisibilityGuard.isSystemShadeCoveringScreen(
+                            isSystemWindow = true,
+                            packageName = sysPkg,
+                            left = windowBounds.left,
+                            top = windowBounds.top,
+                            right = windowBounds.right,
+                            bottom = windowBounds.bottom,
+                            screenWidth = screenW,
+                            screenHeight = screenH
+                        )
+                    ) {
+                        systemShadeCovering = true
+                        break
+                    }
+                } catch (_: Throwable) {
+                    // Bỏ qua lỗi đọc cửa sổ hệ thống tạm thời.
+                } finally {
+                    recycleNodeSafely(sysRoot)
+                }
+            }
+        }
+        if (systemShadeCovering) {
+            return
+        }
+
+        data class WindowCandidate(
+            val rulePkg: String,
+            val observedPkg: String,
+            val isFloating: Boolean,
+            val isActiveOrFocused: Boolean,
+            val strictNow: Boolean,
+            val unlockedNow: Boolean
+        )
+
+        val candidates = ArrayList<WindowCandidate>(4)
+        val activeFullScreenPackages = HashSet<String>(4)
         var matchedRulePackage: String? = null
         var matchedObservedPackage: String? = null
         var matchedIsFloating = false
@@ -342,6 +389,21 @@ class AppBlockerService : AccessibilityService() {
             }
             appWindowCount++
 
+            window.getBoundsInScreen(windowBounds)
+            val meaningfullyVisible = WindowVisibilityGuard.isWindowMeaningfullyVisible(
+                windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
+                screenW, screenH
+            )
+            if (!meaningfullyVisible) {
+                // Bỏ qua cửa sổ ẩn/ngoài mép (ví dụ màn Google Discover -1 của ColorOS nằm ngoài màn hình).
+                continue
+            }
+            val isFloating = FloatingWindowCloser.isLikelyFloatingWindowBounds(
+                windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
+                screenW, screenH
+            )
+            val isActiveOrFocused = window.isActive || window.isFocused
+
             var rootNode: AccessibilityNodeInfo? = null
             try {
                 rootNode = window.root
@@ -349,8 +411,8 @@ class AppBlockerService : AccessibilityService() {
                     sawNullRootAppWindow = true
                 } else {
                     val pkg = rootNode.packageName?.toString()
-                    if (pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
-                        sawGoogleHostWindow = true
+                    if (!pkg.isNullOrBlank() && pkg != packageName && !isFloating && isActiveOrFocused) {
+                        activeFullScreenPackages.add(pkg)
                     }
                     val rulePkg = if (!pkg.isNullOrBlank() && pkg != packageName) {
                         SystemGuardPackages.resolveEffectiveRulePackage(pkg, isCompanionBlocked)
@@ -358,27 +420,28 @@ class AppBlockerService : AccessibilityService() {
                     val candidateGroup = rulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
                     val strictNow = candidateGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(candidateGroup, nowMs)
                     val unlockedNow = rulePkg != null && prefs.isTemporarilyUnlocked(rulePkg, nowMs)
-                    if (rulePkg != null && candidateGroup != null && (strictNow || !unlockedNow)) {
-                        val exemptSharedHost = smartExclude &&
-                            rulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
-                            sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
-                        if (!exemptSharedHost) {
-                            if (strictNow && unlockedNow) {
-                                prefs.revokeTimedSession(rulePkg, nowMs)
-                            }
-                            window.getBoundsInScreen(windowBounds)
-                            val isFloating = FloatingWindowCloser.isLikelyFloatingWindowBounds(
-                                windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
-                                screenW, screenH
+                    val exemptSharedHost = rulePkg != null &&
+                        candidateGroup != null &&
+                        (strictNow || !unlockedNow) &&
+                        smartExclude &&
+                        rulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                        sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
+
+                    if (pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE && (isFloating || isActiveOrFocused || activeFullScreenPackages.isEmpty())) {
+                        sawGoogleHostWindow = true
+                    }
+
+                    if (rulePkg != null && pkg != null && candidateGroup != null && (strictNow || !unlockedNow) && !exemptSharedHost) {
+                        candidates.add(
+                            WindowCandidate(
+                                rulePkg = rulePkg,
+                                observedPkg = pkg,
+                                isFloating = isFloating,
+                                isActiveOrFocused = isActiveOrFocused,
+                                strictNow = strictNow,
+                                unlockedNow = unlockedNow
                             )
-                            // Ưu tiên xử lý cửa sổ nổi trước (vì nó vẽ đè được lên cả BlockerActivity).
-                            if (matchedRulePackage == null || (isFloating && !matchedIsFloating)) {
-                                matchedRulePackage = rulePkg
-                                matchedObservedPackage = pkg
-                                matchedIsFloating = isFloating
-                                if (matchedIsFloating) break
-                            }
-                        }
+                        )
                     }
                 }
             } catch (t: Throwable) {
@@ -389,12 +452,34 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
+        for (candidate in candidates) {
+            if (WindowVisibilityGuard.shouldSkipCoveredFullScreenWindow(
+                    isFloating = candidate.isFloating,
+                    isActiveOrFocused = candidate.isActiveOrFocused,
+                    activeFullScreenPackages = activeFullScreenPackages,
+                    observedPackage = candidate.observedPkg
+                )
+            ) {
+                continue
+            }
+            if (candidate.strictNow && candidate.unlockedNow) {
+                prefs.revokeTimedSession(candidate.rulePkg, nowMs)
+            }
+            // Ưu tiên xử lý cửa sổ nổi trước (vì nó vẽ đè được lên cả BlockerActivity).
+            if (matchedRulePackage == null || (candidate.isFloating && !matchedIsFloating)) {
+                matchedRulePackage = candidate.rulePkg
+                matchedObservedPackage = candidate.observedPkg
+                matchedIsFloating = candidate.isFloating
+                if (matchedIsFloating) break
+            }
+        }
+
         // Nếu BlockerActivity đang phủ toàn màn hình và KHÔNG có cửa sổ nổi bị chặn nào đè lên -> bỏ qua để tránh chớp.
         if (BlockerActivity.isActive && !matchedIsFloating) {
             return
         }
 
-        if (matchedRulePackage == null && !BlockerActivity.isActive && (sawNullRootAppWindow || appWindowCount == 0)) {
+        if (matchedRulePackage == null && !BlockerActivity.isActive && activeFullScreenPackages.isEmpty() && (sawNullRootAppWindow || appWindowCount == 0)) {
             if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
                 if (eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
                     sawGoogleHostWindow = true
