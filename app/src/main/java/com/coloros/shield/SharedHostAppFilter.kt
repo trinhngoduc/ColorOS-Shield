@@ -46,7 +46,8 @@ object SharedHostAppFilter {
     )
 
     private val LENS_CLASS_MARKERS = listOf(
-        ".lens.", "lensactivity", "lens.ui", "lens_ui", "lensoverlay", "ar.lens"
+        ".lens.", "lensactivity", "lens.ui", "lens_ui", "lensoverlay", "ar.lens",
+        "googlelens", "lensentrypoint", "lensview", "lens_main", "lens_search", "visualsearch"
     )
 
     private val CIRCLE_TO_SEARCH_MARKERS = listOf(
@@ -84,7 +85,8 @@ object SharedHostAppFilter {
     )
 
     private val LENS_VIEW_ID_MARKERS = listOf(
-        "lens_viewfinder", "lens_camera", "lens_overlay", "lens_root", "lens_shutter"
+        "lens_viewfinder", "lens_camera", "lens_overlay", "lens_root", "lens_shutter",
+        "lens_search", "lens_container", "visual_search"
     )
 
     private val OMNIENT_VIEW_ID_MARKERS = listOf(

@@ -189,7 +189,9 @@ data class ContentBlockHit(
     val ruleKey: String,
     val displayTitle: String,
     val isWeb: Boolean,
-    val detail: String
+    val detail: String,
+    val groupName: String = "",
+    val isStrict: Boolean = false
 )
 
 /**
@@ -280,6 +282,19 @@ object ContentBlocker {
         "mark.via.gp",
         "org.cromite.cromite"
     )
+
+    // Trình duyệt tích hợp bên trong các app chat/mạng xã hội (mở link gửi qua tin nhắn!).
+    val IN_APP_BROWSER_PACKAGES: Set<String> = setOf(
+        "com.facebook.orca",
+        "com.facebook.mlite",
+        "com.zing.zalo",
+        "com.instagram.android",
+        "com.facebook.katana",
+        "org.telegram.messenger",
+        "org.telegram.messenger.web"
+    )
+
+    val ALL_WEB_PACKAGES: Set<String> = BROWSER_PACKAGES + IN_APP_BROWSER_PACKAGES
 
     // --- Dấu hiệu trình phát video ngắn (chỉ khớp trong trình phát, không khớp tab/kệ ở trang chủ) ---
     private val YOUTUBE_SHORTS_PLAYER_VIEW_IDS = listOf(
@@ -579,6 +594,30 @@ object ContentBlocker {
         "like"
     )
 
+    // Dấu hiệu màn phát toàn màn hình Zalo Video mở từ tab Khám phá → Zalo Video
+    // (không còn tiêu đề "Zalo Video" hay dải chip chuyên mục).
+    private val ZALO_VIDEO_FOR_YOU_EXACT_LABELS = setOf(
+        "cho bạn",
+        "dành cho bạn",
+        "for you"
+    )
+
+    private val ZALO_VIDEO_FOLLOW_EXACT_LABELS = setOf(
+        "theo dõi",
+        "đang theo dõi",
+        "đã theo dõi",
+        "following",
+        "follow"
+    )
+
+    private val ZALO_VIDEO_COMMENT_COMPOSER_MARKERS = listOf(
+        "nhập bình luận",
+        "viết bình luận",
+        "thêm bình luận",
+        "write a comment",
+        "add a comment"
+    )
+
     // --- Shopee Video (tránh tuyệt đối chặn nhầm Trang chủ có thẻ xem trước "SHOPEE VIDEO >", Giỏ hàng, Sản phẩm, Chat) ---
     private val SHOPEE_VIDEO_PLAYER_VIEW_IDS = listOf(
         "sv_player",
@@ -669,14 +708,77 @@ object ContentBlocker {
         "youtube.com"
     )
 
-    fun isMonitoredPackage(pkg: String?, config: ContentBlockConfig): Boolean {
-        if (pkg.isNullOrBlank() || !config.hasAnyEnabled()) return false
+    private val WEB_HOST_ALIASES: Map<String, List<String>> = mapOf(
+        "facebook.com" to FACEBOOK_WEB_HOSTS
+    )
+
+    private val IN_APP_BROWSER_ID_MARKERS = listOf(
+        "iab_",
+        "in_app_browser",
+        "webview",
+        "browser_title",
+        "web_title",
+        "domain_text",
+        "secure_url",
+        "toolbar_subtitle",
+        "custom_tab",
+        "chrome_custom"
+    )
+
+    private val IN_APP_BROWSER_HOST_SUBTITLES = setOf(
+        "messenger",
+        "messenger lite",
+        "zalo",
+        "instagram",
+        "facebook",
+        "telegram",
+        "in-app browser",
+        "trình duyệt"
+    )
+
+    private val IN_APP_BROWSER_CLOSE_LABELS = setOf(
+        "đóng",
+        "close",
+        "dismiss",
+        "tắt",
+        "close browser",
+        "đóng trình duyệt",
+        "×",
+        "✕",
+        "✖"
+    )
+
+    private val IN_APP_BROWSER_OPEN_APP_LABELS = listOf(
+        "mở ứng dụng",
+        "open app",
+        "open in app",
+        "mở trong ứng dụng",
+        "open in browser",
+        "mở bằng trình duyệt",
+        "mở bằng chrome"
+    )
+
+    private val IN_APP_BROWSER_CHAT_COMPOSER_LABELS = listOf(
+        "nhập tin nhắn",
+        "nhắn tin",
+        "type a message",
+        "soạn tin nhắn",
+        "send a message"
+    )
+
+    fun isMonitoredPackage(
+        pkg: String?,
+        config: ContentBlockConfig,
+        hasGroupWebRules: Boolean = false
+    ): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        if (!config.hasAnyEnabled() && !hasGroupWebRules) return false
         return (config.blockYoutubeShorts && (pkg in YOUTUBE_PACKAGES || pkg in PURE_TUBER_PACKAGES)) ||
             (config.blockFacebookReels && pkg in FACEBOOK_PACKAGES) ||
             (config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES) ||
             (config.blockZaloVideo && pkg in ZALO_PACKAGES) ||
             (config.blockShopeeVideo && pkg in SHOPEE_PACKAGES) ||
-            (config.hasWebEnabled() && pkg in BROWSER_PACKAGES)
+            ((config.hasWebEnabled() || hasGroupWebRules) && pkg in ALL_WEB_PACKAGES)
     }
 
     /**
@@ -731,9 +833,23 @@ object ContentBlocker {
         val slashIndex = norm.indexOf('/')
         val ruleHost = if (slashIndex >= 0) norm.substring(0, slashIndex) else norm
         val rulePath = if (slashIndex >= 0) norm.substring(slashIndex) else ""
-        if (!hostMatches(host, ruleHost)) return false
+        val candidateHosts = WEB_HOST_ALIASES[ruleHost] ?: listOf(ruleHost)
+        if (candidateHosts.none { hostMatches(host, it) }) return false
         if (rulePath.isEmpty()) return true
         return path == rulePath || path.startsWith("$rulePath/")
+    }
+
+    /**
+     * Trả về true khi có dấu hiệu rõ ràng đang ở trình duyệt tích hợp trong app (Messenger/Zalo/Instagram/Telegram)
+     * thay vì màn hình chat bình thường.
+     */
+    fun isInAppBrowserHeaderSignal(
+        topBarDomainCandidates: Collection<String>,
+        hasChromeCue: Boolean,
+        hasChatComposer: Boolean
+    ): Boolean {
+        if (topBarDomainCandidates.isEmpty() || hasChatComposer) return false
+        return hasChromeCue
     }
 
     fun matchBlockedWebUrl(rawUrlText: String?, config: ContentBlockConfig): ContentBlockHit? {
@@ -1355,6 +1471,9 @@ object ContentBlocker {
         var hasZaloVideoHeader = false
         var hasPlayerStrongLabel = false
         var hasFeedMarker = false
+        var hasForYouTab = false
+        var hasFollowTabOrButton = false
+        var hasCommentComposer = false
         var categoryChipHits = 0
         val matchedCategories = mutableSetOf<String>()
         var supportHits = 0
@@ -1369,6 +1488,15 @@ object ContentBlocker {
             }
             if (ZALO_VIDEO_FEED_MARKERS.any { lower == it || lower.contains(it) }) {
                 hasFeedMarker = true
+            }
+            if (lower in ZALO_VIDEO_FOR_YOU_EXACT_LABELS) {
+                hasForYouTab = true
+            }
+            if (lower in ZALO_VIDEO_FOLLOW_EXACT_LABELS) {
+                hasFollowTabOrButton = true
+            }
+            if (ZALO_VIDEO_COMMENT_COMPOSER_MARKERS.any { lower.contains(it) }) {
+                hasCommentComposer = true
             }
             for (chip in ZALO_VIDEO_CATEGORY_CHIPS) {
                 if (lower == chip || (chip.length >= 4 && lower.startsWith(chip))) {
@@ -1385,6 +1513,13 @@ object ContentBlocker {
             return true
         }
         if (hasPlayerStrongLabel && (hasFeedMarker || supportHits >= 1)) {
+            return true
+        }
+        // Trường hợp mở trực tiếp trình phát Zalo Video từ Khám phá (có tab "Cho bạn" + ô "Nhập bình luận..." hoặc cặp "Cho bạn" + "Theo dõi").
+        if (hasForYouTab && (hasCommentComposer || (hasFollowTabOrButton && supportHits >= 1))) {
+            return true
+        }
+        if (hasForYouTab && hasFollowTabOrButton && labels.size >= 4) {
             return true
         }
         // Trường hợp đang phát video ngắn full màn hình hoặc cuộn sâu mất chữ "Zalo Video" nhưng còn rõ dải chip chuyên mục + "Cho bạn".
@@ -1498,9 +1633,11 @@ object ContentBlocker {
         root: AccessibilityNodeInfo?,
         config: ContentBlockConfig,
         screenWidthPx: Int = 0,
-        screenHeightPx: Int = 0
+        screenHeightPx: Int = 0,
+        groupWebMatcher: ((host: String, path: String) -> ContentBlockHit?)? = null
     ): ContentBlockHit? {
-        if (pkg.isNullOrBlank() || root == null || !isMonitoredPackage(pkg, config)) return null
+        val hasGroupWeb = groupWebMatcher != null
+        if (pkg.isNullOrBlank() || root == null || !isMonitoredPackage(pkg, config, hasGroupWeb)) return null
 
         val checkPureTuber = config.blockYoutubeShorts && pkg in PURE_TUBER_PACKAGES
         val checkYoutube = config.blockYoutubeShorts && (pkg in YOUTUBE_PACKAGES || checkPureTuber)
@@ -1508,9 +1645,20 @@ object ContentBlocker {
         val checkInstagram = config.blockInstagramReels && pkg in INSTAGRAM_PACKAGES
         val checkZalo = config.blockZaloVideo && pkg in ZALO_PACKAGES
         val checkShopee = config.blockShopeeVideo && pkg in SHOPEE_PACKAGES
-        val checkWeb = config.hasWebEnabled() && pkg in BROWSER_PACKAGES
+        val checkStandardBrowserWeb = (config.hasWebEnabled() || hasGroupWeb) && pkg in BROWSER_PACKAGES
+        val checkInAppBrowserWeb = (config.hasWebEnabled() || hasGroupWeb) && pkg in IN_APP_BROWSER_PACKAGES
+        val checkWeb = checkStandardBrowserWeb || checkInAppBrowserWeb
 
         if (!checkYoutube && !checkFacebook && !checkInstagram && !checkZalo && !checkShopee && !checkWeb) return null
+
+        fun matchWebHit(rawUrl: String?): ContentBlockHit? {
+            val (host, path) = parseBrowserUrl(rawUrl) ?: return null
+            if (groupWebMatcher != null) {
+                val groupHit = groupWebMatcher(host, path)
+                if (groupHit != null) return groupHit
+            }
+            return if (config.hasWebEnabled()) matchBlockedWebUrl(rawUrl, config) else null
+        }
 
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         val rootCopy = try {
@@ -1521,14 +1669,14 @@ object ContentBlocker {
         queue.add(rootCopy to 0)
 
         var visited = 0
-        val useExtendedScan = checkZalo || checkPureTuber || checkShopee || checkFacebook
+        val useExtendedScan = checkZalo || checkPureTuber || checkShopee || checkFacebook || checkInAppBrowserWeb
         val maxNodes = when {
-            checkFacebook -> FACEBOOK_MAX_SCAN_NODES
+            checkFacebook || checkInAppBrowserWeb -> FACEBOOK_MAX_SCAN_NODES
             useExtendedScan -> EXTENDED_MAX_SCAN_NODES
             else -> MAX_SCAN_NODES
         }
         val maxDepth = when {
-            checkFacebook -> FACEBOOK_MAX_SCAN_DEPTH
+            checkFacebook || checkInAppBrowserWeb -> FACEBOOK_MAX_SCAN_DEPTH
             useExtendedScan -> EXTENDED_MAX_SCAN_DEPTH
             else -> MAX_SCAN_DEPTH
         }
@@ -1536,7 +1684,7 @@ object ContentBlocker {
         val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram || checkShopee) ArrayList<String>(32) else null
         val collectedLabels = if (collectLabels) ArrayList<String>(48) else null
         val checkRightRail = checkPureTuber || checkShopee
-        val boundsRect = if ((checkRightRail || checkFacebook) && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
+        val boundsRect = if ((checkRightRail || checkFacebook || checkInAppBrowserWeb) && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
         var pureTuberShareCenterX = -1f
         var pureTuberShareCenterY = -1f
         var pureTuberHasRightEdgeShare = false
@@ -1545,6 +1693,9 @@ object ContentBlocker {
         var facebookReelsTabSelected = false
         val pureTuberCounterCenters = if (checkRightRail) ArrayList<Pair<Float, Float>>(8) else null
         val facebookRailNodes = if (checkFacebook && screenWidthPx > 0 && screenHeightPx > 0) ArrayList<FacebookRailNode>(16) else null
+        val inAppHeaderCandidates = if (checkInAppBrowserWeb) ArrayList<String>(4) else null
+        var inAppHasChromeCue = false
+        var inAppHasChatComposer = false
         val maxChildCount = if (useExtendedScan) 32 else 24
 
         try {
@@ -1552,7 +1703,7 @@ object ContentBlocker {
                 val (node, depth) = queue.removeFirst()
                 try {
                     visited++
-                    // Trong Zalo / Pure Tuber (dùng ViewPager/multi-tab), bỏ qua node ẩn ngoài màn hình
+                    // Trong Zalo / Pure Tuber / Messenger (dùng ViewPager/multi-tab), bỏ qua node ẩn ngoài màn hình
                     // để không bị tab vô hình chặn nhầm guard hoặc chiếm hết lượt quét node.
                     if (useExtendedScan && depth > 0) {
                         val visible = try {
@@ -1565,10 +1716,54 @@ object ContentBlocker {
 
                     val resId = node.viewIdResourceName
 
-                    if (checkWeb && isBrowserUrlBarViewId(resId) && !node.isFocused) {
-                        val urlText = node.text?.toString()
-                        val hit = matchBlockedWebUrl(urlText, config)
+                    if (checkStandardBrowserWeb && isBrowserUrlBarViewId(resId) && !node.isFocused) {
+                        val hit = matchWebHit(node.text?.toString())
                         if (hit != null) return hit
+                    }
+
+                    if (checkInAppBrowserWeb) {
+                        val resIdLower = resId?.lowercase(Locale.ROOT).orEmpty()
+                        if (resIdLower.isNotEmpty() && IN_APP_BROWSER_ID_MARKERS.any { resIdLower.contains(it) }) {
+                            inAppHasChromeCue = true
+                            val candidateUrl = node.text?.toString()
+                            val directHit = matchWebHit(candidateUrl)
+                            if (directHit != null) return directHit
+                        }
+                        val tRaw = node.text?.toString()?.trim().orEmpty()
+                        val dRaw = node.contentDescription?.toString()?.trim().orEmpty()
+                        val tLower = tRaw.lowercase(Locale.ROOT)
+                        val dLower = dRaw.lowercase(Locale.ROOT)
+                        if (IN_APP_BROWSER_OPEN_APP_LABELS.any { tLower == it || dLower == it }) {
+                            inAppHasChromeCue = true
+                        }
+                        if (IN_APP_BROWSER_CHAT_COMPOSER_LABELS.any { tLower.contains(it) || dLower.contains(it) }) {
+                            inAppHasChatComposer = true
+                        }
+                        if (boundsRect != null) {
+                            try {
+                                node.getBoundsInScreen(boundsRect)
+                                val topRatio = boundsRect.top.toFloat() / screenHeightPx
+                                val bottomRatio = boundsRect.bottom.toFloat() / screenHeightPx
+                                val centerYRatio = boundsRect.exactCenterY() / screenHeightPx
+                                val inTopHeader = topRatio >= 0f && bottomRatio <= 0.18f && centerYRatio <= 0.15f
+                                if (inTopHeader) {
+                                    if (tLower in IN_APP_BROWSER_HOST_SUBTITLES ||
+                                        dLower in IN_APP_BROWSER_HOST_SUBTITLES ||
+                                        tLower in IN_APP_BROWSER_CLOSE_LABELS ||
+                                        dLower in IN_APP_BROWSER_CLOSE_LABELS
+                                    ) {
+                                        inAppHasChromeCue = true
+                                    }
+                                    if (tRaw.isNotEmpty() && parseBrowserUrl(tRaw) != null) {
+                                        inAppHeaderCandidates?.add(tRaw)
+                                    } else if (dRaw.isNotEmpty() && parseBrowserUrl(dRaw) != null) {
+                                        inAppHeaderCandidates?.add(dRaw)
+                                    }
+                                }
+                            } catch (_: Throwable) {
+                                // Bỏ qua lỗi đọc tọa độ tạm thời.
+                            }
+                        }
                     }
 
                     if (checkZalo && isZaloVideoTabSelected(node)) {
@@ -1828,6 +2023,14 @@ object ContentBlocker {
                     isWeb = false,
                     detail = "Trình phát Reels"
                 )
+            }
+        }
+        if (checkInAppBrowserWeb && inAppHeaderCandidates != null &&
+            isInAppBrowserHeaderSignal(inAppHeaderCandidates, inAppHasChromeCue, inAppHasChatComposer)
+        ) {
+            for (candidate in inAppHeaderCandidates) {
+                val hit = matchWebHit(candidate)
+                if (hit != null) return hit
             }
         }
         if (checkZalo && collectedIds != null && collectedLabels != null) {

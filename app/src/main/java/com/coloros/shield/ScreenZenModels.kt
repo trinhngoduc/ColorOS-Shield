@@ -126,7 +126,8 @@ data class AppGroup(
     val schedule: ScheduleConfig,
     val friction: GroupFrictionConfig = GroupFrictionConfig.defaultFor(FrictionLevel.MEDIUM),
     val pausedUntilMs: Long = 0L,
-    val detoxUntilMs: Long = 0L
+    val detoxUntilMs: Long = 0L,
+    val blockedWebRules: Set<String> = emptySet()
 )
 
 data class OverlayLaunchData(
@@ -344,6 +345,49 @@ object ScheduleHelper {
         nowMs: Long = System.currentTimeMillis()
     ): AppGroup? {
         return findAllActiveGroupsForPackage(groups, packageName, nowMs).firstOrNull()
+    }
+
+    /**
+     * Liệt kê các nhóm đang có hiệu lực với tên miền/đường dẫn web tại thời điểm nowMs,
+     * sắp xếp từ chặt nhất -> nhẹ nhất: Detox > Chặn cứng > Nhắc nhở.
+     */
+    fun findAllActiveGroupsForWebRule(
+        groups: List<AppGroup>,
+        host: String,
+        path: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<Pair<AppGroup, String>> {
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val activeMatches = mutableListOf<Triple<Int, AppGroup, String>>()
+        for (group in groups) {
+            if (group.blockedWebRules.isEmpty()) continue
+            val matchedRule = group.blockedWebRules.firstOrNull { rule ->
+                ContentBlocker.matchRule(host, path, rule)
+            } ?: continue
+            val rank = when {
+                GroupTimerHelper.isDetoxActiveNow(group, nowMs) -> 3
+                !group.enabled || GroupTimerHelper.isPausedNow(group, nowMs) -> continue
+                else -> when (resolveActionAt(group, calendar)) {
+                    WindowAction.STRICT -> 2
+                    WindowAction.MINDFUL -> 1
+                    WindowAction.ALLOW -> continue
+                }
+            }
+            activeMatches.add(Triple(rank, group, matchedRule))
+        }
+        return activeMatches.sortedWith(
+            compareByDescending<Triple<Int, AppGroup, String>> { it.first }
+                .thenByDescending { ProtectionChangeEvaluator.computeGroupStrictnessScore(it.second) }
+        ).map { it.second to it.third }
+    }
+
+    fun findEffectiveActiveGroupForWebRule(
+        groups: List<AppGroup>,
+        host: String,
+        path: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<AppGroup, String>? {
+        return findAllActiveGroupsForWebRule(groups, host, path, nowMs).firstOrNull()
     }
 
     /**
@@ -680,6 +724,14 @@ object ProtectionChangeEvaluator {
             val preview = removedPkgs.take(3).joinToString(", ") { appLabels[it] ?: it }
             val extra = if (removedPkgs.size > 3) " +${removedPkgs.size - 3}" else ""
             reasons.add("Gỡ ${removedPkgs.size} ứng dụng khỏi nhóm ($preview$extra)")
+        }
+
+        // 2b. Bỏ bớt trang web khỏi nhóm (thêm trang web luôn miễn phí!)
+        val removedWebRules = oldGroup.blockedWebRules - newGroup.blockedWebRules
+        if (removedWebRules.isNotEmpty()) {
+            val preview = removedWebRules.take(3).joinToString(", ")
+            val extra = if (removedWebRules.size > 3) " +${removedWebRules.size - 3}" else ""
+            reasons.add("Gỡ ${removedWebRules.size} trang web khỏi nhóm ($preview$extra)")
         }
 
         // 3. Chế độ xử lý (STRICT -> MINDFUL là nới lỏng; MINDFUL -> STRICT luôn miễn phí)
@@ -1270,7 +1322,8 @@ object GroupCopyHelper {
             ),
             friction = source.friction.copy(),
             pausedUntilMs = 0L,
-            detoxUntilMs = 0L
+            detoxUntilMs = 0L,
+            blockedWebRules = source.blockedWebRules.toSet()
         )
     }
 
@@ -1294,6 +1347,7 @@ object GroupCopyHelper {
         if (original.colorKey != draft.colorKey) return true
         if (original.enabled != draft.enabled) return true
         if (original.packages != draft.packages) return true
+        if (original.blockedWebRules != draft.blockedWebRules) return true
         if (original.rules != draft.rules) return true
         if (original.friction != draft.friction) return true
         if (original.schedule.enabled != draft.schedule.enabled) return true

@@ -89,6 +89,32 @@ class ContentBlockerTest {
         assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Cho bạn", "Công nghệ", "Thể thao", "Chủ đề bạn hay xem")))
         assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), emptyList(), hasSelectedVideoTab = true))
         assertTrue(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Zalo Video", "Dành cho bạn")))
+        // Mở trình phát toàn màn hình từ Khám phá → Zalo Video (không còn chữ "Zalo Video" hay chip chuyên mục) -> CHẶN
+        assertTrue(
+            ContentBlocker.isZaloShortVideoSignal(
+                emptyList(),
+                listOf("Theo dõi", "Cho bạn", "MinVi Couple", "Nhập bình luận...", "24", "2", "7")
+            )
+        )
+        assertTrue(
+            ContentBlocker.isZaloShortVideoSignal(
+                emptyList(),
+                listOf("Cho bạn", "Nhập bình luận...")
+            )
+        )
+        assertTrue(
+            ContentBlocker.isZaloShortVideoSignal(
+                emptyList(),
+                listOf("Theo dõi", "Cho bạn", "MinVi Couple", "Cuối năm xem gì?")
+            )
+        )
+        // Tab Khám phá có dòng "Zalo Video" nhưng chưa mở trình phát -> KHÔNG chặn nhầm
+        assertFalse(
+            ContentBlocker.isZaloShortVideoSignal(
+                emptyList(),
+                listOf("Zalo Video", "Trang tin tổng hợp", "Game Center", "Dịch vụ đời sống", "Mini App", "Khám phá")
+            )
+        )
         // Tab Nhật Ký vẫn có chữ "Zalo Video" trên thanh tab nhưng CHƯA được chọn -> KHÔNG chặn nhầm
         assertFalse(ContentBlocker.isZaloShortVideoSignal(emptyList(), listOf("Nhật Ký", "Zalo Video", "Bạn đang nghĩ gì?")))
         // Màn hình chat / gọi điện -> KHÔNG bao giờ chặn nhầm
@@ -476,6 +502,50 @@ class ContentBlockerTest {
                 viewIds = emptyList(),
                 labels = listOf("Reels"),
                 hasSelectedReelsTab = true
+            )
+        )
+    }
+
+    @Test
+    fun inAppBrowserAndGroupWebRules_matchMessengerSafelyWithoutBlockingNormalChat() {
+        assertTrue("com.facebook.orca" in ContentBlocker.IN_APP_BROWSER_PACKAGES)
+        assertTrue("com.zing.zalo" in ContentBlocker.IN_APP_BROWSER_PACKAGES)
+        assertTrue("com.instagram.android" in ContentBlocker.IN_APP_BROWSER_PACKAGES)
+        assertTrue("org.telegram.messenger" in ContentBlocker.IN_APP_BROWSER_PACKAGES)
+
+        val emptyGlobalConfig = ContentBlockConfig()
+        assertFalse(ContentBlocker.isMonitoredPackage("com.facebook.orca", emptyGlobalConfig, hasGroupWebRules = false))
+        assertTrue(ContentBlocker.isMonitoredPackage("com.facebook.orca", emptyGlobalConfig, hasGroupWebRules = true))
+        assertTrue(ContentBlocker.isMonitoredPackage("com.android.chrome", emptyGlobalConfig, hasGroupWebRules = true))
+
+        // Quy tắc "facebook.com" trong nhóm tự động khớp thêm m.facebook.com, fb.com, fb.watch
+        assertTrue(ContentBlocker.matchRule("m.facebook.com", "/watch", "facebook.com"))
+        assertTrue(ContentBlocker.matchRule("fb.watch", "/abc123", "facebook.com"))
+        assertTrue(ContentBlocker.matchRule("fb.com", "", "facebook.com"))
+        assertFalse(ContentBlocker.matchRule("example.com", "/facebook.com", "facebook.com"))
+
+        // Trình duyệt trong Messenger: header có domain + cue ("Messenger"/"×"/"Mở ứng dụng"), không có ô nhập chat
+        assertTrue(
+            ContentBlocker.isInAppBrowserHeaderSignal(
+                topBarDomainCandidates = listOf("facebook.com"),
+                hasChromeCue = true,
+                hasChatComposer = false
+            )
+        )
+        // Màn hình chat bình thường: có ô nhập tin nhắn -> KHÔNG bao giờ chặn nhầm
+        assertFalse(
+            ContentBlocker.isInAppBrowserHeaderSignal(
+                topBarDomainCandidates = listOf("facebook.com"),
+                hasChromeCue = true,
+                hasChatComposer = true
+            )
+        )
+        // Không có dấu hiệu trình duyệt trong app -> KHÔNG chặn nhầm tên liên hệ kiểu "shop.vn"
+        assertFalse(
+            ContentBlocker.isInAppBrowserHeaderSignal(
+                topBarDomainCandidates = listOf("shop.vn"),
+                hasChromeCue = false,
+                hasChatComposer = false
             )
         )
     }

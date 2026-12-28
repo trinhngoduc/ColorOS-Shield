@@ -118,4 +118,175 @@ class WindowVisibilityGuardTest {
             )
         )
     }
+
+    @Test
+    fun fullScreenWindowCovered_skipsInactiveGoogleWhenCameraHasNullRootOrHigherLayer() {
+        val cameraNullRootActive = WindowVisibilityGuard.VisibleFullScreenWindow(
+            windowId = 20,
+            layer = 5,
+            packageName = null,
+            isActiveOrFocused = true
+        )
+        val googleBg = WindowVisibilityGuard.VisibleFullScreenWindow(
+            windowId = 10,
+            layer = 2,
+            packageName = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+            isActiveOrFocused = false
+        )
+        assertTrue(
+            WindowVisibilityGuard.isFullScreenWindowCovered(
+                candidateWindowId = googleBg.windowId,
+                candidateLayer = googleBg.layer,
+                candidatePackage = googleBg.packageName,
+                candidateIsFloating = false,
+                candidateIsActiveOrFocused = googleBg.isActiveOrFocused,
+                allVisibleFullScreenWindows = listOf(googleBg, cameraNullRootActive)
+            )
+        )
+
+        // Kể cả Camera tạm thời không có cờ active/focus nhưng nằm layer CAO hơn Google ngầm -> vẫn bỏ qua Google
+        val cameraHigherLayer = cameraNullRootActive.copy(isActiveOrFocused = false, layer = 8)
+        assertTrue(
+            WindowVisibilityGuard.isFullScreenWindowCovered(
+                candidateWindowId = googleBg.windowId,
+                candidateLayer = googleBg.layer,
+                candidatePackage = googleBg.packageName,
+                candidateIsFloating = false,
+                candidateIsActiveOrFocused = false,
+                allVisibleFullScreenWindows = listOf(googleBg, cameraHigherLayer)
+            )
+        )
+
+        // Google thực sự đang active/focus -> VẪN CHẶN
+        val googleActive = googleBg.copy(isActiveOrFocused = true, layer = 9)
+        assertFalse(
+            WindowVisibilityGuard.isFullScreenWindowCovered(
+                candidateWindowId = googleActive.windowId,
+                candidateLayer = googleActive.layer,
+                candidatePackage = googleActive.packageName,
+                candidateIsFloating = false,
+                candidateIsActiveOrFocused = true,
+                allVisibleFullScreenWindows = listOf(cameraHigherLayer, googleActive)
+            )
+        )
+
+        // Google mở dạng cửa sổ nổi (floating) trên Camera -> VẪN CHẶN
+        assertFalse(
+            WindowVisibilityGuard.isFullScreenWindowCovered(
+                candidateWindowId = googleBg.windowId,
+                candidateLayer = googleBg.layer,
+                candidatePackage = googleBg.packageName,
+                candidateIsFloating = true,
+                candidateIsActiveOrFocused = false,
+                allVisibleFullScreenWindows = listOf(cameraNullRootActive)
+            )
+        )
+    }
+
+    @Test
+    fun inactiveGoogleWindow_skipsFullScreenStaleWhileKeepingActiveSplitScreenAndFloating() {
+        // Google toàn màn hình nhưng không active/focus và event đã cũ -> bỏ qua (tránh báo nhầm trong Camera)
+        assertTrue(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = false,
+                isActiveOrFocused = false,
+                isFullScreenBounds = true,
+                lastWindowStatePackage = "com.oplus.camera",
+                lastWindowStateAgeMs = 400L,
+                hasOtherVisibleFullScreenWindow = false
+            )
+        )
+        assertTrue(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = false,
+                isActiveOrFocused = false,
+                isFullScreenBounds = true,
+                lastWindowStatePackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                lastWindowStateAgeMs = 5_000L,
+                hasOtherVisibleFullScreenWindow = false
+            )
+        )
+        // Vừa có sự kiện mở Google trực tiếp và không có app khác che -> vẫn chặn
+        assertFalse(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = false,
+                isActiveOrFocused = false,
+                isFullScreenBounds = true,
+                lastWindowStatePackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                lastWindowStateAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = false
+            )
+        )
+        // Chia đôi màn hình (không phải toàn màn hình) -> vẫn chặn dù người dùng chạm nửa còn lại
+        assertFalse(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = false,
+                isActiveOrFocused = false,
+                isFullScreenBounds = false,
+                lastWindowStatePackage = "com.oplus.camera",
+                lastWindowStateAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = true
+            )
+        )
+        // Google thực sự active/focus -> luôn chặn
+        assertFalse(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = false,
+                isActiveOrFocused = true,
+                isFullScreenBounds = true,
+                lastWindowStatePackage = "com.oplus.camera",
+                lastWindowStateAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = true
+            )
+        )
+    }
+
+    @Test
+    fun fallbackGuard_blocksStaleOrNoiseGoogleEventWhenCameraIsForeground() {
+        // Đang có cửa sổ toàn màn hình active (kể cả root == null như Camera) -> tuyệt đối không fallback
+        assertFalse(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                eventWasWindowState = true,
+                eventAgeMs = 200L,
+                hasOtherVisibleFullScreenWindow = false,
+                hasActiveOrFocusedFullScreenWindow = true
+            )
+        )
+        // TYPE_WINDOWS_CHANGED noise từ Google -> không fallback
+        assertFalse(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                eventWasWindowState = false,
+                eventAgeMs = 200L,
+                hasOtherVisibleFullScreenWindow = false,
+                hasActiveOrFocusedFullScreenWindow = false
+            )
+        )
+        // Event Google quá cũ -> không fallback
+        assertFalse(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                eventWasWindowState = true,
+                eventAgeMs = 4_000L,
+                hasOtherVisibleFullScreenWindow = false,
+                hasActiveOrFocusedFullScreenWindow = false
+            )
+        )
+        // Event mở Google tươi, không có app khác che -> cho phép fallback
+        assertTrue(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                eventWasWindowState = true,
+                eventAgeMs = 250L,
+                hasOtherVisibleFullScreenWindow = false,
+                hasActiveOrFocusedFullScreenWindow = false
+            )
+        )
+    }
 }

@@ -38,8 +38,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import android.view.inputmethod.EditorInfo
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.text.SimpleDateFormat
@@ -751,13 +754,32 @@ class MainActivity : AppCompatActivity() {
             "Chờ ${group.rules.basePauseSeconds}s · ${group.rules.maxSessionMinutes}p/lần$cd"
         }
         val schedText = ScheduleHelper.formatScheduleSummary(group.schedule)
-        tvMeta.text = "${group.packages.size} app · $modeText · $schedText"
-
-        tvApps.text = if (group.packages.isEmpty()) {
-            getString(R.string.group_no_apps_yet)
+        val webMetaPart = if (group.blockedWebRules.isNotEmpty()) {
+            " · " + getString(R.string.group_web_meta_count, group.blockedWebRules.size)
         } else {
+            ""
+        }
+        tvMeta.text = "${group.packages.size} app$webMetaPart · $modeText · $schedText"
+
+        val appPreview = if (group.packages.isNotEmpty()) {
             group.packages.take(4).joinToString(", ") { pkg -> appLabelsByPackage[pkg] ?: pkg } +
                 if (group.packages.size > 4) " +${group.packages.size - 4}" else ""
+        } else {
+            ""
+        }
+        val webPreview = if (group.blockedWebRules.isNotEmpty()) {
+            val sortedWeb = group.blockedWebRules.sorted()
+            val shown = sortedWeb.take(3).joinToString(", ")
+            val more = if (sortedWeb.size > 3) " +${sortedWeb.size - 3}" else ""
+            "Web: $shown$more"
+        } else {
+            ""
+        }
+        tvApps.text = when {
+            appPreview.isNotEmpty() && webPreview.isNotEmpty() -> "$appPreview · $webPreview"
+            appPreview.isNotEmpty() -> appPreview
+            webPreview.isNotEmpty() -> webPreview
+            else -> getString(R.string.group_no_apps_yet)
         }
 
         view.setOnClickListener { onClick() }
@@ -849,6 +871,11 @@ class MainActivity : AppCompatActivity() {
         val btnFilterSelected = dialogView.findViewById<MaterialButton>(R.id.btnPickerFilterSelected)
         val btnFilterFree = dialogView.findViewById<MaterialButton>(R.id.btnPickerFilterFree)
         val rvGroupApps = dialogView.findViewById<RecyclerView>(R.id.rvGroupApps)
+        val chipGroupWebPresets = dialogView.findViewById<ChipGroup>(R.id.chipGroupWebPresets)
+        val etGroupWebDomain = dialogView.findViewById<EditText>(R.id.etGroupWebDomain)
+        val btnAddGroupWebDomain = dialogView.findViewById<MaterialButton>(R.id.btnAddGroupWebDomain)
+        val tvGroupWebRulesEmpty = dialogView.findViewById<TextView>(R.id.tvGroupWebRulesEmpty)
+        val chipGroupGroupWebRules = dialogView.findViewById<ChipGroup>(R.id.chipGroupGroupWebRules)
         val btnDuplicateGroup = dialogView.findViewById<MaterialButton>(R.id.btnDuplicateGroup)
         val btnDeleteGroup = dialogView.findViewById<MaterialButton>(R.id.btnDeleteGroup)
 
@@ -857,6 +884,7 @@ class MainActivity : AppCompatActivity() {
         var editPausedUntilMs = initialGroup.pausedUntilMs
         var editDetoxUntilMs = initialGroup.detoxUntilMs
         var editPackages = initialGroup.packages.toMutableSet()
+        val editWebRules = initialGroup.blockedWebRules.toMutableSet()
         val editWindows = ScheduleHelper.effectiveWindows(initialGroup.schedule)
             .map { it.copy(activeDays = it.activeDays.toSet()) }
             .toMutableList()
@@ -1504,6 +1532,115 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
+        // Chặn trang web theo từng nhóm (áp dụng cả trình duyệt trong Messenger/Zalo/Instagram/Telegram).
+        val webPresets = listOf(
+            "facebook.com",
+            "instagram.com",
+            "tiktok.com",
+            "youtube.com/shorts",
+            "x.com",
+            "reddit.com"
+        )
+        val presetChipViews = LinkedHashMap<String, Chip>(webPresets.size)
+
+        fun refreshWebRulesUi() {
+            for ((domain, chip) in presetChipViews) {
+                val active = domain in editWebRules
+                chip.isChecked = active
+                chip.chipBackgroundColor = ColorStateList.valueOf(
+                    getColor(if (active) R.color.accent_soft else R.color.surface_bg)
+                )
+                chip.setTextColor(
+                    getColor(if (active) R.color.accent_primary else R.color.text_primary)
+                )
+                chip.chipStrokeColor = ColorStateList.valueOf(
+                    getColor(if (active) R.color.accent_primary else R.color.divider_soft)
+                )
+            }
+            chipGroupGroupWebRules.removeAllViews()
+            if (editWebRules.isEmpty()) {
+                tvGroupWebRulesEmpty.visibility = View.VISIBLE
+                chipGroupGroupWebRules.visibility = View.GONE
+            } else {
+                tvGroupWebRulesEmpty.visibility = View.GONE
+                chipGroupGroupWebRules.visibility = View.VISIBLE
+                for (rule in editWebRules.sorted()) {
+                    val chip = Chip(this).apply {
+                        text = rule
+                        isCloseIconVisible = true
+                        closeIconContentDescription = getString(R.string.content_block_chip_remove_desc, rule)
+                        chipBackgroundColor = ColorStateList.valueOf(getColor(R.color.accent_soft))
+                        setTextColor(getColor(R.color.accent_primary))
+                        closeIconTint = ColorStateList.valueOf(getColor(R.color.accent_primary))
+                        chipStrokeWidth = 0f
+                        setEnsureMinTouchTargetSize(true)
+                        setOnCloseIconClickListener {
+                            editWebRules.remove(rule)
+                            refreshWebRulesUi()
+                        }
+                    }
+                    chipGroupGroupWebRules.addView(chip)
+                }
+            }
+        }
+
+        fun addWebRuleFromInput(rawInput: String, clearField: Boolean) {
+            val normalized = ContentBlocker.normalizeCustomRule(rawInput)
+            if (normalized == null) {
+                Toast.makeText(this, R.string.content_block_toast_invalid_domain, Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (normalized in editWebRules) {
+                Toast.makeText(this, R.string.content_block_toast_duplicate_domain, Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (editWebRules.size >= ContentBlocker.MAX_CUSTOM_DOMAINS) {
+                Toast.makeText(this, R.string.content_block_toast_limit_domains, Toast.LENGTH_SHORT).show()
+                return
+            }
+            editWebRules.add(normalized)
+            if (clearField) {
+                etGroupWebDomain.setText("")
+            }
+            refreshWebRulesUi()
+            Toast.makeText(this, getString(R.string.content_block_toast_added_domain, normalized), Toast.LENGTH_SHORT).show()
+        }
+
+        for (preset in webPresets) {
+            val chip = Chip(this).apply {
+                text = preset
+                isCheckable = true
+                isCheckedIconVisible = false
+                chipStrokeWidth = dp
+                setEnsureMinTouchTargetSize(true)
+                setOnClickListener {
+                    if (preset in editWebRules) {
+                        editWebRules.remove(preset)
+                    } else if (editWebRules.size >= ContentBlocker.MAX_CUSTOM_DOMAINS) {
+                        Toast.makeText(this@MainActivity, R.string.content_block_toast_limit_domains, Toast.LENGTH_SHORT).show()
+                    } else {
+                        editWebRules.add(preset)
+                    }
+                    refreshWebRulesUi()
+                }
+            }
+            presetChipViews[preset] = chip
+            chipGroupWebPresets.addView(chip)
+        }
+        refreshWebRulesUi()
+
+        btnAddGroupWebDomain.setOnClickListener {
+            addWebRuleFromInput(etGroupWebDomain.text?.toString().orEmpty(), clearField = true)
+        }
+        etGroupWebDomain.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                addWebRuleFromInput(etGroupWebDomain.text?.toString().orEmpty(), clearField = true)
+                true
+            } else {
+                false
+            }
+        }
+
         val dialog = Dialog(this, R.style.Theme_ColorOSShield_FullScreenDialog).apply {
             setContentView(dialogView)
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1549,6 +1686,7 @@ class MainActivity : AppCompatActivity() {
                 colorKey = selectedColorKey,
                 enabled = editEnabled,
                 packages = editPackages.toSet(),
+                blockedWebRules = editWebRules.toSet(),
                 rules = ScreenZenRules(
                     mode = if (rbStrict.isChecked) BlockMode.STRICT else BlockMode.MINDFUL,
                     basePauseSeconds = (etBasePause.text.toString().toIntOrNull() ?: 5).coerceIn(0, 60),

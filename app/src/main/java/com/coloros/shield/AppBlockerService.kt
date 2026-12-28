@@ -38,6 +38,12 @@ class AppBlockerService : AccessibilityService() {
     @Volatile
     private var lastEventPackage: String? = null
 
+    @Volatile
+    private var lastEventAtMs: Long = 0L
+
+    @Volatile
+    private var lastEventWasWindowState: Boolean = false
+
     private val sharedHostTracker = SharedHostAppFilter.SessionTracker()
 
     private var scanPending = false
@@ -48,6 +54,8 @@ class AppBlockerService : AccessibilityService() {
     private var overlayDismissUsesBack: Boolean = false
     @Volatile
     private var contentBlockConfig: ContentBlockConfig = ContentBlockConfig()
+    @Volatile
+    private var hasGroupWebRules: Boolean = false
     private var contentCheckPending: Boolean = false
     private var lastContentCheckPkg: String? = null
     private var lastContentCheckScheduleMs: Long = 0L
@@ -58,27 +66,37 @@ class AppBlockerService : AccessibilityService() {
     private var lastContentLogKey: String? = null
     private var lastContentLogMs: Long = 0L
 
-    private val contentCheckRunnable = Runnable {
-        contentCheckPending = false
-        if (isDismissingOverlay || overlayBlocker.isShowing() || BlockerActivity.isActive) return@Runnable
-        if (!::prefs.isInitialized ||
-            prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
-            !prefs.isBlockingActiveNow()
-        ) {
-            return@Runnable
+    private val contentCheckRunnable: Runnable = object : Runnable {
+        override fun run() {
+            contentCheckPending = false
+            if (isDismissingOverlay || overlayBlocker.isShowing() || BlockerActivity.isActive) return
+            if (!::prefs.isInitialized ||
+                prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
+                !prefs.isBlockingActiveNow()
+            ) {
+                return
+            }
+            val config = contentBlockConfig
+            val groupWebActive = hasGroupWebRules
+            if (!config.isActiveNow() && !groupWebActive) return
+            val targetPkg = lastContentCheckPkg
+            if (!ContentBlocker.isMonitoredPackage(targetPkg, config, groupWebActive)) return
+            val nowMs = System.currentTimeMillis()
+            val sinceLastAction = nowMs - lastContentActionMs
+            if (sinceLastAction < CONTENT_ACTION_COOLDOWN_MS) {
+                // Không bỏ rơi lượt kiểm tra khi đang trong cooldown (tránh người dùng bấm nhanh 2 lần để lách luật).
+                val retryDelay = (CONTENT_ACTION_COOLDOWN_MS - sinceLastAction + 25L).coerceAtLeast(60L)
+                contentCheckPending = true
+                mainHandler.postDelayed(this, retryDelay)
+                return
+            }
+            val currentWindows = try {
+                windows ?: emptyList()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            checkContentBlockInWindows(currentWindows, nowMs, onlyPackage = targetPkg)
         }
-        val config = contentBlockConfig
-        if (!config.isActiveNow()) return@Runnable
-        val targetPkg = lastContentCheckPkg
-        if (!ContentBlocker.isMonitoredPackage(targetPkg, config)) return@Runnable
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return@Runnable
-        val currentWindows = try {
-            windows ?: emptyList()
-        } catch (_: Throwable) {
-            emptyList()
-        }
-        checkContentBlockInWindows(currentWindows, nowMs, onlyPackage = targetPkg)
     }
 
     private val debouncedScanRunnable = Runnable {
@@ -148,6 +166,9 @@ class AppBlockerService : AccessibilityService() {
                 if (key == PrefsManager.KEY_CONTENT_BLOCK_JSON) {
                     contentBlockConfig = prefs.getContentBlockConfig()
                 }
+                if (key == PrefsManager.KEY_APP_GROUPS_JSON) {
+                    hasGroupWebRules = prefs.hasAnyGroupWebRules()
+                }
                 scheduleNextWakeupTimers()
                 if (prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY || !prefs.isBlockingActiveNow()) {
                     cancelPendingScan()
@@ -167,6 +188,7 @@ class AppBlockerService : AccessibilityService() {
         super.onServiceConnected()
         prefs = PrefsManager.getInstance(applicationContext)
         contentBlockConfig = prefs.getContentBlockConfig()
+        hasGroupWebRules = prefs.hasAnyGroupWebRules()
         prefs.registerChangeListener(prefsListener)
         alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
@@ -252,7 +274,10 @@ class AppBlockerService : AccessibilityService() {
                 return
             }
             val config = contentBlockConfig
-            if (!config.isActiveNow() || !ContentBlocker.isMonitoredPackage(eventPkg, config)) {
+            val groupWebActive = hasGroupWebRules
+            if ((!config.isActiveNow() && !groupWebActive) ||
+                !ContentBlocker.isMonitoredPackage(eventPkg, config, groupWebActive)
+            ) {
                 return
             }
             scheduleContentCheck(eventPkg)
@@ -265,26 +290,39 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
+        val nowMs = System.currentTimeMillis()
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val eventCls = event.className?.toString()
-            val nowMs = System.currentTimeMillis()
             sharedHostTracker.onWindowStateEvent(
                 eventPackage = eventPkg,
                 eventClassName = eventCls,
                 nowMs = nowMs,
                 isCompanionBlocked = { pkg -> prefs.findActiveGroupForPackage(pkg, nowMs) != null }
             )
+            if (!eventPkg.isNullOrBlank() &&
+                eventPkg != "com.android.systemui" &&
+                eventPkg != "android"
+            ) {
+                lastEventPackage = eventPkg
+                lastEventAtMs = nowMs
+                lastEventWasWindowState = true
+            }
         }
 
         if (overlayBlocker.isShowing() || isDismissingOverlay) {
             return
         }
 
-        if (!eventPkg.isNullOrBlank() &&
+        if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            !eventPkg.isNullOrBlank() &&
             eventPkg != "com.android.systemui" &&
-            eventPkg != "android"
+            eventPkg != "android" &&
+            eventPkg != SharedHostAppFilter.GOOGLE_HOST_PACKAGE
         ) {
+            // Không để sự kiện TYPE_WINDOWS_CHANGED ngầm từ Google ghi đè app đang mở (như Camera).
             lastEventPackage = eventPkg
+            lastEventAtMs = nowMs
+            lastEventWasWindowState = false
         }
 
         scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
@@ -312,7 +350,7 @@ class AppBlockerService : AccessibilityService() {
 
         val appGroups = prefs.getAppGroups()
         val hasAppRules = appGroups.isNotEmpty() || prefs.getBlockedPackages().isNotEmpty()
-        val hasContentRules = contentBlockConfig.isActiveNow()
+        val hasContentRules = contentBlockConfig.isActiveNow() || hasGroupWebRules
         if (!hasAppRules && !hasContentRules) {
             return
         }
@@ -366,22 +404,26 @@ class AppBlockerService : AccessibilityService() {
         }
 
         data class WindowCandidate(
+            val windowId: Int,
+            val layer: Int,
             val rulePkg: String,
             val observedPkg: String,
             val isFloating: Boolean,
+            val isFullScreenBounds: Boolean,
             val isActiveOrFocused: Boolean,
             val strictNow: Boolean,
             val unlockedNow: Boolean
         )
 
         val candidates = ArrayList<WindowCandidate>(4)
-        val activeFullScreenPackages = HashSet<String>(4)
+        val visibleFullScreenWindows = ArrayList<WindowVisibilityGuard.VisibleFullScreenWindow>(6)
+        val googleHostWindows = ArrayList<WindowVisibilityGuard.VisibleFullScreenWindow>(2)
+        var sawGoogleFloatingWindow = false
         var matchedRulePackage: String? = null
         var matchedObservedPackage: String? = null
         var matchedIsFloating = false
         var appWindowCount = 0
         var sawNullRootAppWindow = false
-        var sawGoogleHostWindow = false
 
         for (window in currentWindows) {
             if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
@@ -402,21 +444,47 @@ class AppBlockerService : AccessibilityService() {
                 windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
                 screenW, screenH
             )
+            val isFullScreenBounds = WindowVisibilityGuard.isLikelyFullScreenBounds(
+                windowBounds.left, windowBounds.top, windowBounds.right, windowBounds.bottom,
+                screenW, screenH
+            )
             val isActiveOrFocused = window.isActive || window.isFocused
+            val winId = window.id
+            val winLayer = window.layer
 
             var rootNode: AccessibilityNodeInfo? = null
             try {
                 rootNode = window.root
+                val pkg = rootNode?.packageName?.toString()
+                if (!isFloating && pkg != packageName) {
+                    // Ghi nhận CẢ cửa sổ có root == null (như Camera của ColorOS) để không bị Google ngầm lọt qua!
+                    visibleFullScreenWindows.add(
+                        WindowVisibilityGuard.VisibleFullScreenWindow(
+                            windowId = winId,
+                            layer = winLayer,
+                            packageName = pkg?.takeIf { it.isNotBlank() },
+                            isActiveOrFocused = isActiveOrFocused
+                        )
+                    )
+                }
                 if (rootNode == null) {
                     sawNullRootAppWindow = true
-                } else {
-                    val pkg = rootNode.packageName?.toString()
-                    if (!pkg.isNullOrBlank() && pkg != packageName && !isFloating && isActiveOrFocused) {
-                        activeFullScreenPackages.add(pkg)
+                } else if (!pkg.isNullOrBlank() && pkg != packageName) {
+                    if (pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
+                        if (isFloating) {
+                            sawGoogleFloatingWindow = true
+                        } else {
+                            googleHostWindows.add(
+                                WindowVisibilityGuard.VisibleFullScreenWindow(
+                                    windowId = winId,
+                                    layer = winLayer,
+                                    packageName = pkg,
+                                    isActiveOrFocused = isActiveOrFocused
+                                )
+                            )
+                        }
                     }
-                    val rulePkg = if (!pkg.isNullOrBlank() && pkg != packageName) {
-                        SystemGuardPackages.resolveEffectiveRulePackage(pkg, isCompanionBlocked)
-                    } else null
+                    val rulePkg = SystemGuardPackages.resolveEffectiveRulePackage(pkg, isCompanionBlocked)
                     val candidateGroup = rulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
                     val strictNow = candidateGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(candidateGroup, nowMs)
                     val unlockedNow = rulePkg != null && prefs.isTemporarilyUnlocked(rulePkg, nowMs)
@@ -427,16 +495,15 @@ class AppBlockerService : AccessibilityService() {
                         rulePkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
                         sharedHostTracker.shouldExemptGoogleHost(rootNode, nowMs, isCompanionBlocked)
 
-                    if (pkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE && (isFloating || isActiveOrFocused || activeFullScreenPackages.isEmpty())) {
-                        sawGoogleHostWindow = true
-                    }
-
-                    if (rulePkg != null && pkg != null && candidateGroup != null && (strictNow || !unlockedNow) && !exemptSharedHost) {
+                    if (rulePkg != null && candidateGroup != null && (strictNow || !unlockedNow) && !exemptSharedHost) {
                         candidates.add(
                             WindowCandidate(
+                                windowId = winId,
+                                layer = winLayer,
                                 rulePkg = rulePkg,
                                 observedPkg = pkg,
                                 isFloating = isFloating,
+                                isFullScreenBounds = isFullScreenBounds,
                                 isActiveOrFocused = isActiveOrFocused,
                                 strictNow = strictNow,
                                 unlockedNow = unlockedNow
@@ -446,18 +513,49 @@ class AppBlockerService : AccessibilityService() {
                 }
             } catch (t: Throwable) {
                 sawNullRootAppWindow = true
-                Log.w(TAG, "Bỏ qua lỗi đọc root window id=${window.id}: ${t.message}")
+                if (!isFloating) {
+                    visibleFullScreenWindows.add(
+                        WindowVisibilityGuard.VisibleFullScreenWindow(
+                            windowId = winId,
+                            layer = winLayer,
+                            packageName = null,
+                            isActiveOrFocused = isActiveOrFocused
+                        )
+                    )
+                }
+                Log.w(TAG, "Bỏ qua lỗi đọc root window id=${winId}: ${t.message}")
             } finally {
                 recycleNodeSafely(rootNode)
             }
         }
 
+        val eventAgeMs = if (lastEventAtMs > 0L) (nowMs - lastEventAtMs).coerceAtLeast(0L) else Long.MAX_VALUE
+        val hasAnyActiveFullScreenWindow = visibleFullScreenWindows.any { it.isActiveOrFocused }
+
         for (candidate in candidates) {
-            if (WindowVisibilityGuard.shouldSkipCoveredFullScreenWindow(
+            if (WindowVisibilityGuard.isFullScreenWindowCovered(
+                    candidateWindowId = candidate.windowId,
+                    candidateLayer = candidate.layer,
+                    candidatePackage = candidate.observedPkg,
+                    candidateIsFloating = candidate.isFloating,
+                    candidateIsActiveOrFocused = candidate.isActiveOrFocused,
+                    allVisibleFullScreenWindows = visibleFullScreenWindows
+                )
+            ) {
+                continue
+            }
+            val hasOtherVisibleFullScreen = visibleFullScreenWindows.any {
+                it.windowId != candidate.windowId &&
+                    (it.packageName == null || it.packageName != candidate.observedPkg)
+            }
+            if (WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
+                    observedPackage = candidate.observedPkg,
                     isFloating = candidate.isFloating,
                     isActiveOrFocused = candidate.isActiveOrFocused,
-                    activeFullScreenPackages = activeFullScreenPackages,
-                    observedPackage = candidate.observedPkg
+                    isFullScreenBounds = candidate.isFullScreenBounds,
+                    lastWindowStatePackage = if (lastEventWasWindowState) lastEventPackage else null,
+                    lastWindowStateAgeMs = eventAgeMs,
+                    hasOtherVisibleFullScreenWindow = hasOtherVisibleFullScreen
                 )
             ) {
                 continue
@@ -479,7 +577,29 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (matchedRulePackage == null && !BlockerActivity.isActive && activeFullScreenPackages.isEmpty() && (sawNullRootAppWindow || appWindowCount == 0)) {
+        var sawGoogleHostWindow = sawGoogleFloatingWindow || googleHostWindows.any { gw ->
+            !WindowVisibilityGuard.isFullScreenWindowCovered(
+                candidateWindowId = gw.windowId,
+                candidateLayer = gw.layer,
+                candidatePackage = gw.packageName,
+                candidateIsFloating = false,
+                candidateIsActiveOrFocused = gw.isActiveOrFocused,
+                allVisibleFullScreenWindows = visibleFullScreenWindows
+            )
+        }
+
+        val hasVisibleOtherFullScreen = visibleFullScreenWindows.any { it.packageName != eventPackage }
+        if (matchedRulePackage == null &&
+            !BlockerActivity.isActive &&
+            (sawNullRootAppWindow || appWindowCount == 0) &&
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = eventPackage,
+                eventWasWindowState = lastEventWasWindowState,
+                eventAgeMs = eventAgeMs,
+                hasOtherVisibleFullScreenWindow = hasVisibleOtherFullScreen,
+                hasActiveOrFocusedFullScreenWindow = hasAnyActiveFullScreenWindow
+            )
+        ) {
             if (!eventPackage.isNullOrBlank() && eventPackage != packageName) {
                 if (eventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
                     sawGoogleHostWindow = true
@@ -595,7 +715,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
-        if (!BlockerActivity.isActive && contentBlockConfig.isActiveNow()) {
+        if (!BlockerActivity.isActive && (contentBlockConfig.isActiveNow() || hasGroupWebRules)) {
             checkContentBlockInWindows(currentWindows, nowMs)
         }
     }
@@ -606,8 +726,32 @@ class AppBlockerService : AccessibilityService() {
         onlyPackage: String? = null
     ): Boolean {
         val config = contentBlockConfig
-        if (!config.isActiveNow()) return false
+        val groupWebActive = hasGroupWebRules
+        if (!config.isActiveNow() && !groupWebActive) return false
         if (nowMs - lastContentActionMs < CONTENT_ACTION_COOLDOWN_MS) return false
+
+        val groupWebMatcher: ((String, String) -> ContentBlockHit?)? = if (groupWebActive) {
+            val groupsSnapshot = prefs.getAppGroups()
+            val matcher: (String, String) -> ContentBlockHit? = { host, path ->
+                val match = ScheduleHelper.findEffectiveActiveGroupForWebRule(groupsSnapshot, host, path, nowMs)
+                if (match != null) {
+                    val (group, rule) = match
+                    ContentBlockHit(
+                        ruleKey = "group_web:${group.id}:$rule",
+                        displayTitle = rule,
+                        isWeb = true,
+                        detail = host,
+                        groupName = group.name,
+                        isStrict = ScheduleHelper.isGroupStrictEnforcedNow(group, nowMs)
+                    )
+                } else {
+                    null
+                }
+            }
+            matcher
+        } else {
+            null
+        }
 
         val (screenW, screenH) = getScreenSizePx()
         for (window in currentWindows) {
@@ -618,8 +762,15 @@ class AppBlockerService : AccessibilityService() {
                 val pkg = rootNode.packageName?.toString() ?: continue
                 if (pkg == packageName) continue
                 if (onlyPackage != null && pkg != onlyPackage) continue
-                if (!ContentBlocker.isMonitoredPackage(pkg, config)) continue
-                val hit = ContentBlocker.inspectWindow(pkg, rootNode, config, screenW, screenH)
+                if (!ContentBlocker.isMonitoredPackage(pkg, config, groupWebActive)) continue
+                val hit = ContentBlocker.inspectWindow(
+                    pkg = pkg,
+                    root = rootNode,
+                    config = config,
+                    screenWidthPx = screenW,
+                    screenHeightPx = screenH,
+                    groupWebMatcher = groupWebMatcher
+                )
                 if (hit != null) {
                     handleContentBlockHit(pkg, hit, config, nowMs, rootNode, screenH)
                     return true
@@ -655,7 +806,24 @@ class AppBlockerService : AccessibilityService() {
             )
         }
 
-        if (config.action == ContentBlockAction.OVERLAY) {
+        val useOverlay = config.action == ContentBlockAction.OVERLAY || hit.isStrict
+        if (useOverlay) {
+            val statusText = when {
+                hit.isWeb && hit.groupName.isNotBlank() ->
+                    getString(R.string.content_block_overlay_group_web_status, hit.groupName, hit.detail)
+                hit.isWeb ->
+                    getString(R.string.content_block_overlay_web_status, hit.detail)
+                else ->
+                    getString(R.string.content_block_overlay_app_status, hit.displayTitle)
+            }
+            val badgeText = when {
+                hit.isWeb && hit.groupName.isNotBlank() ->
+                    getString(R.string.overlay_group_badge, hit.groupName)
+                hit.isWeb ->
+                    getString(R.string.content_block_badge_web)
+                else ->
+                    getString(R.string.content_block_badge_shorts)
+            }
             val launchData = OverlayLaunchData(
                 packageName = pkg,
                 appLabel = hit.displayTitle,
@@ -666,21 +834,14 @@ class AppBlockerService : AccessibilityService() {
                 maxDailyMinutes = 0,
                 maxGrantableMinutes = 0,
                 unlockAllowed = false,
-                statusMessage = if (hit.isWeb) {
-                    getString(R.string.content_block_overlay_web_status, hit.detail)
-                } else {
-                    getString(R.string.content_block_overlay_app_status, hit.displayTitle)
-                },
+                statusMessage = statusText,
                 promptText = getString(
                     if (hit.isWeb) R.string.content_block_overlay_web_prompt
                     else R.string.content_block_overlay_app_prompt
                 ),
                 turnBacksToday = prefs.getTodayTurnBacks(),
                 isPreviewMode = false,
-                groupName = getString(
-                    if (hit.isWeb) R.string.content_block_badge_web
-                    else R.string.content_block_badge_shorts
-                ),
+                groupName = badgeText,
                 showDailyQuota = false
             )
             if (overlayBlocker.show(launchData)) {
@@ -713,6 +874,7 @@ class AppBlockerService : AccessibilityService() {
                     Toast.LENGTH_SHORT
                 ).show()
             }
+            schedulePostActionContentRecheck(pkg)
             return
         }
 
@@ -726,12 +888,20 @@ class AppBlockerService : AccessibilityService() {
 
         if (nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
             lastContentToastMs = nowMs
-            val msg = if (stuckOnSameWeb) {
-                getString(R.string.content_block_toast_home, hit.displayTitle)
-            } else {
-                getString(R.string.content_block_toast_back, hit.displayTitle)
+            val msg = when {
+                stuckOnSameWeb && hit.groupName.isNotBlank() ->
+                    getString(R.string.content_block_toast_group_home, hit.groupName, hit.displayTitle)
+                stuckOnSameWeb ->
+                    getString(R.string.content_block_toast_home, hit.displayTitle)
+                hit.groupName.isNotBlank() ->
+                    getString(R.string.content_block_toast_group_back, hit.groupName, hit.displayTitle)
+                else ->
+                    getString(R.string.content_block_toast_back, hit.displayTitle)
             }
             Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
+        }
+        if (!stuckOnSameWeb) {
+            schedulePostActionContentRecheck(pkg)
         }
     }
 
@@ -741,10 +911,19 @@ class AppBlockerService : AccessibilityService() {
         lastContentCheckPkg = pkg
         if (contentCheckPending) return
         val elapsed = nowMs - lastContentCheckScheduleMs
-        val delay = (CONTENT_CHECK_THROTTLE_MS - elapsed).coerceAtLeast(120L)
+        val delay = (CONTENT_CHECK_THROTTLE_MS - elapsed).coerceAtLeast(60L)
         contentCheckPending = true
         lastContentCheckScheduleMs = nowMs
         mainHandler.postDelayed(contentCheckRunnable, delay)
+    }
+
+    private fun schedulePostActionContentRecheck(pkg: String) {
+        if (pkg.isBlank()) return
+        lastContentCheckPkg = pkg
+        mainHandler.removeCallbacks(contentCheckRunnable)
+        contentCheckPending = true
+        lastContentCheckScheduleMs = System.currentTimeMillis()
+        mainHandler.postDelayed(contentCheckRunnable, CONTENT_ACTION_COOLDOWN_MS + 40L)
     }
 
     private fun cancelPendingContentCheck() {
@@ -953,8 +1132,8 @@ class AppBlockerService : AccessibilityService() {
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
         private const val FLOATING_RECHECK_DELAY_MS = 350L
-        private const val CONTENT_CHECK_THROTTLE_MS = 380L
-        private const val CONTENT_ACTION_COOLDOWN_MS = 750L
+        private const val CONTENT_CHECK_THROTTLE_MS = 220L
+        private const val CONTENT_ACTION_COOLDOWN_MS = 380L
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
 

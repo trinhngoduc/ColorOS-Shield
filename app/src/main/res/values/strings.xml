@@ -487,4 +487,15 @@
     <string name="content_block_schedule_toast_empty_days">Mỗi khung giờ cần chọn ít nhất 1 ngày.</string>
     <string name="content_block_schedule_toast_enabled">Đã bật lịch tắt/bật tự động.</string>
     <string name="content_block_schedule_toast_disabled">Đã tắt lịch — chuyển về chặn 24/7.</string>
+
+    <!-- Chặn trang web theo từng nhóm (kể cả trình duyệt trong Messenger/Zalo/Instagram/Telegram) -->
+    <string name="group_web_section_title">Trang web trong nhóm (tùy chọn)</string>
+    <string name="group_web_section_desc">Áp dụng đúng lịch giờ, chế độ nhắc nhở/chặn cứng, Detox và khóa ma sát của nhóm này trên Chrome, Cốc Cốc… lẫn trình duyệt trong Messenger, Zalo, Instagram, Telegram.</string>
+    <string name="group_web_presets_label">Thêm nhanh:</string>
+    <string name="group_web_hint">Ví dụ: facebook.com hoặc youtube.com/shorts</string>
+    <string name="group_web_empty">Chưa thêm trang web nào vào nhóm này.</string>
+    <string name="group_web_meta_count">%1$d web</string>
+    <string name="content_block_overlay_group_web_status">Nhóm “%1$s” đang chặn %2$s</string>
+    <string name="content_block_toast_group_back">Nhóm %1$s đã chặn %2$s</string>
+    <string name="content_block_toast_group_home">Nhóm %1$s đã thoát khỏi %2$s</string>
 </resources>

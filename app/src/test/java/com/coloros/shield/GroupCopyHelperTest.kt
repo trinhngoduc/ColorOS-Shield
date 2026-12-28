@@ -210,5 +210,65 @@ class GroupCopyHelperTest {
                 )
             )
         )
+        assertTrue(
+            GroupCopyHelper.hasUnsavedChanges(
+                orig,
+                orig.copy(blockedWebRules = setOf("facebook.com"))
+            )
+        )
+    }
+
+    @Test
+    fun groupWebRules_duplicateResolvePriorityAndFrictionEvaluation() {
+        val base = sampleGroup("g1", "Nhắc nhở").copy(
+            packages = emptySet(),
+            blockedWebRules = setOf("facebook.com", "reddit.com"),
+            rules = ScreenZenRules(BlockMode.MINDFUL, 5, 0, 10, 0, 0),
+            schedule = sampleGroup("g1", "Nhắc nhở").schedule.copy(enabled = false),
+            pausedUntilMs = 0L,
+            detoxUntilMs = 0L
+        )
+        val copy = GroupCopyHelper.duplicateGroup(base, listOf(base), nowMs = 1_000L)
+        assertEquals(base.blockedWebRules, copy.blockedWebRules)
+
+        val strict = base.copy(
+            id = "g2",
+            name = "Khóa cứng",
+            blockedWebRules = setOf("facebook.com"),
+            rules = base.rules.copy(mode = BlockMode.STRICT)
+        )
+        val resolved = ScheduleHelper.findEffectiveActiveGroupForWebRule(
+            groups = listOf(base, strict),
+            host = "m.facebook.com",
+            path = "/story.php",
+            nowMs = 1_000L
+        )
+        assertEquals("g2", resolved?.first?.id)
+        assertEquals("facebook.com", resolved?.second)
+
+        val pausedStrict = strict.copy(pausedUntilMs = 5_000L)
+        val fallbackMindful = ScheduleHelper.findEffectiveActiveGroupForWebRule(
+            groups = listOf(base, pausedStrict),
+            host = "fb.watch",
+            path = "/xyz",
+            nowMs = 1_000L
+        )
+        assertEquals("g1", fallbackMindful?.first?.id)
+
+        // Thêm trang web mới -> không cần ma sát
+        val addEval = ProtectionChangeEvaluator.evaluateGroupEdit(
+            oldGroup = base,
+            newGroup = base.copy(blockedWebRules = base.blockedWebRules + "tiktok.com"),
+            appLabels = emptyMap()
+        )
+        assertEquals(false, addEval.requiresFriction)
+
+        // Gỡ trang web đang chặn -> bắt buộc qua ma sát
+        val removeEval = ProtectionChangeEvaluator.evaluateGroupEdit(
+            oldGroup = base,
+            newGroup = base.copy(blockedWebRules = setOf("reddit.com")),
+            appLabels = emptyMap()
+        )
+        assertTrue(removeEval.requiresFriction)
     }
 }

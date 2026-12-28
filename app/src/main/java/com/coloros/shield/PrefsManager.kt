@@ -395,6 +395,13 @@ class PrefsManager private constructor(context: Context) {
                     val safeColor = obj.optString("colorKey", "teal").takeIf {
                         it == "coral" || it == "violet" || it == "amber" || it == "blue" || it == "teal"
                     } ?: "teal"
+                    val webRules = mutableSetOf<String>()
+                    val webArr = obj.optJSONArray("blockedWebRules")
+                    if (webArr != null) {
+                        for (wIdx in 0 until webArr.length()) {
+                            ContentBlocker.normalizeCustomRule(webArr.optString(wIdx))?.let { webRules.add(it) }
+                        }
+                    }
                     add(
                         AppGroup(
                             id = safeId,
@@ -406,7 +413,8 @@ class PrefsManager private constructor(context: Context) {
                             schedule = schedule,
                             friction = friction,
                             pausedUntilMs = obj.optLong("pausedUntilMs", 0L).coerceIn(0L, maxFutureMs),
-                            detoxUntilMs = obj.optLong("detoxUntilMs", 0L).coerceIn(0L, maxFutureMs)
+                            detoxUntilMs = obj.optLong("detoxUntilMs", 0L).coerceIn(0L, maxFutureMs),
+                            blockedWebRules = webRules.take(ContentBlocker.MAX_CUSTOM_DOMAINS).toSet()
                         )
                     )
                 }
@@ -489,6 +497,7 @@ class PrefsManager private constructor(context: Context) {
                     put("friction", fricObj)
                     put("pausedUntilMs", g.pausedUntilMs.coerceAtLeast(0L))
                     put("detoxUntilMs", g.detoxUntilMs.coerceAtLeast(0L))
+                    put("blockedWebRules", JSONArray().apply { g.blockedWebRules.sorted().forEach { put(it) } })
                 }
             )
         }
@@ -649,6 +658,20 @@ class PrefsManager private constructor(context: Context) {
         } else {
             null
         }
+    }
+
+    fun hasAnyGroupWebRules(): Boolean {
+        return getAppGroups().any { it.blockedWebRules.isNotEmpty() }
+    }
+
+    fun findActiveGroupForWebRule(
+        host: String,
+        path: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<AppGroup, String>? {
+        val groups = getAppGroups()
+        if (groups.isEmpty()) return null
+        return ScheduleHelper.findEffectiveActiveGroupForWebRule(groups, host, path, nowMs)
     }
 
     // --- Phiên mở tạm có hẹn giờ ---
