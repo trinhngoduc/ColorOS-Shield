@@ -314,6 +314,29 @@ object ContentBlocker {
         "gaming"
     )
 
+    // Dấu hiệu các màn danh sách/lịch sử/thư viện trong Pure Tuber -> tuyệt đối không chặn nhầm.
+    private val PURE_TUBER_NON_SHORTS_HEADER_LABELS = setOf(
+        "lịch sử",
+        "history",
+        "đã thích",
+        "liked videos",
+        "xem sau",
+        "watch later",
+        "danh sách phát",
+        "playlist",
+        "playlists",
+        "đã tải",
+        "đã tải xuống",
+        "downloads",
+        "ngoại tuyến",
+        "offline",
+        "cài đặt",
+        "settings",
+        "thông báo",
+        "notifications",
+        "kênh đã đăng ký"
+    )
+
     // Dấu hiệu thanh điều hướng dưới của Pure Tuber (chỉ có trên feed/Shorts, không có khi xem video dài toàn màn).
     private val PURE_TUBER_BOTTOM_NAV_LABELS = setOf(
         "fans zone",
@@ -342,6 +365,11 @@ object ContentBlocker {
     private val PURE_TUBER_SHARE_LABELS = setOf(
         "chia sẻ",
         "share"
+    )
+
+    private val PURE_TUBER_HOME_NAV_LABELS = setOf(
+        "trang chủ",
+        "home"
     )
 
     private val PURE_TUBER_COUNTER_REGEX = Regex("^\\d+([.,]\\d+)?\\s*[nkmbtr]?$", RegexOption.IGNORE_CASE)
@@ -633,15 +661,30 @@ object ContentBlocker {
 
     /**
      * Khớp khi đang đứng trên tab Shorts của YouTube / Pure Tuber.
-     * Kiểm tra cả isSelected lẫn isChecked (một số thanh tab tùy biến dùng checked thay vì selected),
-     * chỉ kiểm tra container trực tiếp (tối đa 2 cấp, <= 4 con) để tránh chặn nhầm trên Trang chủ.
+     * Kiểm tra cả isSelected lẫn isChecked, giới hạn container <= 4 con và (khi có screenHeightPx)
+     * bắt buộc nằm ở thanh điều hướng dưới cùng để không bao giờ nhận nhầm mục "Shorts" trong Lịch sử.
      */
-    private fun isShortsTabSelected(node: AccessibilityNodeInfo): Boolean {
+    private fun isShortsTabSelected(
+        node: AccessibilityNodeInfo,
+        screenHeightPx: Int = 0,
+        requireBottomBar: Boolean = false
+    ): Boolean {
         val textMatch = isExactShortsTabLabel(node.text?.toString())
         val descMatch = isExactShortsTabLabel(node.contentDescription?.toString())
         if (!textMatch && !descMatch) return false
-        if (node.isSelected || node.isChecked) return true
-        return isImmediateTabParentSelected(node)
+        if (!(node.isSelected || node.isChecked) && !isImmediateTabParentSelected(node)) {
+            return false
+        }
+        if (requireBottomBar && screenHeightPx > 0) {
+            val rect = Rect()
+            try {
+                node.getBoundsInScreen(rect)
+                if (rect.top < screenHeightPx * 0.82f) return false
+            } catch (_: Throwable) {
+                return false
+            }
+        }
+        return true
     }
 
     private fun isImmediateTabParentSelected(node: AccessibilityNodeInfo): Boolean {
@@ -684,21 +727,25 @@ object ContentBlocker {
     }
 
     /**
-     * Nhận diện trình phát video dọc Shorts của Pure Tuber (cả khi bấm tab Shorts lẫn khi
-     * mở một video Shorts trực tiếp từ Trang chủ — khi đó thanh dưới vẫn tô xanh "Trang chủ").
+     * Nhận diện trình phát video dọc Shorts của Pure Tuber một cách chặt chẽ:
+     * - KHÔNG dùng fallback chữ trần ("Chia sẻ" + bottom nav) để tránh nhận nhầm Lịch sử / Thư viện / Video của tôi.
+     * - Bắt buộc có nút "Chia sẻ"/"Share" nằm dọc bên mép phải màn hình VÀ ít nhất 1 bộ đếm (tim/bình luận)
+     *   xếp thẳng cột ngay phía trên nút Chia sẻ, kèm loại trừ các màn Trang chủ / Lịch sử / Video dài.
      */
     fun isPureTuberShortVideoSignal(
         labels: Collection<String>,
         hasRightEdgeShare: Boolean,
         rightEdgeCounterCount: Int,
-        hasShortsHashtag: Boolean = false
+        hasAlignedCounterAboveShare: Boolean = rightEdgeCounterCount >= 1,
+        hasNonShortsHeader: Boolean = false
     ): Boolean {
+        if (hasNonShortsHeader) {
+            return false
+        }
         var homeTabHits = 0
         val matchedHomeTabs = mutableSetOf<String>()
         var hasBottomNav = false
-        var hasShareLabel = false
         var hasLongVideoMarker = false
-        var detectedHashtag = hasShortsHashtag
 
         for (raw in labels) {
             val lower = raw.trim().lowercase(Locale.ROOT)
@@ -709,14 +756,8 @@ object ContentBlocker {
             if (lower in PURE_TUBER_BOTTOM_NAV_LABELS) {
                 hasBottomNav = true
             }
-            if (lower in PURE_TUBER_SHARE_LABELS) {
-                hasShareLabel = true
-            }
             if (lower in PURE_TUBER_LONG_VIDEO_LABELS) {
                 hasLongVideoMarker = true
-            }
-            if (!detectedHashtag && lower.contains('#') && isPureTuberShortsHashtag(lower)) {
-                detectedHashtag = true
             }
         }
 
@@ -725,26 +766,123 @@ object ContentBlocker {
             return false
         }
 
-        // Dấu hiệu mạnh nhất: nút "Chia sẻ" / "Share" nằm dọc bên mép phải của trình phát Shorts.
-        if (hasRightEdgeShare && (hasBottomNav || rightEdgeCounterCount >= 1) && !hasLongVideoMarker) {
-            return true
+        // Màn xem video dài thông thường -> KHÔNG bao giờ chặn.
+        if (hasLongVideoMarker) {
+            return false
         }
 
-        // Dự phòng theo hình học cột nút phải (icon + bộ đếm thích/bình luận xếp dọc bên phải màn hình).
-        if (hasBottomNav && rightEdgeCounterCount >= 2 && !hasLongVideoMarker) {
-            return true
-        }
+        // Chỉ khớp khi thấy rõ cột nút phải của trình phát Shorts:
+        // thanh dưới của Pure Tuber + nút "Chia sẻ" mép phải + ít nhất 1 bộ đếm (tim/bình luận) thẳng hàng phía trên.
+        return hasBottomNav && hasRightEdgeShare && hasAlignedCounterAboveShare && rightEdgeCounterCount >= 1
+    }
 
-        // Dự phòng theo chữ khi bounds màn hình không lấy được (chia đôi / cửa sổ nổi / giả lập).
-        if (hasBottomNav && hasShareLabel && !hasLongVideoMarker) {
-            return true
+    /**
+     * Tìm và bấm tab "Trang chủ" ở thanh điều hướng dưới của Pure Tuber (hoặc container cha có clickable)
+     * để quay thẳng về Trang chủ trong app thay vì bấm Back/Home gây thoát ứng dụng.
+     */
+    fun clickBottomHomeTab(
+        root: AccessibilityNodeInfo?,
+        screenHeightPx: Int
+    ): Boolean {
+        if (root == null || screenHeightPx <= 0) return false
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val rootCopy = try {
+            AccessibilityNodeInfo.obtain(root)
+        } catch (_: Throwable) {
+            return false
         }
-
-        // Nếu có hashtag #shorts / #trendingshorts kèm nút Chia sẻ (và không phải trang video dài).
-        if (detectedHashtag && (hasShareLabel || hasRightEdgeShare) && !hasLongVideoMarker) {
-            return true
+        queue.add(rootCopy to 0)
+        var visited = 0
+        val rect = Rect()
+        try {
+            while (queue.isNotEmpty() && visited < EXTENDED_MAX_SCAN_NODES) {
+                val (node, depth) = queue.removeFirst()
+                try {
+                    visited++
+                    if (depth > 0) {
+                        val visible = try {
+                            node.isVisibleToUser
+                        } catch (_: Throwable) {
+                            true
+                        }
+                        if (!visible) continue
+                    }
+                    val textLower = node.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    val descLower = node.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                    if (textLower in PURE_TUBER_HOME_NAV_LABELS || descLower in PURE_TUBER_HOME_NAV_LABELS) {
+                        val inBottomBar = try {
+                            node.getBoundsInScreen(rect)
+                            rect.top >= screenHeightPx * 0.82f
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (inBottomBar) {
+                            if (performClickOnNodeOrParent(node)) {
+                                return true
+                            }
+                        }
+                    }
+                    if (depth < EXTENDED_MAX_SCAN_DEPTH) {
+                        val childCount = node.childCount.coerceAtMost(32)
+                        for (i in 0 until childCount) {
+                            if (visited + queue.size >= EXTENDED_MAX_SCAN_NODES) break
+                            val child = try {
+                                node.getChild(i)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            if (child != null) {
+                                queue.add(child to (depth + 1))
+                            }
+                        }
+                    }
+                } finally {
+                    recycleQuietly(node)
+                }
+            }
+        } finally {
+            while (queue.isNotEmpty()) {
+                recycleQuietly(queue.removeFirst().first)
+            }
         }
+        return false
+    }
 
+    private fun performClickOnNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+        if (node.isClickable) {
+            return try {
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        var current = try {
+            node.parent
+        } catch (_: Throwable) {
+            null
+        }
+        var depth = 0
+        try {
+            while (current != null && depth < 3) {
+                if (current.childCount <= 4 && current.isClickable) {
+                    return try {
+                        current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+                val next = try {
+                    current.parent
+                } catch (_: Throwable) {
+                    null
+                }
+                recycleQuietly(current)
+                current = next
+                depth++
+            }
+        } finally {
+            recycleQuietly(current)
+        }
         return false
     }
 
@@ -915,9 +1053,11 @@ object ContentBlocker {
         val collectedIds = if (checkFacebook || checkZalo || checkYoutube || checkInstagram) ArrayList<String>(32) else null
         val collectedLabels = if (collectLabels) ArrayList<String>(40) else null
         val boundsRect = if (checkPureTuber && screenWidthPx > 0 && screenHeightPx > 0) Rect() else null
-        var pureTuberRightEdgeShare = false
-        var pureTuberRightEdgeCounters = 0
-        var pureTuberShortsHashtag = false
+        var pureTuberShareCenterX = -1f
+        var pureTuberShareCenterY = -1f
+        var pureTuberHasRightEdgeShare = false
+        var pureTuberNonShortsHeader = false
+        val pureTuberCounterCenters = if (checkPureTuber) ArrayList<Pair<Float, Float>>(8) else null
         val maxChildCount = if (useExtendedScan) 32 else 24
 
         try {
@@ -953,7 +1093,7 @@ object ContentBlocker {
                         )
                     }
 
-                    if (checkYoutube && isShortsTabSelected(node)) {
+                    if (checkYoutube && isShortsTabSelected(node, screenHeightPx, requireBottomBar = checkPureTuber)) {
                         return if (checkPureTuber) {
                             ContentBlockHit(
                                 ruleKey = "app:pure_tuber_shorts",
@@ -1011,18 +1151,12 @@ object ContentBlocker {
                     if (collectLabels && collectedLabels != null) {
                         val rawDesc = node.contentDescription?.toString()
                         val rawText = node.text?.toString()
-                        val labelMaxLen = if (checkPureTuber) 140 else 60
+                        val labelMaxLen = if (checkPureTuber) 100 else 60
                         rawDesc?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
-                            if (checkPureTuber && !pureTuberShortsHashtag && it.contains('#') && isPureTuberShortsHashtag(it)) {
-                                pureTuberShortsHashtag = true
-                            }
                         }
                         rawText?.takeIf { it.isNotBlank() && it.length <= labelMaxLen }?.let {
                             collectedLabels.add(it)
-                            if (checkPureTuber && !pureTuberShortsHashtag && it.contains('#') && isPureTuberShortsHashtag(it)) {
-                                pureTuberShortsHashtag = true
-                            }
                         }
                         if (checkPureTuber && boundsRect != null) {
                             val candidate = rawText?.trim()?.takeIf { it.isNotEmpty() }
@@ -1031,16 +1165,23 @@ object ContentBlocker {
                                 val lowerCand = candidate.lowercase(Locale.ROOT)
                                 val isShare = lowerCand in PURE_TUBER_SHARE_LABELS
                                 val isCounter = !isShare && isCompactCounterLabel(candidate)
-                                if (isShare || isCounter) {
+                                val isHeaderGuard = lowerCand in PURE_TUBER_NON_SHORTS_HEADER_LABELS
+                                if (isShare || isCounter || isHeaderGuard) {
                                     try {
                                         node.getBoundsInScreen(boundsRect)
                                         val topRatio = boundsRect.top.toFloat() / screenHeightPx
                                         val bottomRatio = boundsRect.bottom.toFloat() / screenHeightPx
                                         val leftRatio = boundsRect.left.toFloat() / screenWidthPx
-                                        if (isShare && leftRatio >= 0.65f && topRatio >= 0.42f && bottomRatio <= 0.95f) {
-                                            pureTuberRightEdgeShare = true
-                                        } else if (isCounter && leftRatio >= 0.72f && topRatio >= 0.42f && bottomRatio <= 0.92f) {
-                                            pureTuberRightEdgeCounters++
+                                        val centerX = boundsRect.exactCenterX()
+                                        val centerY = boundsRect.exactCenterY()
+                                        if (isHeaderGuard && topRatio < 0.82f) {
+                                            pureTuberNonShortsHeader = true
+                                        } else if (isShare && leftRatio >= 0.72f && topRatio >= 0.50f && bottomRatio <= 0.92f) {
+                                            pureTuberHasRightEdgeShare = true
+                                            pureTuberShareCenterX = centerX
+                                            pureTuberShareCenterY = centerY
+                                        } else if (isCounter && leftRatio >= 0.72f && topRatio >= 0.45f && bottomRatio <= 0.86f) {
+                                            pureTuberCounterCenters?.add(centerX to centerY)
                                         }
                                     } catch (_: Throwable) {
                                         // Bỏ qua lỗi đọc tọa độ tạm thời.
@@ -1075,11 +1216,20 @@ object ContentBlocker {
         }
 
         if (checkPureTuber && collectedLabels != null) {
+            val alignedCounterCount = if (pureTuberHasRightEdgeShare && pureTuberCounterCenters != null && screenWidthPx > 0) {
+                val maxHorizontalDrift = screenWidthPx * 0.14f
+                pureTuberCounterCenters.count { (cx, cy) ->
+                    cy < pureTuberShareCenterY && kotlin.math.abs(cx - pureTuberShareCenterX) <= maxHorizontalDrift
+                }
+            } else {
+                0
+            }
             if (isPureTuberShortVideoSignal(
                     labels = collectedLabels,
-                    hasRightEdgeShare = pureTuberRightEdgeShare,
-                    rightEdgeCounterCount = pureTuberRightEdgeCounters,
-                    hasShortsHashtag = pureTuberShortsHashtag
+                    hasRightEdgeShare = pureTuberHasRightEdgeShare,
+                    rightEdgeCounterCount = alignedCounterCount,
+                    hasAlignedCounterAboveShare = alignedCounterCount >= 1,
+                    hasNonShortsHeader = pureTuberNonShortsHeader
                 )
             ) {
                 return ContentBlockHit(

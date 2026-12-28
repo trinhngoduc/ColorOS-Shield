@@ -54,7 +54,6 @@ class AppBlockerService : AccessibilityService() {
     private var lastContentActionMs: Long = 0L
     private var lastContentHitKey: String? = null
     private var lastContentHitAtMs: Long = 0L
-    private var consecutiveContentHits: Int = 0
     private var lastContentToastMs: Long = 0L
     private var lastContentLogKey: String? = null
     private var lastContentLogMs: Long = 0L
@@ -529,7 +528,7 @@ class AppBlockerService : AccessibilityService() {
                 if (!ContentBlocker.isMonitoredPackage(pkg, config)) continue
                 val hit = ContentBlocker.inspectWindow(pkg, rootNode, config, screenW, screenH)
                 if (hit != null) {
-                    handleContentBlockHit(pkg, hit, config, nowMs)
+                    handleContentBlockHit(pkg, hit, config, nowMs, rootNode, screenH)
                     return true
                 }
             } catch (_: Throwable) {
@@ -545,7 +544,9 @@ class AppBlockerService : AccessibilityService() {
         pkg: String,
         hit: ContentBlockHit,
         config: ContentBlockConfig,
-        nowMs: Long
+        nowMs: Long,
+        rootNode: AccessibilityNodeInfo?,
+        screenHeightPx: Int
     ) {
         lastContentActionMs = nowMs
 
@@ -596,28 +597,36 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        // Mặc định (hoặc dự phòng nếu lớp phủ lỗi): tự bấm Quay lại;
-        // web bị kẹt vòng lặp redirect hoặc app cứ đứng lì ở màn Shorts sau 3 lần Back liên tiếp -> thoát về Home.
-        val sameHitRecent = lastContentHitKey == hit.ruleKey &&
-            (nowMs - lastContentHitAtMs) in 0L..CONTENT_STUCK_WINDOW_MS
-        consecutiveContentHits = if (sameHitRecent) consecutiveContentHits + 1 else 1
+        // Với Pure Tuber Shorts: bấm thẳng tab "Trang chủ" trong app để về Home giống YouTube, không thoát app!
+        if (hit.ruleKey == "app:pure_tuber_shorts") {
+            val wentToHomeTab = ContentBlocker.clickBottomHomeTab(rootNode, screenHeightPx)
+            if (!wentToHomeTab) {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
+            lastContentHitKey = hit.ruleKey
+            lastContentHitAtMs = nowMs
+            if (nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
+                lastContentToastMs = nowMs
+                Toast.makeText(
+                    applicationContext,
+                    getString(R.string.content_block_toast_back, hit.displayTitle),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+
+        // Mặc định (hoặc dự phòng nếu lớp phủ lỗi): tự bấm Quay lại; riêng web bị kẹt vòng lặp redirect -> thoát về Home.
         val stuckOnSameWeb = hit.isWeb &&
             lastContentHitKey == hit.ruleKey &&
             (nowMs - lastContentHitAtMs) in 0L..WEB_STUCK_WINDOW_MS
-        val stuckInShortPlayer = !hit.isWeb &&
-            hit.ruleKey == "app:pure_tuber_shorts" &&
-            consecutiveContentHits >= 3
-        val shouldGoHome = stuckOnSameWeb || stuckInShortPlayer
-        if (shouldGoHome) {
-            consecutiveContentHits = 0
-        }
         lastContentHitKey = hit.ruleKey
         lastContentHitAtMs = nowMs
-        performGlobalAction(if (shouldGoHome) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
+        performGlobalAction(if (stuckOnSameWeb) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK)
 
         if (nowMs - lastContentToastMs >= CONTENT_TOAST_COOLDOWN_MS) {
             lastContentToastMs = nowMs
-            val msg = if (shouldGoHome) {
+            val msg = if (stuckOnSameWeb) {
                 getString(R.string.content_block_toast_home, hit.displayTitle)
             } else {
                 getString(R.string.content_block_toast_back, hit.displayTitle)
@@ -848,7 +857,6 @@ class AppBlockerService : AccessibilityService() {
         private const val CONTENT_ACTION_COOLDOWN_MS = 750L
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
-        private const val CONTENT_STUCK_WINDOW_MS = 4000L
 
         @Volatile
         var isServiceConnected: Boolean = false

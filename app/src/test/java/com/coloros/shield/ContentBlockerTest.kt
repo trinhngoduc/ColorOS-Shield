@@ -250,15 +250,27 @@ class ContentBlockerTest {
                     "53", "1", "Chia sẻ", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"
                 ),
                 hasRightEdgeShare = true,
-                rightEdgeCounterCount = 2
+                rightEdgeCounterCount = 2,
+                hasAlignedCounterAboveShare = true
             )
         )
-        // Dự phòng theo chữ khi bounds màn hình rỗng
-        assertTrue(
+        // Không có tọa độ cột nút phải -> KHÔNG đoán mò để tránh chặn nhầm Lịch sử / Video của tôi
+        assertFalse(
             ContentBlocker.isPureTuberShortVideoSignal(
                 labels = listOf("Chia sẻ", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"),
                 hasRightEdgeShare = false,
-                rightEdgeCounterCount = 0
+                rightEdgeCounterCount = 0,
+                hasAlignedCounterAboveShare = false
+            )
+        )
+        // Màn Lịch sử / Thư viện có chữ "Lịch sử" -> KHÔNG bao giờ chặn nhầm
+        assertFalse(
+            ContentBlocker.isPureTuberShortVideoSignal(
+                labels = listOf("Lịch sử", "Chia sẻ", "12", "Trang chủ", "Shorts", "FANS ZONE", "VIDEO CỦA TÔI", "Địa phương"),
+                hasRightEdgeShare = true,
+                rightEdgeCounterCount = 1,
+                hasAlignedCounterAboveShare = true,
+                hasNonShortsHeader = true
             )
         )
         // Trang chủ Pure Tuber (có dải tab Đăng ký / Tất cả / Trực tiếp / Trò chơi) -> KHÔNG chặn nhầm
