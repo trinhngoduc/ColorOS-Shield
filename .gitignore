@@ -1,0 +1,39 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Keystores & signing secrets
+*.jks
+*.keystore
+*.p12
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.vs/
+*.user
+*.suo
+
+# .NET / Windows build & cache
+[Bb]in/
+[Oo]bj/
+TestResults/
+*.pdb
+
+# Node / Web
+node_modules/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

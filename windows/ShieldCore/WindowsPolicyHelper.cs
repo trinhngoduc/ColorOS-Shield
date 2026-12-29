@@ -1,0 +1,72 @@
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Microsoft.Win32;
+
+namespace ColorOSShield.Core;
+
+public static class WindowsPolicyHelper
+{
+    public const string NativeHostName = "com.coloros.shield.host";
+
+    private static readonly string[] BrowserPolicyRoots =
+    {
+        @"SOFTWARE\Policies\Google\Chrome",
+        @"SOFTWARE\Policies\Microsoft\Edge",
+        @"SOFTWARE\Policies\BraveSoftware\Brave"
+    };
+
+    private static readonly string[] NativeMessagingRegistryRoots =
+    {
+        $@"SOFTWARE\Google\Chrome\NativeMessagingHosts\{NativeHostName}",
+        $@"SOFTWARE\Microsoft\Edge\NativeMessagingHosts\{NativeHostName}",
+        $@"SOFTWARE\BraveSoftware\Brave\NativeMessagingHosts\{NativeHostName}"
+    };
+
+    [SupportedOSPlatform("windows")]
+    public static string RegisterNativeMessagingHost(string executablePath, string extensionId, string manifestOutputPath)
+    {
+        var manifest = new
+        {
+            name = NativeHostName,
+            description = "ColorOS Shield Windows Companion Native Messaging Host",
+            path = executablePath,
+            type = "stdio",
+            allowed_origins = new[] { $"chrome-extension://{extensionId.Trim()}/" }
+        };
+
+        Directory.CreateDirectory(Path.GetDirectoryName(manifestOutputPath) ?? BackupStore.DataDir);
+        File.WriteAllText(
+            manifestOutputPath,
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true })
+        );
+
+        foreach (var regPath in NativeMessagingRegistryRoots)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(regPath);
+            key.SetValue("", manifestOutputPath, RegistryValueKind.String);
+        }
+
+        return manifestOutputPath;
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void DisableSecureDnsBypass()
+    {
+        foreach (var root in BrowserPolicyRoots)
+        {
+            using var key = Registry.LocalMachine.CreateSubKey(root);
+            key.SetValue("DnsOverHttpsMode", "off", RegistryValueKind.String);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void ForceInstallExtensionPolicy(string extensionId, string updateUrl)
+    {
+        var value = $"{extensionId.Trim()};{updateUrl.Trim()}";
+        foreach (var root in BrowserPolicyRoots)
+        {
+            using var key = Registry.LocalMachine.CreateSubKey($@"{root}\ExtensionInstallForcelist");
+            key.SetValue("1", value, RegistryValueKind.String);
+        }
+    }
+}

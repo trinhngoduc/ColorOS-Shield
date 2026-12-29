@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>ColorOS Shield</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>ColorOS Shield</h1>
+      <p id="sourceText" class="subtitle">Chưa nạp cấu hình</p>
+    </div>
+    <span id="statusPill" class="pill pill-off">Chưa đồng bộ</span>
+  </header>
+
+  <section class="actions">
+    <button id="btnSyncNative" class="btn btn-secondary" type="button">Đồng bộ Windows</button>
+    <label class="btn btn-primary" for="fileImport">Nhập JSON Android</label>
+    <input id="fileImport" type="file" accept=".json,application/json" hidden />
+  </section>
+
+  <p id="message" class="message" hidden></p>
+
+  <section class="list-wrap">
+    <h2>Nhóm đang cấu hình</h2>
+    <div id="groupsList" class="groups-list"></div>
+  </section>
+
+  <script src="rules-engine.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

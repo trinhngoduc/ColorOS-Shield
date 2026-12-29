@@ -1,0 +1,189 @@
+namespace ColorOSShield.Core;
+
+public static class ScheduleEngine
+{
+    private static readonly string[] FacebookAliases = { "facebook.com", "fb.com", "fb.watch" };
+
+    public static int ToCalendarDay(DateTime localTime) => (int)localTime.DayOfWeek + 1;
+
+    private static int PrevCalendarDay(int calDay) => calDay == 1 ? 7 : calDay - 1;
+
+    public static List<ScheduleWindow> EffectiveWindows(ScheduleConfig config)
+    {
+        if (config.Windows.Count > 0) return config.Windows;
+        return new List<ScheduleWindow>
+        {
+            new()
+            {
+                Id = "default",
+                StartHour = config.StartHour,
+                StartMinute = config.StartMinute,
+                EndHour = config.EndHour,
+                EndMinute = config.EndMinute,
+                Strict = config.Strict,
+                Action = config.Strict ? "strict" : "mindful",
+                Enabled = true,
+                Days = config.Days.Count > 0 ? config.Days : new List<int> { 2, 3, 4, 5, 6, 7, 1 }
+            }
+        };
+    }
+
+    public static int WindowDurationMinutes(ScheduleWindow win)
+    {
+        var start = Math.Clamp(win.StartHour, 0, 23) * 60 + Math.Clamp(win.StartMinute, 0, 59);
+        var end = Math.Clamp(win.EndHour, 0, 23) * 60 + Math.Clamp(win.EndMinute, 0, 59);
+        if (start == end) return 1440;
+        return start < end ? end - start : (1440 - start) + end;
+    }
+
+    public static bool IsWithinWindow(ScheduleWindow win, DateTime localTime)
+    {
+        if (!win.Enabled || win.Days.Count == 0) return false;
+        var nowMin = localTime.Hour * 60 + localTime.Minute;
+        var start = Math.Clamp(win.StartHour, 0, 23) * 60 + Math.Clamp(win.StartMinute, 0, 59);
+        var end = Math.Clamp(win.EndHour, 0, 23) * 60 + Math.Clamp(win.EndMinute, 0, 59);
+        var today = ToCalendarDay(localTime);
+
+        if (start == end) return win.Days.Contains(today);
+        if (start < end) return win.Days.Contains(today) && nowMin >= start && nowMin < end;
+
+        var yesterday = PrevCalendarDay(today);
+        return (nowMin >= start && win.Days.Contains(today)) ||
+               (nowMin < end && win.Days.Contains(yesterday));
+    }
+
+    public static WindowAction ResolveActionAt(AppGroup group, DateTime localTime)
+    {
+        if (!group.Schedule.Enabled)
+        {
+            return group.Rules.ParsedMode == BlockMode.Strict
+                ? WindowAction.Strict
+                : WindowAction.Mindful;
+        }
+
+        var matching = EffectiveWindows(group.Schedule)
+            .Where(w => IsWithinWindow(w, localTime))
+            .OrderBy(WindowDurationMinutes)
+            .ThenByDescending(w => (int)w.EffectiveAction)
+            .ToList();
+
+        return matching.Count > 0 ? matching[0].EffectiveAction : group.Schedule.ParsedOutsideAction;
+    }
+
+    public static bool IsDetoxActiveNow(AppGroup group, long nowMs) => group.DetoxUntilMs > nowMs;
+
+    public static bool IsPausedNow(AppGroup group, long nowMs) =>
+        !IsDetoxActiveNow(group, nowMs) && group.PausedUntilMs > nowMs;
+
+    public static int? GetActiveRank(AppGroup group, long nowMs)
+    {
+        if (IsDetoxActiveNow(group, nowMs)) return 3;
+        if (!group.Enabled || IsPausedNow(group, nowMs)) return null;
+
+        var local = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime;
+        return ResolveActionAt(group, local) switch
+        {
+            WindowAction.Strict => 2,
+            WindowAction.Mindful => 1,
+            _ => null
+        };
+    }
+
+    public static bool IsGroupStrictEnforcedNow(AppGroup group, long nowMs)
+    {
+        if (IsDetoxActiveNow(group, nowMs)) return true;
+        if (!group.Enabled || IsPausedNow(group, nowMs)) return false;
+        var local = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime;
+        return ResolveActionAt(group, local) == WindowAction.Strict;
+    }
+
+    public static AppGroup? FindActiveStrictGroup(IEnumerable<AppGroup> groups, long nowMs) =>
+        groups.FirstOrDefault(g => IsGroupStrictEnforcedNow(g, nowMs));
+
+    /// <summary>
+    /// Thu thập danh sách tên miền CẤP ĐỘ HOST để chặn trong file hosts Windows.
+    /// Lưu ý: KHÔNG thêm rule có đường dẫn con (như youtube.com/shorts) vào file hosts
+    /// để không làm hỏng toàn bộ YouTube dài — phần đường dẫn con do Extension trình duyệt xử lý.
+    /// </summary>
+    public static HashSet<string> CollectHostsFileDomains(ShieldState state, long nowMs)
+    {
+        var domains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasAnyDetox = state.Groups.Any(g => IsDetoxActiveNow(g, nowMs));
+        if (!state.BlockingEnabled && !hasAnyDetox) return domains;
+
+        foreach (var group in state.Groups)
+        {
+            if (!state.BlockingEnabled && !IsDetoxActiveNow(group, nowMs)) continue;
+            if (GetActiveRank(group, nowMs) == null) continue;
+
+            if (group.ContentRules.BlockWebFacebook)
+            {
+                AddWithWwwAndMobile(domains, FacebookAliases);
+            }
+            if (group.ContentRules.BlockWebInstagram)
+            {
+                AddWithWwwAndMobile(domains, new[] { "instagram.com" });
+            }
+            if (group.ContentRules.BlockWebTiktok)
+            {
+                AddWithWwwAndMobile(domains, new[] { "tiktok.com" });
+            }
+
+            foreach (var rawRule in group.BlockedWebRules)
+            {
+                var norm = NormalizeDomainOnlyRule(rawRule);
+                if (norm == null) continue;
+                if (norm == "facebook.com")
+                {
+                    AddWithWwwAndMobile(domains, FacebookAliases);
+                }
+                else
+                {
+                    AddWithWwwAndMobile(domains, new[] { norm });
+                }
+            }
+        }
+
+        return domains;
+    }
+
+    public static string? NormalizeDomainOnlyRule(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = raw.Trim().ToLowerInvariant();
+        if (s.StartsWith("https://")) s = s[8..];
+        if (s.StartsWith("http://")) s = s[7..];
+        s = s.Split('#')[0].Split('?')[0].TrimEnd('/');
+        if (s.Contains('/')) return null; // Có đường dẫn con -> để Extension xử lý
+        if (s.StartsWith("www.")) s = s[4..];
+        if (s.Length < 4 || !s.Contains('.') || s.StartsWith('.') || s.EndsWith('.') || s.Contains(' '))
+        {
+            return null;
+        }
+        return s;
+    }
+
+    private static void AddWithWwwAndMobile(HashSet<string> target, IEnumerable<string> baseHosts)
+    {
+        foreach (var h in baseHosts)
+        {
+            target.Add(h);
+            target.Add("www." + h);
+            target.Add("m." + h);
+        }
+    }
+
+    public static string FormatRemaining(long remainingMs)
+    {
+        if (remainingMs <= 0) return "0p";
+        var totalMinutes = (remainingMs + 59_999L) / 60_000L;
+        var days = totalMinutes / 1440L;
+        var hours = (totalMinutes % 1440L) / 60L;
+        var mins = totalMinutes % 60L;
+        if (days > 0 && hours > 0) return $"{days}n {hours}g";
+        if (days > 0) return $"{days}n";
+        if (hours > 0 && mins > 0) return $"{hours}g {mins}p";
+        if (hours > 0) return $"{hours}g";
+        return $"{mins}p";
+    }
+}

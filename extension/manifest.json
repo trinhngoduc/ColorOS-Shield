@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "ColorOS Shield Companion",
+  "short_name": "Shield",
+  "version": "1.0.0",
+  "description": "Chặn Shorts, Reels và trang web theo đúng nhóm, lịch giờ, chế độ nhắc nhở/chặn cứng và Detox đồng bộ từ ColorOS Shield.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.facebook.com/*",
+        "*://*.fb.com/*",
+        "*://*.instagram.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "ColorOS Shield",
+    "default_popup": "popup.html"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html",
+        "blocked.css",
+        "blocked.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}
