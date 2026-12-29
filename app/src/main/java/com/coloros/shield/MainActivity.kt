@@ -109,6 +109,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTestOverlay: MaterialButton
     private lateinit var cardSmartExcludeSubApps: View
     private lateinit var switchSmartExcludeSubApps: MaterialSwitch
+    private lateinit var tvUninstallGuardStatus: TextView
+    private lateinit var switchUninstallGuard: MaterialSwitch
+    private var updatingUninstallGuardSwitch = false
     private lateinit var btnExportBackup: MaterialButton
     private lateinit var btnImportBackup: MaterialButton
     private lateinit var btnEditCustomPrompts: MaterialButton
@@ -363,6 +366,8 @@ class MainActivity : AppCompatActivity() {
         btnTestOverlay = findViewById(R.id.btnTestOverlay)
         cardSmartExcludeSubApps = findViewById(R.id.cardSmartExcludeSubApps)
         switchSmartExcludeSubApps = findViewById(R.id.switchSmartExcludeSubApps)
+        tvUninstallGuardStatus = findViewById(R.id.tvUninstallGuardStatus)
+        switchUninstallGuard = findViewById(R.id.switchUninstallGuard)
         btnExportBackup = findViewById(R.id.btnExportBackup)
         btnImportBackup = findViewById(R.id.btnImportBackup)
         btnEditCustomPrompts = findViewById(R.id.btnEditCustomPrompts)
@@ -2062,6 +2067,32 @@ class MainActivity : AppCompatActivity() {
             prefs.setSmartExcludeSubAppsEnabled(isChecked)
         }
 
+        refreshUninstallGuardCard()
+        switchUninstallGuard.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingUninstallGuardSwitch) return@setOnCheckedChangeListener
+            if (isChecked) {
+                prefs.setUninstallGuardEnabled(true)
+                refreshUninstallGuardCard()
+                Toast.makeText(this, R.string.uninstall_guard_toast_enabled, Toast.LENGTH_SHORT).show()
+            } else {
+                // Giữ switch ở trạng thái bật cho tới khi người dùng vượt qua khóa ma sát.
+                refreshUninstallGuardCard()
+                val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
+                val sourceHint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
+                requestSensitiveAction(
+                    title = getString(R.string.uninstall_guard_friction_disable_title),
+                    subtitle = getString(R.string.uninstall_guard_friction_disable_subtitle) + sourceHint,
+                    frictionConfig = strictestCfg
+                ) { reason ->
+                    prefs.setUninstallGuardEnabled(false)
+                    prefs.recordLogEvent("FRICTION", packageName, "Tắt khóa gỡ cài đặt", 0, reason = reason)
+                    refreshUninstallGuardCard()
+                    refreshHistoryList()
+                    Toast.makeText(this, R.string.uninstall_guard_toast_disabled, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         btnExportBackup.setOnClickListener {
             val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             exportBackupLauncher.launch("coloros-shield-backup-$dateTag.json")
@@ -2262,11 +2293,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshUninstallGuardCard() {
+        if (!::switchUninstallGuard.isInitialized || !::tvUninstallGuardStatus.isInitialized) return
+        val enabled = prefs.isUninstallGuardEnabled()
+        updatingUninstallGuardSwitch = true
+        if (switchUninstallGuard.isChecked != enabled) {
+            switchUninstallGuard.isChecked = enabled
+        }
+        updatingUninstallGuardSwitch = false
+
+        val nowMs = System.currentTimeMillis()
+        tvUninstallGuardStatus.text = when {
+            !enabled -> getString(R.string.uninstall_guard_desc_off)
+            prefs.isUninstallUnlockedNow(nowMs) -> {
+                val remMs = (prefs.getUninstallUnlockedUntilMs() - nowMs).coerceAtLeast(0L)
+                getString(
+                    R.string.uninstall_guard_desc_unlocked,
+                    UninstallGuardHelper.formatRemainingVietnamese(remMs)
+                )
+            }
+            else -> {
+                val attempts = prefs.getUninstallAttemptTimestamps(nowMs)
+                if (attempts.isEmpty()) {
+                    getString(R.string.uninstall_guard_desc_idle)
+                } else {
+                    val remMs = UninstallGuardHelper.remainingWindowMs(attempts, nowMs)
+                    getString(
+                        R.string.uninstall_guard_desc_progress,
+                        attempts.size,
+                        UninstallGuardHelper.REQUIRED_ATTEMPTS,
+                        UninstallGuardHelper.formatRemainingVietnamese(remMs)
+                    )
+                }
+            }
+        }
+    }
+
     private fun refreshProtectionFrictionOverview() {
         val desiredSmartExclude = prefs.isSmartExcludeSubAppsEnabled()
         if (::switchSmartExcludeSubApps.isInitialized && switchSmartExcludeSubApps.isChecked != desiredSmartExclude) {
             switchSmartExcludeSubApps.isChecked = desiredSmartExclude
         }
+        refreshUninstallGuardCard()
         refreshWidgetPreviews()
         val groups = prefs.getAppGroups()
         protectionGroupsFrictionContainer.removeAllViews()

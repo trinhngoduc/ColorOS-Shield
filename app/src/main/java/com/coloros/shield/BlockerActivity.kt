@@ -7,11 +7,14 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.widget.ProgressBar
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
 
 /**
  * Màn hình chặn toàn màn hình dạng Activity thực dành cho các gói hệ thống nhạy cảm
@@ -27,23 +30,12 @@ class BlockerActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentRulePackage: String = ""
     private var currentUnlockAllowed: Boolean = false
+    private var isUninstallGuardMode: Boolean = false
+    private var currentLayoutResId: Int = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContentView(R.layout.overlay_blocker)
-
-        val root = findViewById<View>(android.R.id.content)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
-        }
-
         prefs = PrefsManager.getInstance(applicationContext)
         contentController = OverlayContentController(
             onTurnBackHomeRequested = { pkg, label, countAsTurnBack ->
@@ -56,8 +48,12 @@ class BlockerActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val label = OverlayDataFactory.resolveAppLabel(this@BlockerActivity, currentRulePackage)
-                handleGoHome(currentRulePackage, label, currentUnlockAllowed)
+                if (isUninstallGuardMode) {
+                    closeUninstallGuardToHome()
+                } else {
+                    val label = OverlayDataFactory.resolveAppLabel(this@BlockerActivity, currentRulePackage)
+                    handleGoHome(currentRulePackage, label, currentUnlockAllowed)
+                }
             }
         })
 
@@ -85,7 +81,65 @@ class BlockerActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun applyContentLayout(layoutResId: Int) {
+        if (currentLayoutResId == layoutResId) return
+        currentLayoutResId = layoutResId
+        setContentView(layoutResId)
+        val root = findViewById<View>(android.R.id.content)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
+
     private fun bindFromIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_IS_UNINSTALL_GUARD, false) == true) {
+            isUninstallGuardMode = true
+            if (::contentController.isInitialized) {
+                contentController.release()
+            }
+            applyContentLayout(R.layout.activity_uninstall_guard)
+
+            val attemptCount = intent.getIntExtra(EXTRA_UNINSTALL_ATTEMPTS, 1)
+                .coerceIn(1, UninstallGuardHelper.REQUIRED_ATTEMPTS)
+            val requiredCount = intent.getIntExtra(
+                EXTRA_UNINSTALL_REQUIRED,
+                UninstallGuardHelper.REQUIRED_ATTEMPTS
+            ).coerceAtLeast(1)
+            val remainingWindowMs = intent.getLongExtra(EXTRA_UNINSTALL_WINDOW_MS, 0L)
+                .coerceAtLeast(0L)
+            val leftAttempts = (requiredCount - attemptCount).coerceAtLeast(0)
+
+            findViewById<TextView>(R.id.tvUninstallGuardTitle).text =
+                getString(R.string.uninstall_guard_screen_title, attemptCount, requiredCount)
+            findViewById<TextView>(R.id.tvUninstallGuardSubtitle).text =
+                getString(R.string.uninstall_guard_screen_subtitle)
+            findViewById<ProgressBar>(R.id.progressUninstallAttempts).apply {
+                max = requiredCount
+                progress = attemptCount
+            }
+            findViewById<TextView>(R.id.tvUninstallWindowRemaining).text =
+                getString(
+                    R.string.uninstall_guard_window_remaining,
+                    UninstallGuardHelper.formatRemainingVietnamese(remainingWindowMs)
+                )
+            findViewById<TextView>(R.id.tvUninstallRemainingHint).text =
+                getString(R.string.uninstall_guard_remaining_hint, leftAttempts)
+            findViewById<MaterialButton>(R.id.btnUninstallGuardClose).setOnClickListener {
+                closeUninstallGuardToHome()
+            }
+            return
+        }
+
+        isUninstallGuardMode = false
+        applyContentLayout(R.layout.overlay_blocker)
+
         val rulePkg = intent?.getStringExtra(EXTRA_RULE_PACKAGE).orEmpty()
         if (rulePkg.isBlank()) {
             finish()
@@ -110,6 +164,18 @@ class BlockerActivity : AppCompatActivity() {
 
         val rootView = findViewById<View>(android.R.id.content)
         contentController.bind(this, rootView, launchData)
+    }
+
+    private fun closeUninstallGuardToHome() {
+        try {
+            startActivity(Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            })
+        } catch (t: Throwable) {
+            Log.w(TAG, "Không thể mở Home intent: ${t.message}")
+        }
+        finish()
     }
 
     private fun handleGoHome(pkg: String, label: String, countAsTurnBack: Boolean) {
@@ -143,7 +209,12 @@ class BlockerActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "BlockerActivity"
         private const val EXTRA_RULE_PACKAGE = "extra_rule_package"
+        private const val EXTRA_IS_UNINSTALL_GUARD = "extra_is_uninstall_guard"
+        private const val EXTRA_UNINSTALL_ATTEMPTS = "extra_uninstall_attempts"
+        private const val EXTRA_UNINSTALL_REQUIRED = "extra_uninstall_required"
+        private const val EXTRA_UNINSTALL_WINDOW_MS = "extra_uninstall_window_ms"
         private const val LAUNCH_PENDING_INTENT_CODE = 4091
+        private const val UNINSTALL_GUARD_PENDING_INTENT_CODE = 4092
 
         @Volatile
         var isActive: Boolean = false
@@ -156,6 +227,25 @@ class BlockerActivity : AppCompatActivity() {
         fun buildLaunchIntent(context: Context, rulePackage: String): Intent {
             return Intent(context, BlockerActivity::class.java).apply {
                 putExtra(EXTRA_RULE_PACKAGE, rulePackage)
+                putExtra(EXTRA_IS_UNINSTALL_GUARD, false)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+            }
+        }
+
+        fun buildUninstallGuardIntent(
+            context: Context,
+            attemptCount: Int,
+            requiredCount: Int,
+            remainingWindowMs: Long
+        ): Intent {
+            return Intent(context, BlockerActivity::class.java).apply {
+                putExtra(EXTRA_IS_UNINSTALL_GUARD, true)
+                putExtra(EXTRA_UNINSTALL_ATTEMPTS, attemptCount)
+                putExtra(EXTRA_UNINSTALL_REQUIRED, requiredCount)
+                putExtra(EXTRA_UNINSTALL_WINDOW_MS, remainingWindowMs)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -164,15 +254,42 @@ class BlockerActivity : AppCompatActivity() {
         }
 
         fun launch(context: Context, rulePackage: String): Boolean {
+            return launchInternal(
+                context = context,
+                intent = buildLaunchIntent(context, rulePackage),
+                requestCode = LAUNCH_PENDING_INTENT_CODE,
+                logTag = rulePackage
+            )
+        }
+
+        fun launchUninstallGuard(
+            context: Context,
+            attemptCount: Int,
+            requiredCount: Int,
+            remainingWindowMs: Long
+        ): Boolean {
+            return launchInternal(
+                context = context,
+                intent = buildUninstallGuardIntent(context, attemptCount, requiredCount, remainingWindowMs),
+                requestCode = UNINSTALL_GUARD_PENDING_INTENT_CODE,
+                logTag = "uninstall_guard_$attemptCount/$requiredCount"
+            )
+        }
+
+        private fun launchInternal(
+            context: Context,
+            intent: Intent,
+            requestCode: Int,
+            logTag: String
+        ): Boolean {
             lastLaunchAttemptMs = System.currentTimeMillis()
-            val intent = buildLaunchIntent(context, rulePackage)
 
             // 1) Thử PendingIntent với quyền khởi chạy Activity nền (Android 14/15+)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 try {
                     val pi = android.app.PendingIntent.getActivity(
                         context,
-                        LAUNCH_PENDING_INTENT_CODE,
+                        requestCode,
                         intent,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
                     )
@@ -181,20 +298,20 @@ class BlockerActivity : AppCompatActivity() {
                             android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
                     }.toBundle()
                     pi.send(context, 0, null, null, null, null, options)
-                    Log.i(TAG, "Đã gửi PendingIntent BlockerActivity cho $rulePackage (API 34+).")
+                    Log.i(TAG, "Đã gửi PendingIntent BlockerActivity cho $logTag (API 34+).")
                     return true
                 } catch (t: Throwable) {
-                    Log.w(TAG, "PendingIntent BlockerActivity lỗi cho $rulePackage: ${t.message}")
+                    Log.w(TAG, "PendingIntent BlockerActivity lỗi cho $logTag: ${t.message}")
                 }
             }
 
             // 2) Fallback: gọi startActivity trực tiếp
             return try {
                 context.startActivity(intent)
-                Log.i(TAG, "Đã mở BlockerActivity cho $rulePackage (chống HIDE_OVERLAY_WINDOWS).")
+                Log.i(TAG, "Đã mở BlockerActivity cho $logTag (chống HIDE_OVERLAY_WINDOWS).")
                 true
             } catch (t: Throwable) {
-                Log.e(TAG, "Không thể mở BlockerActivity cho $rulePackage: ${t.message}")
+                Log.e(TAG, "Không thể mở BlockerActivity cho $logTag: ${t.message}")
                 false
             }
         }

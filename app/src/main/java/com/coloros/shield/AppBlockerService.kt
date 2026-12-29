@@ -65,6 +65,8 @@ class AppBlockerService : AccessibilityService() {
     private var lastContentToastMs: Long = 0L
     private var lastContentLogKey: String? = null
     private var lastContentLogMs: Long = 0L
+    private var lastUninstallGuardCheckMs: Long = 0L
+    private var lastUninstallGuardUiMs: Long = 0L
 
     private fun refreshGroupContentRuleCaches() {
         val groups = prefs.getAppGroups()
@@ -267,6 +269,11 @@ class AppBlockerService : AccessibilityService() {
         val eventType = event.eventType
         val eventPkg = event.packageName?.toString()
         if (eventPkg == packageName) {
+            return
+        }
+
+        // Khóa chống gỡ cài đặt phải chạy cả khi đang tạm nghỉ/tắt chặn thường hoặc ngoài lịch giờ.
+        if (checkSelfUninstallGuardIfNeeded(event, eventType, eventPkg)) {
             return
         }
 
@@ -932,6 +939,162 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
+    private fun checkSelfUninstallGuardIfNeeded(
+        event: AccessibilityEvent,
+        eventType: Int,
+        eventPkg: String?
+    ): Boolean {
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        ) {
+            return false
+        }
+        if (!prefs.isUninstallGuardEnabled() || BlockerActivity.isActive) return false
+
+        val isEventCandidate = UninstallGuardHelper.isUninstallGuardCandidate(eventPkg)
+        if (!isEventCandidate && eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            return false
+        }
+
+        val nowMs = System.currentTimeMillis()
+        if (prefs.isUninstallUnlockedNow(nowMs)) return false
+
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            nowMs - lastUninstallGuardCheckMs < UNINSTALL_GUARD_CONTENT_THROTTLE_MS
+        ) {
+            return false
+        }
+        lastUninstallGuardCheckMs = nowMs
+
+        val appName = getString(R.string.app_name)
+        var matchedUninstallPrompt = false
+
+        val currentWindows = try {
+            windows ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+
+        for (window in currentWindows) {
+            var rootNode: AccessibilityNodeInfo? = null
+            try {
+                rootNode = window.root ?: continue
+                val winPkg = rootNode.packageName?.toString()
+                if (winPkg == packageName || !UninstallGuardHelper.isUninstallGuardCandidate(winPkg)) {
+                    continue
+                }
+                val collected = ArrayList<String>(24)
+                collectNodeTexts(rootNode, collected, maxNodes = 120, depth = 0, maxDepth = 12)
+                if (winPkg == eventPkg) {
+                    event.text?.forEach { cs ->
+                        val t = cs?.toString()?.trim()
+                        if (!t.isNullOrEmpty()) collected.add(t)
+                    }
+                    val desc = event.contentDescription?.toString()?.trim()
+                    if (!desc.isNullOrEmpty()) collected.add(desc)
+                }
+                if (UninstallGuardHelper.isUninstallPromptForSelf(winPkg, packageName, appName, collected)) {
+                    matchedUninstallPrompt = true
+                    break
+                }
+            } catch (_: Throwable) {
+                // Bỏ qua lỗi đọc node tạm thời.
+            } finally {
+                recycleNodeSafely(rootNode)
+            }
+        }
+
+        if (!matchedUninstallPrompt && isEventCandidate) {
+            val eventTexts = ArrayList<String>(8)
+            event.text?.forEach { cs ->
+                val t = cs?.toString()?.trim()
+                if (!t.isNullOrEmpty()) eventTexts.add(t)
+            }
+            val desc = event.contentDescription?.toString()?.trim()
+            if (!desc.isNullOrEmpty()) eventTexts.add(desc)
+            if (UninstallGuardHelper.isUninstallPromptForSelf(eventPkg, packageName, appName, eventTexts)) {
+                matchedUninstallPrompt = true
+            }
+        }
+
+        if (!matchedUninstallPrompt) return false
+
+        val eval = prefs.recordUninstallAttempt(nowMs)
+        if (eval.unlockedNow) {
+            if (eval.counted) {
+                prefs.recordLogEvent(
+                    type = "FRICTION",
+                    packageName = packageName,
+                    label = "Mở khóa gỡ cài đặt (${UninstallGuardHelper.REQUIRED_ATTEMPTS}/${UninstallGuardHelper.REQUIRED_ATTEMPTS})",
+                    minutes = 5,
+                    nowMs = nowMs
+                )
+                Toast.makeText(
+                    applicationContext,
+                    getString(R.string.uninstall_guard_toast_unlocked),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            // Cho phép hộp thoại gỡ cài đặt tiếp tục hoạt động trong 5 phút mở khóa.
+            return false
+        }
+
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        if (eval.counted) {
+            prefs.recordLogEvent(
+                type = "FRICTION",
+                packageName = packageName,
+                label = "Chặn gỡ cài đặt (${eval.attemptCount}/${UninstallGuardHelper.REQUIRED_ATTEMPTS})",
+                minutes = 0,
+                nowMs = nowMs
+            )
+        }
+        if (eval.counted || nowMs - lastUninstallGuardUiMs >= UNINSTALL_GUARD_UI_COOLDOWN_MS) {
+            lastUninstallGuardUiMs = nowMs
+            BlockerActivity.launchUninstallGuard(
+                context = this,
+                attemptCount = eval.attemptCount.coerceAtLeast(1),
+                requiredCount = UninstallGuardHelper.REQUIRED_ATTEMPTS,
+                remainingWindowMs = eval.remainingWindowMs
+            )
+        }
+        return true
+    }
+
+    private fun collectNodeTexts(
+        node: AccessibilityNodeInfo?,
+        out: MutableList<String>,
+        maxNodes: Int,
+        depth: Int,
+        maxDepth: Int
+    ) {
+        if (node == null || out.size >= maxNodes || depth > maxDepth) return
+        val text = node.text?.toString()?.trim()
+        if (!text.isNullOrEmpty()) {
+            out.add(text)
+        }
+        val desc = node.contentDescription?.toString()?.trim()
+        if (!desc.isNullOrEmpty() && desc != text) {
+            out.add(desc)
+        }
+        val childCount = node.childCount
+        for (i in 0 until childCount) {
+            if (out.size >= maxNodes) break
+            var child: AccessibilityNodeInfo? = null
+            try {
+                child = node.getChild(i)
+                if (child != null) {
+                    collectNodeTexts(child, out, maxNodes, depth + 1, maxDepth)
+                }
+            } catch (_: Throwable) {
+                // Ignore detached child node.
+            } finally {
+                recycleNodeSafely(child)
+            }
+        }
+    }
+
     private fun scheduleContentCheck(pkg: String?) {
         if (pkg.isNullOrBlank()) return
         val nowMs = System.currentTimeMillis()
@@ -1163,6 +1326,8 @@ class AppBlockerService : AccessibilityService() {
         private const val CONTENT_ACTION_COOLDOWN_MS = 380L
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
+        private const val UNINSTALL_GUARD_CONTENT_THROTTLE_MS = 250L
+        private const val UNINSTALL_GUARD_UI_COOLDOWN_MS = 1500L
 
         @Volatile
         var isServiceConnected: Boolean = false

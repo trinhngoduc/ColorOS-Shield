@@ -506,4 +506,21 @@
     <string name="group_content_section_web">Trên trình duyệt &amp; trong Messenger/Zalo/Instagram/Telegram</string>
     <string name="group_content_custom_web_title">Trang web tự thêm</string>
     <string name="group_content_meta_reel">%1$d reel</string>
+
+    <!-- Khóa chống gỡ cài đặt (7 lần trong 15 phút) -->
+    <string name="uninstall_guard_title">Khóa gỡ cài đặt (7 lần / 15 phút)</string>
+    <string name="uninstall_guard_desc_idle">Đang bật · Phải thử xóa đủ 7 lần trong 15 phút mới gỡ được ColorOS Shield (cần Trợ năng).</string>
+    <string name="uninstall_guard_desc_progress">Đang bật · Đã thử %1$d/%2$d lần (cửa sổ 15 phút còn %3$s).</string>
+    <string name="uninstall_guard_desc_unlocked">Đang mở khóa tạm · còn %1$s để hoàn tất gỡ cài đặt.</string>
+    <string name="uninstall_guard_desc_off">Đang tắt · Có thể gỡ cài đặt bình thường.</string>
+    <string name="uninstall_guard_badge">CHỐNG GỠ CÀI ĐẶT</string>
+    <string name="uninstall_guard_screen_title">Lần %1$d / %2$d</string>
+    <string name="uninstall_guard_screen_subtitle">Bạn đã bật khóa chống xóa bốc đồng cho ColorOS Shield. Hộp thoại gỡ cài đặt đã tự động đóng lại.</string>
+    <string name="uninstall_guard_window_remaining">Cửa sổ 15 phút hiện tại còn: %1$s</string>
+    <string name="uninstall_guard_remaining_hint">Cần thêm %1$d lần nữa trong khung 15 phút này để mở khóa gỡ ứng dụng (mở tạm 5 phút).</string>
+    <string name="uninstall_guard_toast_unlocked">Đã đủ 7/7 lần thử xóa — đã mở khóa gỡ cài đặt trong 5 phút.</string>
+    <string name="uninstall_guard_toast_enabled">Đã bật khóa gỡ cài đặt (7 lần / 15 phút).</string>
+    <string name="uninstall_guard_toast_disabled">Đã tắt khóa gỡ cài đặt.</string>
+    <string name="uninstall_guard_friction_disable_title">Tắt khóa gỡ cài đặt?</string>
+    <string name="uninstall_guard_friction_disable_subtitle">Sau khi tắt, ColorOS Shield có thể bị gỡ ngay mà không cần đủ 7 lần trong 15 phút.</string>
 </resources>

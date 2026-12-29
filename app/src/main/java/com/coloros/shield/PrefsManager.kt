@@ -1248,6 +1248,65 @@ class PrefsManager private constructor(context: Context) {
         prefs.edit().remove(KEY_BLOCK_HISTORY_JSON).apply()
     }
 
+    // --- Khóa chống gỡ cài đặt (7 lần trong 15 phút) ---
+
+    fun isUninstallGuardEnabled(): Boolean {
+        return prefs.getBoolean(KEY_UNINSTALL_GUARD_ENABLED, true)
+    }
+
+    fun setUninstallGuardEnabled(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(KEY_UNINSTALL_GUARD_ENABLED, enabled)
+        if (!enabled) {
+            editor.remove(KEY_UNINSTALL_ATTEMPT_TIMESTAMPS_JSON)
+                .remove(KEY_UNINSTALL_UNLOCKED_UNTIL_MS)
+                .remove(KEY_UNINSTALL_LAST_EVENT_MS)
+        }
+        editor.apply()
+    }
+
+    fun getUninstallAttemptTimestamps(nowMs: Long = System.currentTimeMillis()): List<Long> {
+        val raw = prefs.getString(KEY_UNINSTALL_ATTEMPT_TIMESTAMPS_JSON, null) ?: return emptyList()
+        val parsed = try {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val value = array.optLong(i, 0L)
+                    if (value > 0L) add(value)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return UninstallGuardHelper.pruneAttempts(parsed, nowMs)
+    }
+
+    fun getUninstallUnlockedUntilMs(): Long {
+        return prefs.getLong(KEY_UNINSTALL_UNLOCKED_UNTIL_MS, 0L)
+    }
+
+    fun isUninstallUnlockedNow(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return UninstallGuardHelper.isUnlockedNow(getUninstallUnlockedUntilMs(), nowMs)
+    }
+
+    fun recordUninstallAttempt(nowMs: Long = System.currentTimeMillis()): UninstallGuardHelper.AttemptEvaluation {
+        val result = UninstallGuardHelper.evaluateAttempt(
+            timestamps = getUninstallAttemptTimestamps(nowMs),
+            lastEventMs = prefs.getLong(KEY_UNINSTALL_LAST_EVENT_MS, 0L),
+            unlockedUntilMs = getUninstallUnlockedUntilMs(),
+            nowMs = nowMs
+        )
+        val array = JSONArray()
+        for (ts in result.attemptTimestamps) {
+            array.put(ts)
+        }
+        prefs.edit()
+            .putString(KEY_UNINSTALL_ATTEMPT_TIMESTAMPS_JSON, array.toString())
+            .putLong(KEY_UNINSTALL_LAST_EVENT_MS, result.lastEventMs)
+            .putLong(KEY_UNINSTALL_UNLOCKED_UNTIL_MS, result.unlockedUntilMs)
+            .apply()
+        return result
+    }
+
     fun registerChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -1357,6 +1416,10 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_CONTENT_BLOCK_JSON = "content_block_json"
         const val KEY_MONITORING_MODE = "monitoring_mode"
         const val KEY_AUTO_FALLBACK_USAGE = "auto_fallback_usage_stats"
+        const val KEY_UNINSTALL_GUARD_ENABLED = "uninstall_guard_enabled"
+        const val KEY_UNINSTALL_ATTEMPT_TIMESTAMPS_JSON = "uninstall_attempt_timestamps_json"
+        const val KEY_UNINSTALL_UNLOCKED_UNTIL_MS = "uninstall_unlocked_until_ms"
+        const val KEY_UNINSTALL_LAST_EVENT_MS = "uninstall_last_event_ms"
 
         private const val MAX_HISTORY_ITEMS = 200
 
