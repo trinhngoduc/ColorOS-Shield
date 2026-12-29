@@ -27,7 +27,7 @@
       statusPill.textContent = activeCount + " nhóm chạy";
       statusPill.className = "pill " + (activeCount > 0 ? "pill-on" : "pill-off");
     } else {
-      sourceText.textContent = "Hãy nhập file sao lưu JSON từ Android";
+      sourceText.textContent = "Mở ứng dụng Windows để đồng bộ";
       statusPill.textContent = "Trống";
       statusPill.className = "pill pill-off";
     }
@@ -36,7 +36,7 @@
     if (!groups.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.textContent = "Chưa có nhóm nào. Bấm “Nhập JSON Android” hoặc dùng file shared/sample-backup.json để thử ngay.";
+      empty.textContent = "Chưa có nhóm nào. Hãy kết nối Extension trong Cài đặt của ColorOS Shield Windows hoặc nhập file sao lưu JSON.";
       groupsList.appendChild(empty);
       return;
     }
@@ -74,14 +74,16 @@
 
       const cr = group.contentRules || {};
       const parts = [];
-      if (cr.blockYoutubeShorts) parts.push("YT Shorts");
+      if (cr.blockYoutubeShorts || cr.blockWebYoutubeShorts) parts.push("YT Shorts");
       if (cr.blockFacebookReels) parts.push("FB Reels");
       if (cr.blockInstagramReels) parts.push("IG Reels");
+      const uiHideObj = cr.uiHide && typeof cr.uiHide === "object" ? cr.uiHide : {};
+      const uiHideCount = Object.values(uiHideObj).filter(Boolean).length;
+      if (uiHideCount > 0) parts.push("Ẩn " + uiHideCount + " mục giao diện");
       const webCount =
         (cr.blockWebFacebook ? 1 : 0) +
         (cr.blockWebInstagram ? 1 : 0) +
         (cr.blockWebTiktok ? 1 : 0) +
-        (cr.blockWebYoutubeShorts ? 1 : 0) +
         (Array.isArray(group.blockedWebRules) ? group.blockedWebRules.length : 0);
       if (webCount > 0) parts.push(webCount + " web");
       parts.push(cr.action === "overlay" ? "Hiện màn che" : "Tự bấm Back");

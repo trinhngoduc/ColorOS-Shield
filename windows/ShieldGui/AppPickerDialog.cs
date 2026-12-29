@@ -45,10 +45,23 @@ public sealed class AppPickerDialog : Form
         Size = new Size(560, 580);
         MinimumSize = new Size(480, 460);
         StartPosition = FormStartPosition.CenterParent;
+        Icon = UiTheme.LoadAppIcon();
         BackColor = UiTheme.PageBg;
         Font = UiTheme.CreateFont(9.4f);
 
-        var root = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18), BackColor = UiTheme.PageBg };
+        var shell = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = UiTheme.PageBg,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 62f));
+
+        var root = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18, 18, 18, 10), BackColor = UiTheme.PageBg };
         var card = new RoundedCard
         {
             Dock = DockStyle.Fill,
@@ -61,7 +74,7 @@ public sealed class AppPickerDialog : Form
         var header = new Label
         {
             Text = "Chọn ứng dụng đang chạy hoặc duyệt file .exe",
-            Font = UiTheme.CreateFont(11.8f, FontStyle.Bold),
+            Font = UiTheme.CreateFont(11.6f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
             Dock = DockStyle.Top,
             Height = 30
@@ -91,6 +104,8 @@ public sealed class AppPickerDialog : Form
             Text = "Duyệt file .exe...",
             Dock = DockStyle.Fill,
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -103,7 +118,7 @@ public sealed class AppPickerDialog : Form
 
         _chkShowBackground.Text = "Hiện cả tiến trình chạy nền (không có cửa sổ)";
         _chkShowBackground.Dock = DockStyle.Top;
-        _chkShowBackground.Height = 28;
+        _chkShowBackground.Height = 30;
         _chkShowBackground.ForeColor = UiTheme.TextMuted;
         _chkShowBackground.CheckedChanged += (_, _) => PopulateList();
 
@@ -113,33 +128,36 @@ public sealed class AppPickerDialog : Form
         _listApps.Font = UiTheme.CreateFont(9.4f);
         _listApps.ItemCheck += OnItemCheck;
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 56, BackColor = UiTheme.PageBg, Padding = new Padding(18, 10, 18, 10) };
-        _lblCount.Dock = DockStyle.Left;
-        _lblCount.AutoSize = true;
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.White,
+            Padding = new Padding(18, 12, 18, 12)
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102f));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 114f));
+        footer.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.DividerSoft, 1f);
+            e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+        };
+
+        _lblCount.Dock = DockStyle.Fill;
+        _lblCount.TextAlign = ContentAlignment.MiddleLeft;
         _lblCount.ForeColor = UiTheme.TextMuted;
         _lblCount.Font = UiTheme.CreateFont(9.0f, FontStyle.Bold);
-        _lblCount.Padding = new Padding(0, 8, 0, 0);
-
-        var btnDone = new PillButton
-        {
-            Text = "Xong",
-            Size = new Size(104, 36),
-            Dock = DockStyle.Right,
-            CornerRadius = 10,
-            NormalBack = UiTheme.Accent,
-            HoverBack = UiTheme.AccentHover,
-            PressedBack = UiTheme.AccentDark,
-            NormalFore = Color.White,
-            DialogResult = DialogResult.OK
-        };
 
         var btnCancel = new PillButton
         {
             Text = "Hủy",
-            Size = new Size(92, 36),
-            Dock = DockStyle.Right,
+            Dock = DockStyle.Fill,
             Margin = new Padding(0, 0, 10, 0),
             CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -147,11 +165,23 @@ public sealed class AppPickerDialog : Form
             DialogResult = DialogResult.Cancel
         };
 
-        var spacer = new Panel { Dock = DockStyle.Right, Width = 8, BackColor = UiTheme.PageBg };
-        footer.Controls.Add(_lblCount);
-        footer.Controls.Add(btnCancel);
-        footer.Controls.Add(spacer);
-        footer.Controls.Add(btnDone);
+        var btnDone = new PillButton
+        {
+            Text = "Xong",
+            Dock = DockStyle.Fill,
+            CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            DialogResult = DialogResult.OK
+        };
+
+        footer.Controls.Add(_lblCount, 0, 0);
+        footer.Controls.Add(btnCancel, 1, 0);
+        footer.Controls.Add(btnDone, 2, 0);
 
         card.Controls.Add(_listApps);
         card.Controls.Add(_chkShowBackground);
@@ -159,8 +189,9 @@ public sealed class AppPickerDialog : Form
         card.Controls.Add(header);
         root.Controls.Add(card);
 
-        Controls.Add(root);
-        Controls.Add(footer);
+        shell.Controls.Add(root, 0, 0);
+        shell.Controls.Add(footer, 0, 1);
+        Controls.Add(shell);
         CancelButton = btnCancel;
         AcceptButton = btnDone;
 

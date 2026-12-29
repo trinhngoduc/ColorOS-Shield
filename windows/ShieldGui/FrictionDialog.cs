@@ -25,6 +25,7 @@ public sealed class FrictionDialog : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
+        Icon = UiTheme.LoadAppIcon();
         BackColor = UiTheme.PageBg;
         Font = UiTheme.CreateFont(9.5f);
         Padding = new Padding(18);
@@ -41,6 +42,7 @@ public sealed class FrictionDialog : Form
         var lblHeader = new Label
         {
             Text = actionTitle,
+            UseMnemonic = false,
             Font = UiTheme.CreateFont(11.8f, FontStyle.Bold),
             ForeColor = UiTheme.Rose,
             Location = new Point(20, 18),
@@ -71,6 +73,8 @@ public sealed class FrictionDialog : Form
         _btnConfirm.Location = new Point(176, 212);
         _btnConfirm.Size = new Size(116, 36);
         _btnConfirm.CornerRadius = 10;
+        _btnConfirm.SurfaceBack = Color.White;
+        _btnConfirm.UseRoundedRegion = true;
         _btnConfirm.NormalBack = UiTheme.Rose;
         _btnConfirm.HoverBack = Color.FromArgb(190, 18, 60);
         _btnConfirm.PressedBack = Color.FromArgb(159, 18, 57);
@@ -87,6 +91,8 @@ public sealed class FrictionDialog : Form
             Location = new Point(300, 212),
             Size = new Size(110, 36),
             CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,

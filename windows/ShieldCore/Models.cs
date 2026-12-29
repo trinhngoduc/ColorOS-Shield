@@ -88,6 +88,129 @@ public sealed class GroupFrictionConfig
     [JsonPropertyName("lockStrict")] public bool LockDuringStrictSchedule { get; set; } = true;
 }
 
+public sealed class UiHideRules
+{
+    // YouTube (Unhook-style distraction hiding — zero ad-blocking)
+    [JsonPropertyName("ytHideHomeFeed")] public bool YtHideHomeFeed { get; set; }
+    [JsonPropertyName("ytHideSidebar")] public bool YtHideSidebar { get; set; }
+    [JsonPropertyName("ytHideRecommended")] public bool YtHideRecommended { get; set; }
+    [JsonPropertyName("ytHideLiveChat")] public bool YtHideLiveChat { get; set; }
+    [JsonPropertyName("ytHidePlaylists")] public bool YtHidePlaylists { get; set; }
+    [JsonPropertyName("ytHideEndScreenFeed")] public bool YtHideEndScreenFeed { get; set; }
+    [JsonPropertyName("ytHideEndScreenCards")] public bool YtHideEndScreenCards { get; set; }
+    [JsonPropertyName("ytHideComments")] public bool YtHideComments { get; set; }
+    [JsonPropertyName("ytHideMixes")] public bool YtHideMixes { get; set; }
+    [JsonPropertyName("ytHideExplore")] public bool YtHideExplore { get; set; }
+    [JsonPropertyName("ytHideSubscriptions")] public bool YtHideSubscriptions { get; set; }
+
+    // Facebook
+    [JsonPropertyName("fbHideNewsFeed")] public bool FbHideNewsFeed { get; set; }
+    [JsonPropertyName("fbHideStories")] public bool FbHideStories { get; set; }
+    [JsonPropertyName("fbHideWatch")] public bool FbHideWatch { get; set; }
+    [JsonPropertyName("fbHideMarketplace")] public bool FbHideMarketplace { get; set; }
+    [JsonPropertyName("fbHideRightSidebar")] public bool FbHideRightSidebar { get; set; }
+    [JsonPropertyName("fbHideSuggested")] public bool FbHideSuggested { get; set; }
+
+    // Instagram
+    [JsonPropertyName("igHideFeed")] public bool IgHideFeed { get; set; }
+    [JsonPropertyName("igHideStories")] public bool IgHideStories { get; set; }
+    [JsonPropertyName("igHideExplore")] public bool IgHideExplore { get; set; }
+    [JsonPropertyName("igHideSuggested")] public bool IgHideSuggested { get; set; }
+
+    // TikTok
+    [JsonPropertyName("ttHideForYou")] public bool TtHideForYou { get; set; }
+    [JsonPropertyName("ttHideSidebar")] public bool TtHideSidebar { get; set; }
+    [JsonPropertyName("ttHideComments")] public bool TtHideComments { get; set; }
+    [JsonPropertyName("ttHideLive")] public bool TtHideLive { get; set; }
+
+    public int CountActive()
+    {
+        var count = 0;
+        if (YtHideHomeFeed) count++;
+        if (YtHideSidebar) count++;
+        if (YtHideRecommended) count++;
+        if (YtHideLiveChat) count++;
+        if (YtHidePlaylists) count++;
+        if (YtHideEndScreenFeed) count++;
+        if (YtHideEndScreenCards) count++;
+        if (YtHideComments) count++;
+        if (YtHideMixes) count++;
+        if (YtHideExplore) count++;
+        if (YtHideSubscriptions) count++;
+        if (FbHideNewsFeed) count++;
+        if (FbHideStories) count++;
+        if (FbHideWatch) count++;
+        if (FbHideMarketplace) count++;
+        if (FbHideRightSidebar) count++;
+        if (FbHideSuggested) count++;
+        if (IgHideFeed) count++;
+        if (IgHideStories) count++;
+        if (IgHideExplore) count++;
+        if (IgHideSuggested) count++;
+        if (TtHideForYou) count++;
+        if (TtHideSidebar) count++;
+        if (TtHideComments) count++;
+        if (TtHideLive) count++;
+        return count;
+    }
+
+    public UiHideRules Clone() => new()
+    {
+        YtHideHomeFeed = YtHideHomeFeed,
+        YtHideSidebar = YtHideSidebar,
+        YtHideRecommended = YtHideRecommended,
+        YtHideLiveChat = YtHideLiveChat,
+        YtHidePlaylists = YtHidePlaylists,
+        YtHideEndScreenFeed = YtHideEndScreenFeed,
+        YtHideEndScreenCards = YtHideEndScreenCards,
+        YtHideComments = YtHideComments,
+        YtHideMixes = YtHideMixes,
+        YtHideExplore = YtHideExplore,
+        YtHideSubscriptions = YtHideSubscriptions,
+        FbHideNewsFeed = FbHideNewsFeed,
+        FbHideStories = FbHideStories,
+        FbHideWatch = FbHideWatch,
+        FbHideMarketplace = FbHideMarketplace,
+        FbHideRightSidebar = FbHideRightSidebar,
+        FbHideSuggested = FbHideSuggested,
+        IgHideFeed = IgHideFeed,
+        IgHideStories = IgHideStories,
+        IgHideExplore = IgHideExplore,
+        IgHideSuggested = IgHideSuggested,
+        TtHideForYou = TtHideForYou,
+        TtHideSidebar = TtHideSidebar,
+        TtHideComments = TtHideComments,
+        TtHideLive = TtHideLive
+    };
+
+    public bool AnyRelaxedComparedTo(UiHideRules other) =>
+        (other.YtHideHomeFeed && !YtHideHomeFeed) ||
+        (other.YtHideSidebar && !YtHideSidebar) ||
+        (other.YtHideRecommended && !YtHideRecommended) ||
+        (other.YtHideLiveChat && !YtHideLiveChat) ||
+        (other.YtHidePlaylists && !YtHidePlaylists) ||
+        (other.YtHideEndScreenFeed && !YtHideEndScreenFeed) ||
+        (other.YtHideEndScreenCards && !YtHideEndScreenCards) ||
+        (other.YtHideComments && !YtHideComments) ||
+        (other.YtHideMixes && !YtHideMixes) ||
+        (other.YtHideExplore && !YtHideExplore) ||
+        (other.YtHideSubscriptions && !YtHideSubscriptions) ||
+        (other.FbHideNewsFeed && !FbHideNewsFeed) ||
+        (other.FbHideStories && !FbHideStories) ||
+        (other.FbHideWatch && !FbHideWatch) ||
+        (other.FbHideMarketplace && !FbHideMarketplace) ||
+        (other.FbHideRightSidebar && !FbHideRightSidebar) ||
+        (other.FbHideSuggested && !FbHideSuggested) ||
+        (other.IgHideFeed && !IgHideFeed) ||
+        (other.IgHideStories && !IgHideStories) ||
+        (other.IgHideExplore && !IgHideExplore) ||
+        (other.IgHideSuggested && !IgHideSuggested) ||
+        (other.TtHideForYou && !TtHideForYou) ||
+        (other.TtHideSidebar && !TtHideSidebar) ||
+        (other.TtHideComments && !TtHideComments) ||
+        (other.TtHideLive && !TtHideLive);
+}
+
 public sealed class GroupContentRules
 {
     [JsonPropertyName("blockYoutubeShorts")] public bool BlockYoutubeShorts { get; set; }
@@ -100,6 +223,7 @@ public sealed class GroupContentRules
     [JsonPropertyName("blockWebTiktok")] public bool BlockWebTiktok { get; set; }
     [JsonPropertyName("blockWebYoutubeShorts")] public bool BlockWebYoutubeShorts { get; set; }
     [JsonPropertyName("action")] public string Action { get; set; } = "back";
+    [JsonPropertyName("uiHide")] public UiHideRules UiHide { get; set; } = new();
 }
 
 public sealed class AppGroup

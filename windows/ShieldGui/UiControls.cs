@@ -91,6 +91,32 @@ internal static class UiTheme
         return path;
     }
 
+    public static Icon LoadAppIcon()
+    {
+        var icoPath = System.IO.Path.Combine(AppContext.BaseDirectory, "shield.ico");
+        if (System.IO.File.Exists(icoPath))
+        {
+            try { return new Icon(icoPath); } catch { }
+        }
+        return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Shield;
+    }
+
+    public static Image LoadBrandLogoBitmap()
+    {
+        var pngPath = System.IO.Path.Combine(AppContext.BaseDirectory, "shield.png");
+        if (System.IO.File.Exists(pngPath))
+        {
+            try
+            {
+                using var fs = new System.IO.FileStream(pngPath, System.IO.FileMode.Open, System.IO.FileAccess.Read);
+                using var img = Image.FromStream(fs);
+                return new Bitmap(img);
+            }
+            catch { }
+        }
+        return LoadAppIcon().ToBitmap();
+    }
+
     public static void EnableDoubleBuffer(Control control)
     {
         try
@@ -569,29 +595,37 @@ internal sealed class ToggleRow : Panel
     public ToggleSwitch Switch { get; } = new();
     private readonly Label _lblTitle = new();
     private readonly Label _lblDesc = new();
+    private readonly bool _indent;
 
-    public ToggleRow(string title, string description, bool initialChecked, Action<bool>? onChanged = null)
+    public ToggleRow(string title, string description, bool initialChecked, Action<bool>? onChanged = null, bool indent = false)
     {
+        _indent = indent;
+        var leftOffset = indent ? 28 : 2;
         Height = string.IsNullOrWhiteSpace(description) ? 44 : 56;
-        BackColor = Color.Transparent;
+        BackColor = Color.White;
         Padding = new Padding(0, 4, 0, 4);
         Cursor = Cursors.Hand;
 
         _lblTitle.Text = title;
-        _lblTitle.Font = UiTheme.CreateFont(9.5f, FontStyle.Bold);
-        _lblTitle.ForeColor = UiTheme.TextMain;
+        _lblTitle.UseMnemonic = false;
+        _lblTitle.Font = UiTheme.CreateFont(indent ? 9.1f : 9.4f, FontStyle.Bold);
+        _lblTitle.ForeColor = indent ? Color.FromArgb(51, 65, 85) : UiTheme.TextMain;
         _lblTitle.AutoSize = true;
-        _lblTitle.Location = new Point(2, string.IsNullOrWhiteSpace(description) ? 12 : 6);
+        _lblTitle.BackColor = Color.White;
+        _lblTitle.Location = new Point(leftOffset, string.IsNullOrWhiteSpace(description) ? 12 : 6);
         _lblTitle.Cursor = Cursors.Hand;
 
         _lblDesc.Text = description;
-        _lblDesc.Font = UiTheme.CreateFont(8.4f);
+        _lblDesc.UseMnemonic = false;
+        _lblDesc.Font = UiTheme.CreateFont(8.3f);
         _lblDesc.ForeColor = UiTheme.TextMuted;
         _lblDesc.AutoSize = true;
-        _lblDesc.Location = new Point(2, 28);
+        _lblDesc.BackColor = Color.White;
+        _lblDesc.Location = new Point(leftOffset, 28);
         _lblDesc.Visible = !string.IsNullOrWhiteSpace(description);
         _lblDesc.Cursor = Cursors.Hand;
 
+        Switch.SurfaceBack = Color.White;
         Switch.SetCheckedSilent(initialChecked);
         Switch.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         Switch.CheckedChanged += (_, _) => onChanged?.Invoke(Switch.Checked);
@@ -604,5 +638,171 @@ internal sealed class ToggleRow : Panel
         Controls.AddRange(new Control[] { _lblTitle, _lblDesc, Switch });
         SizeChanged += (_, _) => Switch.Location = new Point(Math.Max(0, Width - Switch.Width - 2), (Height - Switch.Height) / 2);
     }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!_indent) return;
+        using var pen = new Pen(UiTheme.DividerStrong, 2f);
+        e.Graphics.DrawLine(pen, 12, 0, 12, Height);
+    }
 }
+
+internal sealed class ColorSwatchPicker : FlowLayoutPanel
+{
+    public static readonly (string Key, string Label)[] Swatches =
+    {
+        ("teal", "Xanh ngọc"),
+        ("coral", "San hô"),
+        ("blue", "Xanh dương"),
+        ("amber", "Hổ phách"),
+        ("purple", "Tím"),
+        ("emerald", "Lục bảo")
+    };
+
+    private string _selectedKey = "teal";
+    private readonly List<Button> _buttons = new();
+    public event EventHandler? SelectionChanged;
+
+    public string SelectedKey
+    {
+        get => _selectedKey;
+        set
+        {
+            _selectedKey = string.IsNullOrWhiteSpace(value) ? "teal" : value;
+            foreach (var b in _buttons) b.Invalidate();
+        }
+    }
+
+    public ColorSwatchPicker()
+    {
+        AutoSize = true;
+        WrapContents = false;
+        BackColor = Color.White;
+        Margin = Padding.Empty;
+        Padding = new Padding(0, 2, 0, 2);
+
+        foreach (var (key, label) in Swatches)
+        {
+            var localKey = key;
+            var color = UiTheme.GroupAccent(key);
+            var btn = new Button
+            {
+                Size = new Size(34, 34),
+                Margin = new Padding(0, 0, 8, 0),
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                BackColor = Color.White,
+                Tag = localKey,
+                AccessibleName = label
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.Paint += (_, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.White);
+                var isSelected = string.Equals(_selectedKey, localKey, StringComparison.OrdinalIgnoreCase);
+                if (isSelected)
+                {
+                    using var ring = new Pen(color, 2.5f);
+                    g.DrawEllipse(ring, 2, 2, 29, 29);
+                    using var brush = new SolidBrush(color);
+                    g.FillEllipse(brush, 6, 6, 21, 21);
+                    using var checkPen = new Pen(Color.White, 2.2f);
+                    g.DrawLines(checkPen, new[] { new PointF(11.5f, 16.5f), new PointF(15f, 20f), new PointF(21.5f, 13f) });
+                }
+                else
+                {
+                    using var brush = new SolidBrush(color);
+                    g.FillEllipse(brush, 5, 5, 23, 23);
+                }
+            };
+            btn.Click += (_, _) =>
+            {
+                SelectedKey = localKey;
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            };
+            _buttons.Add(btn);
+            Controls.Add(btn);
+        }
+    }
+}
+
+internal sealed class DayPillButton : Control
+{
+    private bool _selected;
+    public int CalendarDay { get; }
+    public event EventHandler? SelectedChanged;
+
+    public bool Selected
+    {
+        get => _selected;
+        set
+        {
+            if (_selected == value) return;
+            _selected = value;
+            Invalidate();
+            SelectedChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public DayPillButton(int calendarDay, string label)
+    {
+        CalendarDay = calendarDay;
+        Text = label;
+        Size = new Size(42, 34);
+        Cursor = Cursors.Hand;
+        Font = UiTheme.CreateFont(8.6f, FontStyle.Bold);
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.UserPaint |
+            ControlStyles.ResizeRedraw,
+            true
+        );
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (Width > 2 && Height > 2)
+        {
+            using var p = UiTheme.CreateRoundedRect(new RectangleF(0, 0, Width, Height), 9);
+            var old = Region;
+            Region = new Region(p);
+            old?.Dispose();
+        }
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        Selected = !Selected;
+        base.OnClick(e);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs pevent) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Color.White);
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using var path = UiTheme.CreateRoundedRect(rect, 9);
+        var fill = _selected ? UiTheme.Accent : UiTheme.SlateSoft;
+        var fore = _selected ? Color.White : UiTheme.TextMuted;
+        using var brush = new SolidBrush(fill);
+        g.FillPath(brush, path);
+        TextRenderer.DrawText(
+            g,
+            Text,
+            Font,
+            new Rectangle(0, 0, Width, Height),
+            fore,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
+        );
+    }
+}
+
 

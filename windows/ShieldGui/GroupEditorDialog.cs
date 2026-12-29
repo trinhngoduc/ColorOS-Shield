@@ -10,33 +10,42 @@ namespace ColorOSShield.Gui;
 
 public sealed class GroupEditorDialog : Form
 {
-    private static readonly (string Key, string Label)[] ColorChoices =
-    {
-        ("teal", "Teal (Mặc định)"),
-        ("coral", "San hô (Coral)"),
-        ("blue", "Xanh dương"),
-        ("amber", "Hổ phách"),
-        ("purple", "Tím"),
-        ("emerald", "Ngọc lục bảo")
-    };
-
     private static readonly (int CalDay, string Label)[] CalendarDays =
     {
         (2, "T2"), (3, "T3"), (4, "T4"), (5, "T5"), (6, "T6"), (7, "T7"), (1, "CN")
+    };
+
+    private static readonly (string Label, int Hours)[] DetoxChoices =
+    {
+        ("Không thêm", 0),
+        ("1 giờ", 1),
+        ("4 giờ", 4),
+        ("12 giờ", 12),
+        ("1 ngày", 24),
+        ("3 ngày", 72),
+        ("7 ngày", 168)
     };
 
     private readonly AppGroup? _originalGroup;
     private readonly List<ScheduleWindow> _windows;
     private readonly List<string> _webRules;
     private readonly List<string> _exeList;
+    private readonly GroupContentRules _contentRules;
+    private readonly List<PillButton> _tabButtons = new();
+    private readonly Panel[] _tabPanels = new Panel[4];
 
+    // General controls
     private readonly TextBox _txtName = new();
-    private readonly ComboBox _cboColor = new();
+    private readonly ColorSwatchPicker _colorPicker = new();
     private readonly ComboBox _cboMode = new();
-    private readonly CheckBox _chkEnabled = new();
+    private readonly ToggleSwitch _swEnabled = new();
+    private readonly StatusPill _pillDetox = new();
+    private readonly Label _lblDetoxCurrent = new();
+    private readonly List<PillButton> _detoxChips = new();
+    private int _selectedDetoxHours;
 
-    // Schedule
-    private readonly CheckBox _chkSchedEnabled = new();
+    // Schedule controls
+    private readonly ToggleSwitch _swSchedEnabled = new();
     private readonly ComboBox _cboOutsideAction = new();
     private readonly ListBox _lbWindows = new();
     private readonly NumericUpDown _numStartH = new();
@@ -45,29 +54,19 @@ public sealed class GroupEditorDialog : Form
     private readonly NumericUpDown _numEndM = new();
     private readonly ComboBox _cboWinAction = new();
     private readonly TextBox _txtWinLabel = new();
-    private readonly CheckBox[] _chkDays = new CheckBox[7];
+    private readonly DayPillButton[] _dayPills = new DayPillButton[7];
 
-    // Detox
-    private readonly Label _lblDetoxCurrent = new();
-    private readonly ComboBox _cboDetoxAdd = new();
+    // Content & UI-hide controls
+    private readonly Panel _contentTabScroll = new();
+    private readonly FlowLayoutPanel _contentCardsFlow = new();
+    private readonly RadioButton _rbActionBack = new() { Text = "Tự quay lại / về trang chủ (ưu tiên cả khi Detox)", AutoSize = true };
+    private readonly RadioButton _rbActionOverlay = new() { Text = "Hiện màn che thông báo chặn", AutoSize = true };
 
-    // Content rules (9 switches + action)
-    private readonly CheckBox _chkYtShorts = new() { Text = "YouTube Shorts" };
-    private readonly CheckBox _chkFbReels = new() { Text = "Facebook Reels" };
-    private readonly CheckBox _chkIgReels = new() { Text = "Instagram Reels" };
-    private readonly CheckBox _chkZaloVideo = new() { Text = "Zalo Video" };
-    private readonly CheckBox _chkShopeeVideo = new() { Text = "Shopee Video" };
-    private readonly CheckBox _chkWebFb = new() { Text = "Web Facebook (fb.com, fb.watch)" };
-    private readonly CheckBox _chkWebIg = new() { Text = "Web Instagram" };
-    private readonly CheckBox _chkWebTiktok = new() { Text = "Web TikTok" };
-    private readonly CheckBox _chkWebYtShorts = new() { Text = "Web YouTube Shorts (/shorts)" };
-    private readonly RadioButton _rbActionBack = new() { Text = "Tự bấm Back / về trang chủ (ưu tiên cả khi Detox)" };
-    private readonly RadioButton _rbActionOverlay = new() { Text = "Hiện màn che thông báo chặn" };
-
-    // Web rules & Windows .exe
+    // Apps & custom domains controls
     private readonly TextBox _txtNewWeb = new();
     private readonly ListBox _lbWebRules = new();
     private readonly ListBox _lbExes = new();
+    private readonly Label _lblFooterSummary = new();
 
     public AppGroup ResultGroup { get; private set; }
     public List<string> ResultExes => _exeList;
@@ -79,36 +78,852 @@ public sealed class GroupEditorDialog : Form
         _windows = ResultGroup.Schedule.Windows.Select(CloneWindow).ToList();
         _webRules = new List<string>(ResultGroup.BlockedWebRules);
         _exeList = new List<string>(existingExes ?? Enumerable.Empty<string>());
+        _contentRules = ResultGroup.ContentRules;
 
         Text = existingGroup == null
-            ? "Tạo nhóm chặn mới"
+            ? "Tạo nhóm bảo vệ mới"
             : isCopy ? $"Sao chép nhóm: {existingGroup.Name}" : $"Chỉnh sửa nhóm: {existingGroup.Name}";
-        Size = new Size(820, 680);
-        MinimumSize = new Size(780, 620);
+        Size = new Size(880, 720);
+        MinimumSize = new Size(780, 600);
         StartPosition = FormStartPosition.CenterParent;
+        Icon = UiTheme.LoadAppIcon();
         BackColor = UiTheme.PageBg;
-        Font = UiTheme.CreateFont(9.2f);
+        Font = UiTheme.CreateFont(9.4f);
+        DoubleBuffered = true;
 
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(10, 6) };
-        var tpGeneral = new TabPage("Chung & Detox") { BackColor = Color.White, Padding = new Padding(16) };
-        var tpSchedule = new TabPage("Lịch giờ (T2-CN)") { BackColor = Color.White, Padding = new Padding(16) };
-        var tpContent = new TabPage("Shorts / Reels / Web") { BackColor = Color.White, Padding = new Padding(16), AutoScroll = true };
-        var tpApps = new TabPage("Web tự thêm & App .exe") { BackColor = Color.White, Padding = new Padding(16) };
+        // 4-row TableLayoutPanel guarantees Header, Tabs, Body, Footer NEVER clip or overlap at any DPI
+        var shell = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            BackColor = UiTheme.PageBg
+        };
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 74f));   // Header
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 54f));   // Pill tabs
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));   // Active page
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 66f));   // Footer
 
-        BuildGeneralTab(tpGeneral);
-        BuildScheduleTab(tpSchedule);
-        BuildContentTab(tpContent);
-        BuildAppsTab(tpApps);
-        tabs.TabPages.AddRange(new[] { tpGeneral, tpSchedule, tpContent, tpApps });
+        shell.Controls.Add(BuildHeader(existingGroup, isCopy), 0, 0);
+        shell.Controls.Add(BuildTabStrip(), 0, 1);
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = UiTheme.PageBg, Padding = new Padding(16, 12, 16, 12) };
+        var viewport = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.PageBg, Padding = new Padding(22, 12, 22, 14) };
+        _tabPanels[0] = BuildGeneralTab();
+        _tabPanels[1] = BuildScheduleTab();
+        _tabPanels[2] = BuildContentTab();
+        _tabPanels[3] = BuildAppsAndWebTab();
+        foreach (var p in _tabPanels)
+        {
+            p.Dock = DockStyle.Fill;
+            viewport.Controls.Add(p);
+        }
+        shell.Controls.Add(viewport, 0, 2);
+        shell.Controls.Add(BuildFooter(), 0, 3);
+
+        Controls.Add(shell);
+
+        LoadFieldsFromGroup();
+        SwitchTab(0);
+        UpdateFooterSummary();
+        SizeChanged += (_, _) => LayoutContentCards();
+        Shown += (_, _) => LayoutContentCards();
+    }
+
+    private Control BuildHeader(AppGroup? existingGroup, bool isCopy)
+    {
+        var header = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = UiTheme.HeroStart
+        };
+        header.Paint += (_, e) =>
+        {
+            var rect = new RectangleF(0, 0, header.Width, header.Height);
+            if (rect.Width <= 1 || rect.Height <= 1) return;
+            using var brush = new System.Drawing.Drawing2D.LinearGradientBrush(rect, UiTheme.HeroStart, UiTheme.HeroEnd, 12f);
+            brush.InterpolationColors = new System.Drawing.Drawing2D.ColorBlend(3)
+            {
+                Colors = new[] { UiTheme.HeroStart, UiTheme.HeroCenter, UiTheme.HeroEnd },
+                Positions = new[] { 0f, 0.55f, 1f }
+            };
+            e.Graphics.FillRectangle(brush, rect);
+        };
+
+        var pic = new PictureBox
+        {
+            Size = new Size(40, 40),
+            Location = new Point(22, 17),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = UiTheme.LoadBrandLogoBitmap(),
+            BackColor = Color.Transparent
+        };
+
+        var lblTitle = new Label
+        {
+            Text = existingGroup == null
+                ? "Tạo nhóm bảo vệ mới"
+                : isCopy ? $"Sao chép: {existingGroup.Name}" : existingGroup.Name,
+            UseMnemonic = false,
+            Font = UiTheme.CreateFont(13.6f, FontStyle.Bold),
+            ForeColor = Color.White,
+            BackColor = Color.Transparent,
+            AutoSize = true,
+            Location = new Point(74, 15)
+        };
+
+        var lblSub = new Label
+        {
+            Text = "Cấu hình lịch giờ, ẩn giao diện YouTube / Facebook / Instagram / TikTok, ứng dụng và tên miền riêng.",
+            UseMnemonic = false,
+            Font = UiTheme.CreateFont(8.6f),
+            ForeColor = Color.FromArgb(199, 210, 254),
+            BackColor = Color.Transparent,
+            AutoSize = true,
+            Location = new Point(75, 42)
+        };
+
+        header.Controls.AddRange(new Control[] { pic, lblTitle, lblSub });
+        return header;
+    }
+
+    private Control BuildTabStrip()
+    {
+        var bar = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.White,
+            Padding = new Padding(22, 9, 22, 9)
+        };
+        bar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.DividerSoft, 1f);
+            e.Graphics.DrawLine(pen, 0, bar.Height - 1, bar.Width, bar.Height - 1);
+        };
+
+        var flow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.White
+        };
+
+        var titles = new[] { "Chung & Detox", "Lịch giờ (T2–CN)", "Giao diện & Shorts", "App & Web tự thêm" };
+        for (var i = 0; i < titles.Length; i++)
+        {
+            var idx = i;
+            var btn = new PillButton
+            {
+                Text = titles[i],
+                Size = new Size(i == 2 ? 156 : (i == 3 ? 152 : 138), 34),
+                Margin = new Padding(0, 0, 8, 0),
+                CornerRadius = 9,
+                SurfaceBack = Color.White,
+                UseRoundedRegion = true,
+                Font = UiTheme.CreateFont(9.0f, FontStyle.Bold)
+            };
+            btn.Click += (_, _) => SwitchTab(idx);
+            _tabButtons.Add(btn);
+            flow.Controls.Add(btn);
+        }
+
+        bar.Controls.Add(flow);
+        return bar;
+    }
+
+    private void SwitchTab(int index)
+    {
+        for (var i = 0; i < _tabPanels.Length; i++)
+        {
+            _tabPanels[i].Visible = i == index;
+            var active = i == index;
+            _tabButtons[i].NormalBack = active ? UiTheme.Accent : UiTheme.SlateSoft;
+            _tabButtons[i].HoverBack = active ? UiTheme.AccentHover : UiTheme.DividerSoft;
+            _tabButtons[i].PressedBack = active ? UiTheme.AccentDark : UiTheme.DividerStrong;
+            _tabButtons[i].NormalFore = active ? Color.White : UiTheme.TextMuted;
+            _tabButtons[i].Invalidate();
+        }
+        if (index == 2) LayoutContentCards();
+    }
+
+    private Panel BuildGeneralTab()
+    {
+        var page = new Panel { BackColor = UiTheme.PageBg, AutoScroll = true };
+        var stack = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = UiTheme.PageBg
+        };
+
+        // Card 1: Basic Info
+        var cardInfo = new RoundedCard
+        {
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Height = 250,
+            Margin = new Padding(0, 4, 0, 14)
+        };
+
+        var lblCardTitle = new Label
+        {
+            Text = "Thông tin nhóm",
+            Font = UiTheme.CreateFont(11.0f, FontStyle.Bold),
+            ForeColor = UiTheme.TextMain,
+            Location = new Point(22, 18),
+            AutoSize = true,
+            BackColor = Color.White
+        };
+
+        var grid = new TableLayoutPanel
+        {
+            Location = new Point(22, 52),
+            Size = new Size(760, 130),
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.White,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 68f));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 62f));
+
+        // Row 0, Col 0: Name
+        var nameBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 20, 0), BackColor = Color.White };
+        var lblName = new Label { Text = "Tên nhóm", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 22 };
+        _txtName.Dock = DockStyle.Top;
+        _txtName.Font = UiTheme.CreateFont(10.0f);
+        _txtName.BorderStyle = BorderStyle.FixedSingle;
+        _txtName.PlaceholderText = "Ví dụ: Làm việc sâu, Mạng xã hội...";
+        nameBox.Controls.Add(_txtName);
+        nameBox.Controls.Add(lblName);
+
+        // Row 0, Col 1: Color swatches
+        var colorBox = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        var lblColor = new Label { Text = "Màu nhận diện", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 22 };
+        _colorPicker.Dock = DockStyle.Top;
+        colorBox.Controls.Add(_colorPicker);
+        colorBox.Controls.Add(lblColor);
+
+        // Row 1, Col 0: Default mode
+        var modeBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 20, 0), BackColor = Color.White };
+        var lblMode = new Label { Text = "Chế độ mặc định (khi tắt lịch giờ)", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 22 };
+        _cboMode.Dock = DockStyle.Top;
+        _cboMode.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cboMode.Font = UiTheme.CreateFont(9.5f);
+        _cboMode.Items.AddRange(new object[] { "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
+        modeBox.Controls.Add(_cboMode);
+        modeBox.Controls.Add(lblMode);
+
+        grid.Controls.Add(nameBox, 0, 0);
+        grid.Controls.Add(colorBox, 1, 0);
+        grid.Controls.Add(modeBox, 0, 1);
+
+        var enableDivider = new Panel { Height = 1, BackColor = UiTheme.DividerSoft, Location = new Point(22, 186), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Width = 760 };
+        var lblEnableTitle = new Label { Text = "Bật nhóm bảo vệ này", Font = UiTheme.CreateFont(9.6f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Location = new Point(22, 198), AutoSize = true, BackColor = Color.White };
+        var lblEnableSub = new Label { Text = "Tạm tắt sẽ dừng toàn bộ quy tắc chặn app và giao diện web thuộc nhóm.", Font = UiTheme.CreateFont(8.3f), ForeColor = UiTheme.TextMuted, Location = new Point(22, 220), AutoSize = true, BackColor = Color.White };
+        _swEnabled.SurfaceBack = Color.White;
+        _swEnabled.Location = new Point(734, 204);
+        _swEnabled.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+        cardInfo.Controls.AddRange(new Control[] { lblCardTitle, grid, enableDivider, lblEnableTitle, lblEnableSub, _swEnabled });
+
+        // Card 2: Detox Hard-Lock
+        var cardDetox = new RoundedCard
+        {
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Height = 168,
+            Margin = new Padding(0, 0, 0, 12)
+        };
+
+        var lblDetoxTitle = new Label
+        {
+            Text = "Khóa cứng Detox",
+            Font = UiTheme.CreateFont(11.0f, FontStyle.Bold),
+            ForeColor = UiTheme.TextMain,
+            Location = new Point(22, 18),
+            AutoSize = true,
+            BackColor = Color.White
+        };
+
+        _pillDetox.Location = new Point(164, 17);
+        _pillDetox.SurfaceBack = Color.White;
+        _pillDetox.UseRoundedRegion = true;
+
+        _lblDetoxCurrent.Location = new Point(22, 48);
+        _lblDetoxCurrent.AutoSize = true;
+        _lblDetoxCurrent.ForeColor = UiTheme.TextMuted;
+        _lblDetoxCurrent.Font = UiTheme.CreateFont(8.9f);
+        _lblDetoxCurrent.BackColor = Color.White;
+
+        var lblAdd = new Label
+        {
+            Text = "Kích hoạt hoặc gia hạn thêm:",
+            Location = new Point(22, 82),
+            AutoSize = true,
+            ForeColor = UiTheme.TextMain,
+            Font = UiTheme.CreateFont(9.0f, FontStyle.Bold),
+            BackColor = Color.White
+        };
+
+        var chipsFlow = new FlowLayoutPanel
+        {
+            Location = new Point(20, 108),
+            Height = 40,
+            Width = 760,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            WrapContents = true,
+            BackColor = Color.White
+        };
+
+        foreach (var (label, hours) in DetoxChoices)
+        {
+            var localHours = hours;
+            var chip = new PillButton
+            {
+                Text = label,
+                Size = new Size(hours == 0 ? 104 : 78, 34),
+                Margin = new Padding(0, 0, 8, 6),
+                CornerRadius = 10,
+                SurfaceBack = Color.White,
+                UseRoundedRegion = true,
+                Font = UiTheme.CreateFont(8.8f, FontStyle.Bold),
+                Tag = localHours
+            };
+            chip.Click += (_, _) =>
+            {
+                _selectedDetoxHours = localHours;
+                RefreshDetoxChips();
+            };
+            _detoxChips.Add(chip);
+            chipsFlow.Controls.Add(chip);
+        }
+
+        cardDetox.Controls.AddRange(new Control[] { lblDetoxTitle, _pillDetox, _lblDetoxCurrent, lblAdd, chipsFlow });
+
+        stack.Controls.Add(cardInfo);
+        stack.Controls.Add(cardDetox);
+        page.Controls.Add(stack);
+
+        page.SizeChanged += (_, _) =>
+        {
+            var w = Math.Max(420, page.ClientSize.Width - 4);
+            stack.Width = w;
+            cardInfo.Width = w;
+            cardDetox.Width = w;
+            grid.Width = Math.Max(300, w - 44);
+            enableDivider.Width = Math.Max(300, w - 44);
+            _swEnabled.Location = new Point(Math.Max(260, w - _swEnabled.Width - 22), 204);
+            chipsFlow.Width = Math.Max(300, w - 40);
+        };
+        return page;
+    }
+
+    private void RefreshDetoxChips()
+    {
+        foreach (var chip in _detoxChips)
+        {
+            var hrs = (int)chip.Tag!;
+            var selected = hrs == _selectedDetoxHours;
+            chip.NormalBack = selected ? (hrs > 0 ? UiTheme.Rose : UiTheme.Accent) : UiTheme.SlateSoft;
+            chip.HoverBack = selected ? (hrs > 0 ? Color.FromArgb(190, 18, 60) : UiTheme.AccentHover) : UiTheme.DividerSoft;
+            chip.PressedBack = selected ? (hrs > 0 ? Color.FromArgb(159, 18, 57) : UiTheme.AccentDark) : UiTheme.DividerStrong;
+            chip.NormalFore = selected ? Color.White : UiTheme.TextMain;
+            chip.Invalidate();
+        }
+    }
+
+    private Panel BuildScheduleTab()
+    {
+        var page = new Panel { BackColor = UiTheme.PageBg };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = UiTheme.PageBg,
+            Margin = Padding.Empty
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 76f));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+        // Top schedule toggle card
+        var topCard = new RoundedCard
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Margin = new Padding(0, 4, 0, 12),
+            Padding = new Padding(20, 12, 20, 12)
+        };
+        _swSchedEnabled.SurfaceBack = Color.White;
+        _swSchedEnabled.Location = new Point(20, 18);
+        var lblSched = new Label { Text = "Bật lịch theo khung giờ", Font = UiTheme.CreateFont(9.8f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Location = new Point(74, 12), AutoSize = true, BackColor = Color.White };
+        var lblSchedSub = new Label { Text = "Hỗ trợ khung giờ qua đêm (ví dụ 22:00 → 07:00 sáng hôm sau).", Font = UiTheme.CreateFont(8.2f), ForeColor = UiTheme.TextMuted, Location = new Point(74, 34), AutoSize = true, BackColor = Color.White };
+
+        var lblOutside = new Label { Text = "Ngoài khung giờ:", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, AutoSize = true, BackColor = Color.White };
+        _cboOutsideAction.Size = new Size(192, 28);
+        _cboOutsideAction.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cboOutsideAction.Font = UiTheme.CreateFont(9.2f);
+        _cboOutsideAction.Items.AddRange(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
+
+        topCard.Controls.AddRange(new Control[] { _swSchedEnabled, lblSched, lblSchedSub, lblOutside, _cboOutsideAction });
+        topCard.SizeChanged += (_, _) =>
+        {
+            _cboOutsideAction.Location = new Point(Math.Max(360, topCard.Width - _cboOutsideAction.Width - 20), 18);
+            lblOutside.Location = new Point(_cboOutsideAction.Left - lblOutside.Width - 10, 22);
+        };
+
+        // Split: window list (left) + editor (right)
+        var split = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = UiTheme.PageBg,
+            Margin = Padding.Empty
+        };
+        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43f));
+        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57f));
+
+        // Left card
+        var listCard = new RoundedCard
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Margin = new Padding(0, 0, 8, 0),
+            Padding = new Padding(18, 16, 18, 16)
+        };
+        var lblListTitle = new Label { Text = "Các khung giờ đã tạo", Font = UiTheme.CreateFont(10.2f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Dock = DockStyle.Top, Height = 28, BackColor = Color.White };
+        _lbWindows.Dock = DockStyle.Fill;
+        _lbWindows.BorderStyle = BorderStyle.FixedSingle;
+        _lbWindows.Font = UiTheme.CreateFont(9.3f);
+        _lbWindows.ItemHeight = 26;
+        _lbWindows.SelectedIndexChanged += (_, _) => OnWindowSelected();
+
+        var listBtns = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(0, 10, 0, 0), BackColor = Color.White };
+        var btnAddWin = new PillButton
+        {
+            Text = "+ Thêm khung",
+            Size = new Size(124, 34),
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.AccentSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.AccentDark,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold),
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        btnAddWin.Click += (_, _) => AddNewWindow();
+
+        var btnDelWin = new PillButton
+        {
+            Text = "Xóa khung",
+            Size = new Size(102, 34),
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.RoseSoft,
+            HoverBack = Color.FromArgb(254, 226, 226),
+            PressedBack = Color.FromArgb(254, 202, 202),
+            NormalFore = UiTheme.Rose,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold),
+            Margin = Padding.Empty
+        };
+        btnDelWin.Click += (_, _) => DeleteSelectedWindow();
+        listBtns.Controls.AddRange(new Control[] { btnAddWin, btnDelWin });
+
+        listCard.Controls.Add(_lbWindows);
+        listCard.Controls.Add(listBtns);
+        listCard.Controls.Add(lblListTitle);
+
+        // Right editor card
+        var editCard = new RoundedCard
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Margin = new Padding(8, 0, 0, 0),
+            Padding = new Padding(22, 16, 22, 16)
+        };
+
+        var lblEditTitle = new Label { Text = "Chi tiết khung giờ", Font = UiTheme.CreateFont(10.2f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Location = new Point(22, 16), AutoSize = true, BackColor = Color.White };
+
+        var lblStart = new Label { Text = "Bắt đầu (Giờ : Phút)", Location = new Point(22, 54), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
+        ConfigureHourMin(_numStartH, 23, 22, 76);
+        var lblColon1 = new Label { Text = ":", Location = new Point(88, 79), AutoSize = true, Font = UiTheme.CreateFont(10.5f, FontStyle.Bold), BackColor = Color.White };
+        ConfigureHourMin(_numStartM, 59, 102, 76);
+
+        var lblEnd = new Label { Text = "Kết thúc (Giờ : Phút)", Location = new Point(210, 54), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
+        ConfigureHourMin(_numEndH, 23, 210, 76);
+        var lblColon2 = new Label { Text = ":", Location = new Point(276, 79), AutoSize = true, Font = UiTheme.CreateFont(10.5f, FontStyle.Bold), BackColor = Color.White };
+        ConfigureHourMin(_numEndM, 59, 290, 76);
+
+        var lblAct = new Label { Text = "Mức chặn", Location = new Point(22, 118), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
+        _cboWinAction.Location = new Point(22, 140);
+        _cboWinAction.Size = new Size(330, 28);
+        _cboWinAction.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cboWinAction.Font = UiTheme.CreateFont(9.4f);
+        _cboWinAction.Items.AddRange(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
+
+        var lblWinLabel = new Label { Text = "Tên gọi khung giờ (tuỳ chọn)", Location = new Point(22, 182), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
+        _txtWinLabel.Location = new Point(22, 204);
+        _txtWinLabel.Size = new Size(330, 28);
+        _txtWinLabel.BorderStyle = BorderStyle.FixedSingle;
+        _txtWinLabel.PlaceholderText = "Ví dụ: Giờ học, Giờ ngủ đêm...";
+
+        var lblDays = new Label { Text = "Ngày áp dụng trong tuần", Location = new Point(22, 248), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
+        var daysFlow = new FlowLayoutPanel { Location = new Point(22, 272), Size = new Size(370, 42), WrapContents = false, BackColor = Color.White };
+        for (var i = 0; i < CalendarDays.Length; i++)
+        {
+            _dayPills[i] = new DayPillButton(CalendarDays[i].CalDay, CalendarDays[i].Label)
+            {
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            daysFlow.Controls.Add(_dayPills[i]);
+        }
+
+        var btnApplyWin = new PillButton
+        {
+            Text = "Cập nhật khung giờ",
+            Location = new Point(22, 330),
+            Size = new Size(168, 36),
+            CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(9.0f, FontStyle.Bold)
+        };
+        btnApplyWin.Click += (_, _) => ApplyWindowEdits();
+
+        editCard.Controls.AddRange(new Control[]
+        {
+            lblEditTitle, lblStart, _numStartH, lblColon1, _numStartM,
+            lblEnd, _numEndH, lblColon2, _numEndM,
+            lblAct, _cboWinAction, lblWinLabel, _txtWinLabel, lblDays, daysFlow, btnApplyWin
+        });
+
+        split.Controls.Add(listCard, 0, 0);
+        split.Controls.Add(editCard, 1, 0);
+        layout.Controls.Add(topCard, 0, 0);
+        layout.Controls.Add(split, 0, 1);
+        page.Controls.Add(layout);
+        return page;
+    }
+
+    private Panel BuildContentTab()
+    {
+        _contentTabScroll.BackColor = UiTheme.PageBg;
+        _contentTabScroll.AutoScroll = true;
+
+        _contentCardsFlow.FlowDirection = FlowDirection.TopDown;
+        _contentCardsFlow.WrapContents = false;
+        _contentCardsFlow.AutoSize = true;
+        _contentCardsFlow.Location = new Point(0, 2);
+        _contentCardsFlow.BackColor = UiTheme.PageBg;
+
+        // Action mode card
+        var actionCard = new RoundedCard
+        {
+            Name = "actionCard",
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Height = 96,
+            Margin = new Padding(0, 2, 0, 14)
+        };
+        var lblAct = new Label
+        {
+            Text = "Hành động khi truy cập Shorts / Reels / trang web bị chặn",
+            Font = UiTheme.CreateFont(10.0f, FontStyle.Bold),
+            ForeColor = UiTheme.TextMain,
+            Location = new Point(20, 14),
+            AutoSize = true,
+            BackColor = Color.White
+        };
+        _rbActionBack.Location = new Point(22, 46);
+        _rbActionBack.BackColor = Color.White;
+        _rbActionBack.Font = UiTheme.CreateFont(9.0f);
+        _rbActionOverlay.Location = new Point(390, 46);
+        _rbActionOverlay.BackColor = Color.White;
+        _rbActionOverlay.Font = UiTheme.CreateFont(9.0f);
+        actionCard.Controls.AddRange(new Control[] { lblAct, _rbActionBack, _rbActionOverlay });
+
+        _contentCardsFlow.Controls.Add(actionCard);
+        _contentTabScroll.Controls.Add(_contentCardsFlow);
+        _contentTabScroll.SizeChanged += (_, _) => LayoutContentCards();
+        return _contentTabScroll;
+    }
+
+    private void RebuildContentCards()
+    {
+        var actionCard = _contentCardsFlow.Controls["actionCard"];
+        _contentCardsFlow.SuspendLayout();
+        _contentCardsFlow.Controls.Clear();
+        if (actionCard != null) _contentCardsFlow.Controls.Add(actionCard);
+
+        var cardW = Math.Max(600, _contentTabScroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 6);
+        foreach (var section in UiHideCatalog.BuildSections())
+        {
+            var card = UiHideCatalog.BuildPlatformCard(
+                section,
+                _contentRules,
+                cardW,
+                isInsideGroupEditor: true,
+                onBeforeToggle: null,
+                onAfterToggle: (_, _) => UpdateFooterSummary(),
+                onBulkToggle: null
+            );
+            _contentCardsFlow.Controls.Add(card);
+        }
+        _contentCardsFlow.ResumeLayout();
+        LayoutContentCards();
+    }
+
+    private void LayoutContentCards()
+    {
+        if (!_contentTabScroll.IsHandleCreated) return;
+        var w = Math.Max(520, _contentTabScroll.ClientSize.Width - 22);
+        _contentCardsFlow.Width = w;
+        foreach (Control c in _contentCardsFlow.Controls)
+        {
+            c.Width = w;
+        }
+    }
+
+    private Panel BuildAppsAndWebTab()
+    {
+        var page = new Panel { BackColor = UiTheme.PageBg };
+        var split = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = UiTheme.PageBg,
+            Margin = new Padding(0, 4, 0, 0)
+        };
+        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+        split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+
+        // Left: Windows apps (.exe)
+        var exeCard = new RoundedCard
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Margin = new Padding(0, 4, 8, 0),
+            Padding = new Padding(18, 16, 18, 16)
+        };
+        var lblExeTitle = new Label { Text = "Ứng dụng Windows (.exe)", Font = UiTheme.CreateFont(10.6f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Dock = DockStyle.Top, Height = 26, BackColor = Color.White };
+        var lblExeSub = new Label { Text = "Chọn phần mềm cài trên máy cần khóa theo nhóm này.", Font = UiTheme.CreateFont(8.3f), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 24, BackColor = Color.White };
+        var exeTopBtns = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, BackColor = Color.White, Padding = new Padding(0, 4, 0, 6) };
+        var btnPickRunning = new PillButton
+        {
+            Text = "+ Chọn app đang chạy...",
+            Size = new Size(176, 32),
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(8.6f, FontStyle.Bold),
+            Margin = new Padding(0, 0, 8, 0)
+        };
+        btnPickRunning.Click += (_, _) => PickRunningApps();
+
+        var btnBrowseExe = new PillButton
+        {
+            Text = "Duyệt .exe...",
+            Size = new Size(112, 32),
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.AccentSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.AccentDark,
+            Font = UiTheme.CreateFont(8.6f, FontStyle.Bold),
+            Margin = Padding.Empty
+        };
+        btnBrowseExe.Click += (_, _) => AddExe();
+        exeTopBtns.Controls.AddRange(new Control[] { btnPickRunning, btnBrowseExe });
+
+        _lbExes.Dock = DockStyle.Fill;
+        _lbExes.BorderStyle = BorderStyle.FixedSingle;
+        _lbExes.Font = new Font("Consolas", 9.5f);
+        _lbExes.ItemHeight = 24;
+
+        var exeFoot = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.White, Padding = new Padding(0, 10, 0, 0) };
+        var btnDelExe = new PillButton
+        {
+            Text = "Xóa .exe đã chọn",
+            Size = new Size(148, 32),
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.RoseSoft,
+            HoverBack = Color.FromArgb(254, 226, 226),
+            PressedBack = Color.FromArgb(254, 202, 202),
+            NormalFore = UiTheme.Rose,
+            Font = UiTheme.CreateFont(8.7f, FontStyle.Bold)
+        };
+        btnDelExe.Click += (_, _) => RemoveExe();
+        exeFoot.Controls.Add(btnDelExe);
+
+        exeCard.Controls.Add(_lbExes);
+        exeCard.Controls.Add(exeFoot);
+        exeCard.Controls.Add(exeTopBtns);
+        exeCard.Controls.Add(lblExeSub);
+        exeCard.Controls.Add(lblExeTitle);
+
+        // Right: Custom websites (empty by default, zero random presets!)
+        var webCard = new RoundedCard
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Margin = new Padding(8, 4, 0, 0),
+            Padding = new Padding(18, 16, 18, 16)
+        };
+        var lblWebTitle = new Label { Text = "Trang web tự thêm", Font = UiTheme.CreateFont(10.6f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Dock = DockStyle.Top, Height = 26, BackColor = Color.White };
+        var lblWebSub = new Label { Text = "Chỉ chặn những tên miền hoặc đường dẫn do chính bạn thêm vào.", Font = UiTheme.CreateFont(8.3f), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 24, BackColor = Color.White };
+
+        var webInputRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 44, ColumnCount = 2, RowCount = 1, BackColor = Color.White, Padding = new Padding(0, 4, 0, 6) };
+        webInputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        webInputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92f));
+        _txtNewWeb.Dock = DockStyle.Fill;
+        _txtNewWeb.Font = UiTheme.CreateFont(9.5f);
+        _txtNewWeb.BorderStyle = BorderStyle.FixedSingle;
+        _txtNewWeb.Margin = new Padding(0, 2, 8, 2);
+        _txtNewWeb.PlaceholderText = "Nhập tên miền (vd: example.com)";
+        _txtNewWeb.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                AddWebRule();
+            }
+        };
+
+        var btnAddWeb = new PillButton
+        {
+            Text = "+ Thêm",
+            Dock = DockStyle.Fill,
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
+        btnAddWeb.Click += (_, _) => AddWebRule();
+        webInputRow.Controls.Add(_txtNewWeb, 0, 0);
+        webInputRow.Controls.Add(btnAddWeb, 1, 0);
+
+        _lbWebRules.Dock = DockStyle.Fill;
+        _lbWebRules.BorderStyle = BorderStyle.FixedSingle;
+        _lbWebRules.Font = new Font("Consolas", 9.5f);
+        _lbWebRules.ItemHeight = 24;
+
+        var webFoot = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.White, Padding = new Padding(0, 10, 0, 0) };
+        var btnDelWeb = new PillButton
+        {
+            Text = "Xóa web đã chọn",
+            Size = new Size(148, 32),
+            CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.RoseSoft,
+            HoverBack = Color.FromArgb(254, 226, 226),
+            PressedBack = Color.FromArgb(254, 202, 202),
+            NormalFore = UiTheme.Rose,
+            Font = UiTheme.CreateFont(8.7f, FontStyle.Bold)
+        };
+        btnDelWeb.Click += (_, _) => RemoveWebRule();
+        webFoot.Controls.Add(btnDelWeb);
+
+        webCard.Controls.Add(_lbWebRules);
+        webCard.Controls.Add(webFoot);
+        webCard.Controls.Add(webInputRow);
+        webCard.Controls.Add(lblWebSub);
+        webCard.Controls.Add(lblWebTitle);
+
+        split.Controls.Add(exeCard, 0, 0);
+        split.Controls.Add(webCard, 1, 0);
+        page.Controls.Add(split);
+        return page;
+    }
+
+    private Control BuildFooter()
+    {
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = Color.White,
+            Padding = new Padding(22, 13, 22, 13)
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108f));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144f));
+        footer.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.DividerSoft, 1f);
+            e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+        };
+
+        _lblFooterSummary.Dock = DockStyle.Fill;
+        _lblFooterSummary.TextAlign = ContentAlignment.MiddleLeft;
+        _lblFooterSummary.ForeColor = UiTheme.TextMuted;
+        _lblFooterSummary.Font = UiTheme.CreateFont(8.9f, FontStyle.Bold);
+        _lblFooterSummary.UseMnemonic = false;
+
+        var btnCancel = new PillButton
+        {
+            Text = "Hủy",
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 10, 0),
+            CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
+            NormalBack = UiTheme.SlateSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.TextMain,
+            DialogResult = DialogResult.Cancel
+        };
+
         var btnSave = new PillButton
         {
             Text = "Lưu nhóm",
-            Size = new Size(132, 36),
-            Location = new Point(542, 12),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Dock = DockStyle.Fill,
             CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -117,316 +932,11 @@ public sealed class GroupEditorDialog : Form
         };
         btnSave.Click += (_, _) => OnSaveClicked();
 
-        var btnCancel = new PillButton
-        {
-            Text = "Hủy",
-            Size = new Size(100, 36),
-            Location = new Point(684, 12),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            CornerRadius = 10,
-            NormalBack = UiTheme.SlateSoft,
-            HoverBack = UiTheme.DividerSoft,
-            PressedBack = UiTheme.DividerStrong,
-            NormalFore = UiTheme.TextMain,
-            DialogResult = DialogResult.Cancel
-        };
-
-        footer.Controls.AddRange(new Control[] { btnSave, btnCancel });
-        Controls.Add(tabs);
-        Controls.Add(footer);
+        footer.Controls.Add(_lblFooterSummary, 0, 0);
+        footer.Controls.Add(btnCancel, 1, 0);
+        footer.Controls.Add(btnSave, 2, 0);
         CancelButton = btnCancel;
-
-        LoadFieldsFromGroup();
-    }
-
-    private void BuildGeneralTab(TabPage page)
-    {
-        var lblName = new Label { Text = "Tên nhóm:", Location = new Point(16, 18), AutoSize = true, Font = UiTheme.CreateFont(9.5f, FontStyle.Bold) };
-        _txtName.Location = new Point(16, 42);
-        _txtName.Size = new Size(360, 28);
-
-        var lblColor = new Label { Text = "Màu nhận diện:", Location = new Point(400, 18), AutoSize = true, Font = UiTheme.CreateFont(9.5f, FontStyle.Bold) };
-        _cboColor.Location = new Point(400, 42);
-        _cboColor.Size = new Size(220, 28);
-        _cboColor.DropDownStyle = ComboBoxStyle.DropDownList;
-        foreach (var (_, label) in ColorChoices) _cboColor.Items.Add(label);
-
-        var lblMode = new Label { Text = "Chế độ mặc định (khi tắt lịch):", Location = new Point(16, 88), AutoSize = true, Font = UiTheme.CreateFont(9.5f, FontStyle.Bold) };
-        _cboMode.Location = new Point(16, 112);
-        _cboMode.Size = new Size(260, 28);
-        _cboMode.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboMode.Items.AddRange(new object[] { "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
-
-        _chkEnabled.Text = "Bật nhóm này";
-        _chkEnabled.Location = new Point(310, 114);
-        _chkEnabled.AutoSize = true;
-        _chkEnabled.Font = UiTheme.CreateFont(9.5f, FontStyle.Bold);
-
-        var detoxBox = new GroupBox
-        {
-            Text = "Detox khóa cứng (không thể tắt/xóa cho tới khi hết giờ)",
-            Location = new Point(16, 165),
-            Size = new Size(730, 130),
-            Font = UiTheme.CreateFont(9.5f, FontStyle.Bold)
-        };
-        _lblDetoxCurrent.Location = new Point(16, 30);
-        _lblDetoxCurrent.Size = new Size(690, 24);
-        _lblDetoxCurrent.Font = UiTheme.CreateFont(9.2f);
-        _lblDetoxCurrent.ForeColor = UiTheme.AccentDark;
-
-        var lblAddDetox = new Label { Text = "Kích hoạt / gia hạn Detox:", Location = new Point(16, 68), AutoSize = true, Font = UiTheme.CreateFont(9.2f) };
-        _cboDetoxAdd.Location = new Point(200, 64);
-        _cboDetoxAdd.Size = new Size(240, 28);
-        _cboDetoxAdd.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboDetoxAdd.Font = UiTheme.CreateFont(9.2f);
-        _cboDetoxAdd.Items.AddRange(new object[]
-        {
-            "Không thay đổi",
-            "Bật Detox 1 giờ",
-            "Bật Detox 4 giờ",
-            "Bật Detox 12 giờ",
-            "Bật Detox 1 ngày (24h)",
-            "Bật Detox 3 ngày",
-            "Bật Detox 7 ngày"
-        });
-        _cboDetoxAdd.SelectedIndex = 0;
-
-        detoxBox.Controls.AddRange(new Control[] { _lblDetoxCurrent, lblAddDetox, _cboDetoxAdd });
-        page.Controls.AddRange(new Control[] { lblName, _txtName, lblColor, _cboColor, lblMode, _cboMode, _chkEnabled, detoxBox });
-    }
-
-    private void BuildScheduleTab(TabPage page)
-    {
-        _chkSchedEnabled.Text = "Bật lịch theo khung giờ";
-        _chkSchedEnabled.Location = new Point(16, 14);
-        _chkSchedEnabled.AutoSize = true;
-        _chkSchedEnabled.Font = UiTheme.CreateFont(9.5f, FontStyle.Bold);
-
-        var lblOutside = new Label { Text = "Ngoài khung giờ:", Location = new Point(250, 16), AutoSize = true };
-        _cboOutsideAction.Location = new Point(360, 12);
-        _cboOutsideAction.Size = new Size(200, 28);
-        _cboOutsideAction.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboOutsideAction.Items.AddRange(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
-
-        _lbWindows.Location = new Point(16, 52);
-        _lbWindows.Size = new Size(320, 420);
-        _lbWindows.SelectedIndexChanged += (_, _) => OnWindowSelected();
-
-        var editorBox = new GroupBox
-        {
-            Text = "Chi tiết khung giờ (hỗ trợ qua đêm, vd 22:00 → 07:00)",
-            Location = new Point(352, 52),
-            Size = new Size(400, 340)
-        };
-
-        var lblStart = new Label { Text = "Bắt đầu:", Location = new Point(16, 34), AutoSize = true };
-        ConfigureHourMin(_numStartH, 23, 95, 30);
-        ConfigureHourMin(_numStartM, 59, 155, 30);
-
-        var lblEnd = new Label { Text = "Kết thúc:", Location = new Point(16, 72), AutoSize = true };
-        ConfigureHourMin(_numEndH, 23, 95, 68);
-        ConfigureHourMin(_numEndM, 59, 155, 68);
-
-        var lblAct = new Label { Text = "Mức chặn:", Location = new Point(16, 112), AutoSize = true };
-        _cboWinAction.Location = new Point(95, 108);
-        _cboWinAction.Size = new Size(210, 28);
-        _cboWinAction.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboWinAction.Items.AddRange(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
-
-        var lblWinLabel = new Label { Text = "Nhãn:", Location = new Point(16, 150), AutoSize = true };
-        _txtWinLabel.Location = new Point(95, 146);
-        _txtWinLabel.Size = new Size(210, 26);
-
-        var lblDays = new Label { Text = "Ngày áp dụng trong tuần:", Location = new Point(16, 188), AutoSize = true };
-        for (var i = 0; i < CalendarDays.Length; i++)
-        {
-            _chkDays[i] = new CheckBox
-            {
-                Text = CalendarDays[i].Label,
-                Tag = CalendarDays[i].CalDay,
-                Location = new Point(16 + (i * 52), 214),
-                AutoSize = true
-            };
-            editorBox.Controls.Add(_chkDays[i]);
-        }
-
-        var btnApplyWin = new PillButton
-        {
-            Text = "Cập nhật khung",
-            Location = new Point(16, 260),
-            Size = new Size(128, 34),
-            CornerRadius = 9,
-            NormalBack = UiTheme.Accent,
-            HoverBack = UiTheme.AccentHover,
-            PressedBack = UiTheme.AccentDark,
-            NormalFore = Color.White,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
-        };
-        btnApplyWin.Click += (_, _) => ApplyWindowEdits();
-
-        var btnAddWin = new PillButton
-        {
-            Text = "+ Thêm khung",
-            Location = new Point(150, 260),
-            Size = new Size(116, 34),
-            CornerRadius = 9,
-            NormalBack = UiTheme.AccentSoft,
-            HoverBack = UiTheme.DividerSoft,
-            PressedBack = UiTheme.DividerStrong,
-            NormalFore = UiTheme.AccentDark,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
-        };
-        btnAddWin.Click += (_, _) => AddNewWindow();
-
-        var btnDelWin = new PillButton
-        {
-            Text = "Xóa khung",
-            Location = new Point(272, 260),
-            Size = new Size(104, 34),
-            CornerRadius = 9,
-            NormalBack = UiTheme.RoseSoft,
-            HoverBack = Color.FromArgb(254, 226, 226),
-            PressedBack = Color.FromArgb(254, 202, 202),
-            NormalFore = UiTheme.Rose,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
-        };
-        btnDelWin.Click += (_, _) => DeleteSelectedWindow();
-
-        editorBox.Controls.AddRange(new Control[]
-        {
-            lblStart, _numStartH, _numStartM, lblEnd, _numEndH, _numEndM,
-            lblAct, _cboWinAction, lblWinLabel, _txtWinLabel, lblDays,
-            btnApplyWin, btnAddWin, btnDelWin
-        });
-
-        page.Controls.AddRange(new Control[] { _chkSchedEnabled, lblOutside, _cboOutsideAction, _lbWindows, editorBox });
-    }
-
-    private void BuildContentTab(TabPage page)
-    {
-        var lbl1 = new Label { Text = "1. Chặn Video ngắn & Nền tảng web (mặc định tắt hết khi tạo nhóm mới):", Location = new Point(16, 14), AutoSize = true, Font = UiTheme.CreateFont(9.8f, FontStyle.Bold) };
-        var checks = new[]
-        {
-            _chkYtShorts, _chkFbReels, _chkIgReels, _chkZaloVideo, _chkShopeeVideo,
-            _chkWebFb, _chkWebIg, _chkWebTiktok, _chkWebYtShorts
-        };
-        for (var i = 0; i < checks.Length; i++)
-        {
-            checks[i].Location = new Point(24 + (i % 2) * 350, 48 + (i / 2) * 34);
-            checks[i].AutoSize = true;
-            page.Controls.Add(checks[i]);
-        }
-
-        var actionBox = new GroupBox
-        {
-            Text = "2. Hành động khi chạm Shorts / Reels / Web bị chặn",
-            Location = new Point(16, 236),
-            Size = new Size(720, 106),
-            Font = UiTheme.CreateFont(9.5f, FontStyle.Bold)
-        };
-        _rbActionBack.Location = new Point(18, 32);
-        _rbActionBack.AutoSize = true;
-        _rbActionBack.Font = UiTheme.CreateFont(9.2f);
-        _rbActionOverlay.Location = new Point(18, 64);
-        _rbActionOverlay.AutoSize = true;
-        _rbActionOverlay.Font = UiTheme.CreateFont(9.2f);
-        actionBox.Controls.AddRange(new Control[] { _rbActionBack, _rbActionOverlay });
-
-        page.Controls.Add(lbl1);
-        page.Controls.Add(actionBox);
-    }
-
-    private void BuildAppsTab(TabPage page)
-    {
-        // Left: Web rules
-        var lblWeb = new Label { Text = "Tên miền / đường dẫn web tự thêm (vd: reddit.com, youtube.com/shorts):", Location = new Point(16, 14), AutoSize = true, Font = UiTheme.CreateFont(9.3f, FontStyle.Bold) };
-        _txtNewWeb.Location = new Point(16, 40);
-        _txtNewWeb.Size = new Size(250, 28);
-        _txtNewWeb.PlaceholderText = "Ví dụ: reddit.com";
-
-        var btnAddWeb = new PillButton
-        {
-            Text = "+ Thêm",
-            Location = new Point(272, 38),
-            Size = new Size(78, 30),
-            CornerRadius = 8,
-            NormalBack = UiTheme.Accent,
-            HoverBack = UiTheme.AccentHover,
-            PressedBack = UiTheme.AccentDark,
-            NormalFore = Color.White,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
-        };
-        btnAddWeb.Click += (_, _) => AddWebRule();
-
-        _lbWebRules.Location = new Point(16, 76);
-        _lbWebRules.Size = new Size(334, 340);
-
-        var btnDelWeb = new PillButton
-        {
-            Text = "Xóa web đã chọn",
-            Location = new Point(16, 424),
-            Size = new Size(156, 32),
-            CornerRadius = 8,
-            NormalBack = UiTheme.RoseSoft,
-            HoverBack = Color.FromArgb(254, 226, 226),
-            PressedBack = Color.FromArgb(254, 202, 202),
-            NormalFore = UiTheme.Rose,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
-        };
-        btnDelWeb.Click += (_, _) => RemoveWebRule();
-
-        // Right: Windows .exe
-        var lblExe = new Label { Text = "Ứng dụng Windows bị chặn (.exe):", Location = new Point(380, 14), AutoSize = true, Font = UiTheme.CreateFont(9.3f, FontStyle.Bold) };
-        _lbExes.Location = new Point(380, 76);
-        _lbExes.Size = new Size(360, 340);
-
-        var btnPickRunning = new PillButton
-        {
-            Text = "+ Chọn app đang chạy...",
-            Location = new Point(380, 38),
-            Size = new Size(184, 30),
-            CornerRadius = 8,
-            NormalBack = UiTheme.Accent,
-            HoverBack = UiTheme.AccentHover,
-            PressedBack = UiTheme.AccentDark,
-            NormalFore = Color.White,
-            Font = UiTheme.CreateFont(8.6f, FontStyle.Bold)
-        };
-        btnPickRunning.Click += (_, _) => PickRunningApps();
-
-        var btnBrowseExe = new PillButton
-        {
-            Text = "Duyệt .exe...",
-            Location = new Point(572, 38),
-            Size = new Size(116, 30),
-            CornerRadius = 8,
-            NormalBack = UiTheme.AccentSoft,
-            HoverBack = UiTheme.DividerSoft,
-            PressedBack = UiTheme.DividerStrong,
-            NormalFore = UiTheme.AccentDark,
-            Font = UiTheme.CreateFont(8.6f, FontStyle.Bold)
-        };
-        btnBrowseExe.Click += (_, _) => AddExe();
-
-        var btnDelExe = new PillButton
-        {
-            Text = "Xóa .exe đã chọn",
-            Location = new Point(380, 424),
-            Size = new Size(156, 32),
-            CornerRadius = 8,
-            NormalBack = UiTheme.RoseSoft,
-            HoverBack = Color.FromArgb(254, 226, 226),
-            PressedBack = Color.FromArgb(254, 202, 202),
-            NormalFore = UiTheme.Rose,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
-        };
-        btnDelExe.Click += (_, _) => RemoveExe();
-
-        page.Controls.AddRange(new Control[]
-        {
-            lblWeb, _txtNewWeb, btnAddWeb, _lbWebRules, btnDelWeb,
-            lblExe, btnPickRunning, btnBrowseExe, _lbExes, btnDelExe
-        });
+        return footer;
     }
 
     private static void ConfigureHourMin(NumericUpDown num, int max, int x, int y)
@@ -434,23 +944,32 @@ public sealed class GroupEditorDialog : Form
         num.Minimum = 0;
         num.Maximum = max;
         num.Location = new Point(x, y);
-        num.Size = new Size(54, 26);
+        num.Size = new Size(60, 28);
+        num.Font = UiTheme.CreateFont(9.8f, FontStyle.Bold);
     }
 
     private void LoadFieldsFromGroup()
     {
         _txtName.Text = ResultGroup.Name;
-        var colorIdx = Array.FindIndex(ColorChoices, c => string.Equals(c.Key, ResultGroup.ColorKey, StringComparison.OrdinalIgnoreCase));
-        _cboColor.SelectedIndex = colorIdx >= 0 ? colorIdx : 0;
+        _colorPicker.SelectedKey = ResultGroup.ColorKey;
         _cboMode.SelectedIndex = ResultGroup.Rules.ParsedMode == BlockMode.Strict ? 1 : 0;
-        _chkEnabled.Checked = ResultGroup.Enabled;
+        _swEnabled.SetCheckedSilent(ResultGroup.Enabled);
 
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        _lblDetoxCurrent.Text = ScheduleEngine.IsDetoxActiveNow(ResultGroup, nowMs)
-            ? $"Đang Detox khóa cứng (còn {ScheduleEngine.FormatRemaining(ResultGroup.DetoxUntilMs - nowMs)})"
-            : "Hiện không bật Detox.";
+        if (ScheduleEngine.IsDetoxActiveNow(ResultGroup, nowMs))
+        {
+            _pillDetox.SetBadge("ĐANG KHÓA CỨNG", UiTheme.RoseSoft, UiTheme.Rose);
+            _lblDetoxCurrent.Text = $"Không thể tắt, xóa hoặc nới lỏng — còn {ScheduleEngine.FormatRemaining(ResultGroup.DetoxUntilMs - nowMs)}.";
+        }
+        else
+        {
+            _pillDetox.SetBadge("ĐANG TẮT", UiTheme.SlateSoft, UiTheme.TextMuted);
+            _lblDetoxCurrent.Text = "Khi bật Detox, nhóm sẽ bị khóa cứng không thể gỡ bỏ cho tới khi hết thời gian.";
+        }
+        _selectedDetoxHours = 0;
+        RefreshDetoxChips();
 
-        _chkSchedEnabled.Checked = ResultGroup.Schedule.Enabled;
+        _swSchedEnabled.SetCheckedSilent(ResultGroup.Schedule.Enabled);
         _cboOutsideAction.SelectedIndex = ResultGroup.Schedule.ParsedOutsideAction switch
         {
             WindowAction.Mindful => 1,
@@ -459,20 +978,20 @@ public sealed class GroupEditorDialog : Form
         };
         RefreshWindowsList();
 
-        var cr = ResultGroup.ContentRules;
-        _chkYtShorts.Checked = cr.BlockYoutubeShorts;
-        _chkFbReels.Checked = cr.BlockFacebookReels;
-        _chkIgReels.Checked = cr.BlockInstagramReels;
-        _chkZaloVideo.Checked = cr.BlockZaloVideo;
-        _chkShopeeVideo.Checked = cr.BlockShopeeVideo;
-        _chkWebFb.Checked = cr.BlockWebFacebook;
-        _chkWebIg.Checked = cr.BlockWebInstagram;
-        _chkWebTiktok.Checked = cr.BlockWebTiktok;
-        _chkWebYtShorts.Checked = cr.BlockWebYoutubeShorts;
-        if (string.Equals(cr.Action, "overlay", StringComparison.OrdinalIgnoreCase)) _rbActionOverlay.Checked = true;
+        if (string.Equals(_contentRules.Action, "overlay", StringComparison.OrdinalIgnoreCase)) _rbActionOverlay.Checked = true;
         else _rbActionBack.Checked = true;
+        RebuildContentCards();
 
         RefreshWebAndExeLists();
+    }
+
+    private void UpdateFooterSummary()
+    {
+        var uiCount = _contentRules.UiHide.CountActive();
+        var shorts = (_contentRules.BlockYoutubeShorts || _contentRules.BlockWebYoutubeShorts ? 1 : 0)
+                   + (_contentRules.BlockFacebookReels ? 1 : 0)
+                   + (_contentRules.BlockInstagramReels ? 1 : 0);
+        _lblFooterSummary.Text = $"{_exeList.Count} app .exe  •  {_webRules.Count} web tự thêm  •  {shorts} Shorts/Reels  •  Ẩn {uiCount} mục giao diện";
     }
 
     private void RefreshWindowsList()
@@ -482,12 +1001,9 @@ public sealed class GroupEditorDialog : Form
         foreach (var w in _windows)
         {
             var act = w.EffectiveAction switch { WindowAction.Strict => "Chặn cứng", WindowAction.Allow => "Mở tự do", _ => "Nhắc nhở" };
-            _lbWindows.Items.Add($"{w.StartHour:00}:{w.StartMinute:00} → {w.EndHour:00}:{w.EndMinute:00} [{act}] {w.Label}".Trim());
+            _lbWindows.Items.Add($"{w.StartHour:00}:{w.StartMinute:00} → {w.EndHour:00}:{w.EndMinute:00}  •  {act}  {w.Label}".Trim());
         }
-        if (_lbWindows.Items.Count > 0)
-        {
-            _lbWindows.SelectedIndex = Math.Clamp(idx, 0, _lbWindows.Items.Count - 1);
-        }
+        if (_lbWindows.Items.Count > 0) _lbWindows.SelectedIndex = Math.Clamp(idx, 0, _lbWindows.Items.Count - 1);
     }
 
     private void OnWindowSelected()
@@ -498,18 +1014,9 @@ public sealed class GroupEditorDialog : Form
         _numStartM.Value = Math.Clamp(w.StartMinute, 0, 59);
         _numEndH.Value = Math.Clamp(w.EndHour, 0, 23);
         _numEndM.Value = Math.Clamp(w.EndMinute, 0, 59);
-        _cboWinAction.SelectedIndex = w.EffectiveAction switch
-        {
-            WindowAction.Allow => 0,
-            WindowAction.Strict => 2,
-            _ => 1
-        };
+        _cboWinAction.SelectedIndex = w.EffectiveAction switch { WindowAction.Allow => 0, WindowAction.Strict => 2, _ => 1 };
         _txtWinLabel.Text = w.Label;
-        foreach (var chk in _chkDays)
-        {
-            var day = (int)chk.Tag!;
-            chk.Checked = w.Days.Contains(day);
-        }
+        foreach (var pill in _dayPills) pill.Selected = w.Days.Contains(pill.CalendarDay);
     }
 
     private void ApplyWindowEdits()
@@ -523,7 +1030,7 @@ public sealed class GroupEditorDialog : Form
         w.Action = _cboWinAction.SelectedIndex switch { 0 => "allow", 2 => "strict", _ => "mindful" };
         w.Strict = w.Action == "strict";
         w.Label = _txtWinLabel.Text.Trim();
-        w.Days = _chkDays.Where(c => c.Checked).Select(c => (int)c.Tag!).ToList();
+        w.Days = _dayPills.Where(p => p.Selected).Select(p => p.CalendarDay).ToList();
         if (w.Days.Count == 0) w.Days = new List<int> { 2, 3, 4, 5, 6, 7, 1 };
         RefreshWindowsList();
     }
@@ -559,6 +1066,7 @@ public sealed class GroupEditorDialog : Form
 
         _lbExes.Items.Clear();
         foreach (var e in _exeList) _lbExes.Items.Add(e);
+        UpdateFooterSummary();
     }
 
     private void AddWebRule()
@@ -566,7 +1074,7 @@ public sealed class GroupEditorDialog : Form
         var norm = NormalizeWebRule(_txtNewWeb.Text);
         if (norm == null)
         {
-            MessageBox.Show(this, "Tên miền hoặc đường dẫn không hợp lệ (vd: reddit.com hoặc youtube.com/shorts).", "Web tự thêm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Tên miền hoặc đường dẫn không hợp lệ (ví dụ: tenmien.com hoặc youtube.com/shorts).", "Web tự thêm", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (!_webRules.Contains(norm, StringComparer.OrdinalIgnoreCase))
@@ -617,17 +1125,18 @@ public sealed class GroupEditorDialog : Form
         var name = _txtName.Text.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
+            SwitchTab(0);
             MessageBox.Show(this, "Vui lòng nhập tên nhóm.", "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _txtName.Focus();
             return;
         }
 
-        // Apply edits into candidate group
         ResultGroup.Name = name;
-        ResultGroup.ColorKey = ColorChoices[Math.Max(0, _cboColor.SelectedIndex)].Key;
+        ResultGroup.ColorKey = _colorPicker.SelectedKey;
         ResultGroup.Rules.Mode = _cboMode.SelectedIndex == 1 ? "strict" : "mindful";
-        ResultGroup.Enabled = _chkEnabled.Checked;
+        ResultGroup.Enabled = _swEnabled.Checked;
 
-        ResultGroup.Schedule.Enabled = _chkSchedEnabled.Checked;
+        ResultGroup.Schedule.Enabled = _swSchedEnabled.Checked;
         ResultGroup.Schedule.OutsideAction = _cboOutsideAction.SelectedIndex switch { 1 => "mindful", 2 => "strict", _ => "allow" };
         ResultGroup.Schedule.Windows = _windows;
         if (_windows.Count > 0)
@@ -640,37 +1149,16 @@ public sealed class GroupEditorDialog : Form
             ResultGroup.Schedule.Strict = _windows[0].EffectiveAction == WindowAction.Strict;
         }
 
-        var addDetoxMs = _cboDetoxAdd.SelectedIndex switch
-        {
-            1 => 1L * 3600_000L,
-            2 => 4L * 3600_000L,
-            3 => 12L * 3600_000L,
-            4 => 24L * 3600_000L,
-            5 => 72L * 3600_000L,
-            6 => 168L * 3600_000L,
-            _ => 0L
-        };
-        if (addDetoxMs > 0)
+        if (_selectedDetoxHours > 0)
         {
             var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            var baseMs = Math.Max(nowMs, ResultGroup.DetoxUntilMs);
-            ResultGroup.DetoxUntilMs = baseMs + addDetoxMs;
+            ResultGroup.DetoxUntilMs = Math.Max(nowMs, ResultGroup.DetoxUntilMs) + (_selectedDetoxHours * 3600_000L);
         }
 
-        ResultGroup.ContentRules.BlockYoutubeShorts = _chkYtShorts.Checked;
-        ResultGroup.ContentRules.BlockFacebookReels = _chkFbReels.Checked;
-        ResultGroup.ContentRules.BlockInstagramReels = _chkIgReels.Checked;
-        ResultGroup.ContentRules.BlockZaloVideo = _chkZaloVideo.Checked;
-        ResultGroup.ContentRules.BlockShopeeVideo = _chkShopeeVideo.Checked;
-        ResultGroup.ContentRules.BlockWebFacebook = _chkWebFb.Checked;
-        ResultGroup.ContentRules.BlockWebInstagram = _chkWebIg.Checked;
-        ResultGroup.ContentRules.BlockWebTiktok = _chkWebTiktok.Checked;
-        ResultGroup.ContentRules.BlockWebYoutubeShorts = _chkWebYtShorts.Checked;
-        ResultGroup.ContentRules.Action = _rbActionOverlay.Checked ? "overlay" : "back";
-
+        _contentRules.Action = _rbActionOverlay.Checked ? "overlay" : "back";
+        ResultGroup.ContentRules = _contentRules;
         ResultGroup.BlockedWebRules = new List<string>(_webRules);
 
-        // Friction check when relaxing an existing active/strict/Detox group
         if (_originalGroup != null && IsRelaxingOriginal(_originalGroup, ResultGroup))
         {
             if (!FrictionDialog.ConfirmSensitiveChange(this, _originalGroup, $"Nới lỏng quy tắc nhóm “{_originalGroup.Name}”"))
@@ -683,7 +1171,7 @@ public sealed class GroupEditorDialog : Form
         Close();
     }
 
-    private bool IsRelaxingOriginal(AppGroup oldG, AppGroup newG)
+    private static bool IsRelaxingOriginal(AppGroup oldG, AppGroup newG)
     {
         if (oldG.Enabled && !newG.Enabled) return true;
         if (oldG.Rules.ParsedMode == BlockMode.Strict && newG.Rules.ParsedMode != BlockMode.Strict) return true;
@@ -695,6 +1183,7 @@ public sealed class GroupEditorDialog : Form
         if (oldG.ContentRules.BlockWebInstagram && !newG.ContentRules.BlockWebInstagram) return true;
         if (oldG.ContentRules.BlockWebTiktok && !newG.ContentRules.BlockWebTiktok) return true;
         if (oldG.ContentRules.BlockWebYoutubeShorts && !newG.ContentRules.BlockWebYoutubeShorts) return true;
+        if (newG.ContentRules.UiHide.AnyRelaxedComparedTo(oldG.ContentRules.UiHide)) return true;
         if (oldG.BlockedWebRules.Any(r => !newG.BlockedWebRules.Contains(r, StringComparer.OrdinalIgnoreCase))) return true;
         return false;
     }
@@ -731,7 +1220,7 @@ public sealed class GroupEditorDialog : Form
                 new() { Id = "win_0", StartHour = 8, StartMinute = 0, EndHour = 22, EndMinute = 0, Action = "mindful", Enabled = true }
             }
         },
-        ContentRules = new GroupContentRules { Action = "back" }
+        ContentRules = new GroupContentRules { Action = "back", UiHide = new UiHideRules() }
     };
 
     private static AppGroup CloneGroup(AppGroup src, bool newId) => new()
@@ -789,7 +1278,8 @@ public sealed class GroupEditorDialog : Form
             BlockWebInstagram = src.ContentRules.BlockWebInstagram,
             BlockWebTiktok = src.ContentRules.BlockWebTiktok,
             BlockWebYoutubeShorts = src.ContentRules.BlockWebYoutubeShorts,
-            Action = src.ContentRules.Action
+            Action = src.ContentRules.Action,
+            UiHide = (src.ContentRules.UiHide ?? new UiHideRules()).Clone()
         }
     };
 

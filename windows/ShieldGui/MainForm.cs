@@ -55,7 +55,7 @@ public sealed class MainForm : Form
     private readonly FlowLayoutPanel _groupsCardsFlow = new();
     private readonly Label _lblGroupsEmpty = new();
 
-    // Web & Shorts tab
+    // Web & UI Hiding tab
     private readonly RoundedCard _webGroupBar = new();
     private readonly ComboBox _cboWebGroup = new();
     private readonly RoundedCard _webTogglesCard = new();
@@ -96,7 +96,7 @@ public sealed class MainForm : Form
         ForeColor = UiTheme.TextMain;
         DoubleBuffered = true;
 
-        _appIcon = LoadAppIcon();
+        _appIcon = UiTheme.LoadAppIcon();
         Icon = _appIcon;
 
         _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ActivateEventName);
@@ -137,10 +137,10 @@ public sealed class MainForm : Form
         var brandPanel = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = UiTheme.SidebarBg };
         var picLogo = new PictureBox
         {
-            Size = new Size(40, 40),
-            Location = new Point(2, 6),
+            Size = new Size(42, 42),
+            Location = new Point(1, 5),
             SizeMode = PictureBoxSizeMode.Zoom,
-            Image = _appIcon.ToBitmap(),
+            Image = UiTheme.LoadBrandLogoBitmap(),
             BackColor = Color.Transparent
         };
         var lblBrand = new Label
@@ -175,7 +175,7 @@ public sealed class MainForm : Form
 
         _navOverview = CreateNavButton("Tổng quan");
         _navGroups = CreateNavButton("Nhóm chặn app");
-        _navWeb = CreateNavButton("Trang web & Shorts");
+        _navWeb = CreateNavButton("Giao diện & Web");
         _navSettings = CreateNavButton("Cài đặt");
         _navOverview.Click += (_, _) => SwitchTab(0);
         _navGroups.Click += (_, _) => SwitchTab(1);
@@ -411,7 +411,7 @@ public sealed class MainForm : Form
 
         var btnOpenWeb = new PillButton
         {
-            Text = "Chặn web & Shorts",
+            Text = "Giao diện & Web",
             Location = new Point(334, 114),
             Size = new Size(154, 36),
             CornerRadius = 10,
@@ -661,9 +661,10 @@ public sealed class MainForm : Form
 
         var title = new Label
         {
-            Text = "Trang web & Shorts",
+            Text = "Giao diện & Web",
             Font = UiTheme.CreateFont(17f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
+            UseMnemonic = false,
             AutoSize = true,
             Margin = new Padding(2, 0, 0, 14)
         };
@@ -677,16 +678,18 @@ public sealed class MainForm : Form
 
         var lblPick = new Label
         {
-            Text = "Áp dụng quy tắc web/Shorts cho nhóm:",
-            Font = UiTheme.CreateFont(9.5f, FontStyle.Bold),
+            Text = "Áp dụng quy tắc giao diện & web cho nhóm:",
+            Font = UiTheme.CreateFont(9.4f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
+            UseMnemonic = false,
             Location = new Point(18, 19),
-            AutoSize = true
+            AutoSize = true,
+            BackColor = Color.White
         };
-        _cboWebGroup.Location = new Point(282, 15);
-        _cboWebGroup.Size = new Size(260, 28);
+        _cboWebGroup.Location = new Point(318, 15);
+        _cboWebGroup.Size = new Size(250, 28);
         _cboWebGroup.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboWebGroup.Font = UiTheme.CreateFont(9.5f);
+        _cboWebGroup.Font = UiTheme.CreateFont(9.4f);
         _cboWebGroup.SelectedIndexChanged += (_, _) =>
         {
             if (_suppressWebEvents) return;
@@ -697,8 +700,10 @@ public sealed class MainForm : Form
         var btnNewForWeb = new PillButton
         {
             Text = "+ Nhóm mới",
-            Size = new Size(112, 32),
+            Size = new Size(116, 32),
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -707,73 +712,73 @@ public sealed class MainForm : Form
         };
         btnNewForWeb.Click += (_, _) => CreateNewGroup();
         _webGroupBar.Controls.AddRange(new Control[] { lblPick, _cboWebGroup, btnNewForWeb });
-        _webGroupBar.SizeChanged += (_, _) => btnNewForWeb.Location = new Point(Math.Max(556, _webGroupBar.Width - btnNewForWeb.Width - 16), 13);
+        _webGroupBar.SizeChanged += (_, _) => btnNewForWeb.Location = new Point(Math.Max(580, _webGroupBar.Width - btnNewForWeb.Width - 16), 13);
 
-        // Quick toggle switches card
-        _webTogglesCard.AutoSize = true;
-        _webTogglesCard.MinimumSize = new Size(600, 320);
+        // Action mode card
+        _webTogglesCard.Height = 92;
         _webTogglesCard.CornerRadius = 16;
         _webTogglesCard.FillColor = Color.White;
         _webTogglesCard.BorderColor = UiTheme.DividerSoft;
-        _webTogglesCard.Padding = new Padding(20, 18, 20, 18);
-        _webTogglesCard.Margin = new Padding(0, 0, 0, 16);
+        _webTogglesCard.Padding = new Padding(20, 14, 20, 14);
+        _webTogglesCard.Margin = new Padding(0, 0, 0, 14);
 
-        var lblTogglesTitle = new Label
+        var lblAction = new Label
         {
-            Text = "Chặn nhanh video ngắn & mạng xã hội",
-            Font = UiTheme.CreateFont(11.0f, FontStyle.Bold),
+            Text = "Hành động khi mở trúng Shorts / Reels / mục bị khóa:",
+            Font = UiTheme.CreateFont(10.0f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
-            Dock = DockStyle.Top,
-            Height = 28
+            UseMnemonic = false,
+            Location = new Point(20, 16),
+            AutoSize = true,
+            BackColor = Color.White
         };
+        _rbWebBack.Location = new Point(22, 48);
+        _rbWebBack.BackColor = Color.White;
+        _rbWebBack.Font = UiTheme.CreateFont(9.0f);
+        _rbWebBack.CheckedChanged += (_, _) => SaveWebActionIfChanged();
+        _rbWebOverlay.Location = new Point(390, 48);
+        _rbWebOverlay.BackColor = Color.White;
+        _rbWebOverlay.Font = UiTheme.CreateFont(9.0f);
+        _rbWebOverlay.CheckedChanged += (_, _) => SaveWebActionIfChanged();
+        _webTogglesCard.Controls.AddRange(new Control[] { lblAction, _rbWebBack, _rbWebOverlay });
 
+        // Platform UI-hide cards flow (YouTube, Facebook, Instagram, TikTok — Unhook style!)
         _webTogglesFlow.FlowDirection = FlowDirection.TopDown;
         _webTogglesFlow.WrapContents = false;
         _webTogglesFlow.AutoSize = true;
-        _webTogglesFlow.Dock = DockStyle.Top;
-        _webTogglesFlow.BackColor = Color.White;
+        _webTogglesFlow.BackColor = UiTheme.PageBg;
+        _webTogglesFlow.Margin = new Padding(0, 0, 0, 4);
 
-        var actionPanel = new Panel { Dock = DockStyle.Top, Height = 54, BackColor = Color.White, Padding = new Padding(2, 10, 0, 0) };
-        var lblAction = new Label
-        {
-            Text = "Khi mở trúng Shorts / Reels / web bị chặn:",
-            Font = UiTheme.CreateFont(9.2f, FontStyle.Bold),
-            ForeColor = UiTheme.TextMain,
-            Location = new Point(0, 10),
-            AutoSize = true
-        };
-        _rbWebBack.Location = new Point(2, 32);
-        _rbWebBack.Font = UiTheme.CreateFont(8.9f);
-        _rbWebBack.CheckedChanged += (_, _) => SaveWebActionIfChanged();
-        _rbWebOverlay.Location = new Point(340, 32);
-        _rbWebOverlay.Font = UiTheme.CreateFont(8.9f);
-        _rbWebOverlay.CheckedChanged += (_, _) => SaveWebActionIfChanged();
-        actionPanel.Controls.AddRange(new Control[] { lblAction, _rbWebBack, _rbWebOverlay });
-
-        _webTogglesCard.Controls.Add(actionPanel);
-        _webTogglesCard.Controls.Add(_webTogglesFlow);
-        _webTogglesCard.Controls.Add(lblTogglesTitle);
-
-        // Custom domain blocking card
-        _webCustomCard.Height = 326;
+        // Custom domain blocking card — NO cluttered preset chips; user adds their own domains!
+        _webCustomCard.Height = 290;
         _webCustomCard.CornerRadius = 16;
         _webCustomCard.FillColor = Color.White;
         _webCustomCard.BorderColor = UiTheme.DividerSoft;
         _webCustomCard.Padding = new Padding(20, 18, 20, 18);
-        _webCustomCard.Margin = new Padding(0, 0, 0, 12);
+        _webCustomCard.Margin = new Padding(0, 2, 0, 12);
 
         var lblCustomTitle = new Label
         {
-            Text = "Danh sách trang web tự thêm",
+            Text = "Trang web tự thêm",
             Font = UiTheme.CreateFont(11.0f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
             Location = new Point(20, 16),
-            AutoSize = true
+            AutoSize = true,
+            BackColor = Color.White
+        };
+        var lblCustomSub = new Label
+        {
+            Text = "Không tự gán sẵn trang web lẻ tẻ — bạn tự nhập tên miền hoặc đường dẫn muốn chặn tại đây.",
+            Font = UiTheme.CreateFont(8.4f),
+            ForeColor = UiTheme.TextMuted,
+            Location = new Point(20, 40),
+            AutoSize = true,
+            BackColor = Color.White
         };
 
         var inputRow = new TableLayoutPanel
         {
-            Location = new Point(20, 48),
+            Location = new Point(20, 66),
             Height = 38,
             ColumnCount = 2,
             RowCount = 1,
@@ -786,7 +791,7 @@ public sealed class MainForm : Form
         _txtQuickWeb.Font = UiTheme.CreateFont(9.6f);
         _txtQuickWeb.BorderStyle = BorderStyle.FixedSingle;
         _txtQuickWeb.Margin = new Padding(0, 4, 10, 4);
-        _txtQuickWeb.PlaceholderText = "Nhập tên miền (vd: reddit.com, x.com, youtube.com/shorts)";
+        _txtQuickWeb.PlaceholderText = "Nhập tên miền (ví dụ: tenmien.com)";
         _txtQuickWeb.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
@@ -801,6 +806,8 @@ public sealed class MainForm : Form
             Text = "+ Thêm web",
             Dock = DockStyle.Fill,
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -810,53 +817,19 @@ public sealed class MainForm : Form
         inputRow.Controls.Add(_txtQuickWeb, 0, 0);
         inputRow.Controls.Add(btnAddWeb, 1, 0);
 
-        // Quick preset chips
-        var presetsFlow = new FlowLayoutPanel
-        {
-            Location = new Point(18, 94),
-            Height = 36,
-            WrapContents = true,
-            BackColor = Color.White
-        };
-        var lblPreset = new Label
-        {
-            Text = "Gợi ý nhanh:",
-            AutoSize = true,
-            ForeColor = UiTheme.TextMuted,
-            Font = UiTheme.CreateFont(8.4f, FontStyle.Bold),
-            Padding = new Padding(2, 7, 4, 0)
-        };
-        presetsFlow.Controls.Add(lblPreset);
-        foreach (var preset in new[] { "reddit.com", "x.com", "twitch.tv", "bilibili.com", "netflix.com", "shopee.vn" })
-        {
-            var p = preset;
-            var chip = new PillButton
-            {
-                Text = "+ " + p,
-                Size = new Size(TextRenderer.MeasureText("+ " + p, UiTheme.CreateFont(8.2f, FontStyle.Bold)).Width + 18, 26),
-                Margin = new Padding(0, 2, 6, 0),
-                CornerRadius = 13,
-                NormalBack = UiTheme.AccentSoft,
-                HoverBack = UiTheme.DividerSoft,
-                PressedBack = UiTheme.DividerStrong,
-                NormalFore = UiTheme.AccentDark,
-                Font = UiTheme.CreateFont(8.2f, FontStyle.Bold)
-            };
-            chip.Click += (_, _) => AddQuickWebRule(p);
-            presetsFlow.Controls.Add(chip);
-        }
-
-        _lbWebRules.Location = new Point(20, 138);
-        _lbWebRules.Size = new Size(560, 130);
+        _lbWebRules.Location = new Point(20, 114);
+        _lbWebRules.Size = new Size(560, 118);
         _lbWebRules.BorderStyle = BorderStyle.FixedSingle;
         _lbWebRules.Font = new Font("Consolas", 9.6f);
 
         var btnRemoveWeb = new PillButton
         {
             Text = "Xóa trang đã chọn",
-            Location = new Point(20, 276),
+            Location = new Point(20, 242),
             Size = new Size(156, 32),
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = true,
             NormalBack = UiTheme.RoseSoft,
             HoverBack = Color.FromArgb(254, 226, 226),
             PressedBack = Color.FromArgb(254, 202, 202),
@@ -865,21 +838,21 @@ public sealed class MainForm : Form
         };
         btnRemoveWeb.Click += (_, _) => RemoveSelectedWebRule();
 
-        _lblWebFeedback.Location = new Point(190, 282);
+        _lblWebFeedback.Location = new Point(190, 249);
         _lblWebFeedback.AutoSize = true;
         _lblWebFeedback.ForeColor = UiTheme.Emerald;
         _lblWebFeedback.Font = UiTheme.CreateFont(8.8f, FontStyle.Bold);
+        _lblWebFeedback.BackColor = Color.White;
 
-        _webCustomCard.Controls.AddRange(new Control[] { lblCustomTitle, inputRow, presetsFlow, _lbWebRules, btnRemoveWeb, _lblWebFeedback });
+        _webCustomCard.Controls.AddRange(new Control[] { lblCustomTitle, lblCustomSub, inputRow, _lbWebRules, btnRemoveWeb, _lblWebFeedback });
         _webCustomCard.SizeChanged += (_, _) =>
         {
             var innerW = Math.Max(320, _webCustomCard.Width - 40);
             inputRow.Width = innerW;
-            presetsFlow.Width = innerW + 2;
             _lbWebRules.Width = innerW;
         };
 
-        stack.Controls.AddRange(new Control[] { title, _webGroupBar, _webTogglesCard, _webCustomCard });
+        stack.Controls.AddRange(new Control[] { title, _webGroupBar, _webTogglesCard, _webTogglesFlow, _webCustomCard });
         _tabWeb.Controls.Add(stack);
     }
 
@@ -1158,8 +1131,8 @@ public sealed class MainForm : Form
             webStack.Width = webW;
             _webGroupBar.Width = webW;
             _webTogglesCard.Width = webW;
-            _webTogglesFlow.Width = Math.Max(300, webW - 40);
-            foreach (Control row in _webTogglesFlow.Controls) row.Width = Math.Max(280, webW - 44);
+            _webTogglesFlow.Width = webW;
+            foreach (Control card in _webTogglesFlow.Controls) card.Width = webW;
             _webCustomCard.Width = webW;
         }
 
@@ -1576,8 +1549,10 @@ public sealed class MainForm : Form
 
     private void RefreshWebTab()
     {
+        var savedScroll = _tabWeb.AutoScrollPosition;
         var group = _state.Groups.FirstOrDefault(g => g.Id == _selectedWebGroupId) ?? _state.Groups.FirstOrDefault();
         _webTogglesCard.Enabled = group != null;
+        _webTogglesFlow.Enabled = group != null;
         _webCustomCard.Enabled = group != null;
 
         _webTogglesFlow.SuspendLayout();
@@ -1586,21 +1561,53 @@ public sealed class MainForm : Form
 
         if (group == null)
         {
-            var lblEmpty = new Label { Text = "Hãy tạo ít nhất 1 nhóm để bật/tắt quy tắc chặn trang web và video ngắn.", ForeColor = UiTheme.TextMuted, AutoSize = true, Padding = new Padding(0, 8, 0, 8) };
+            var lblEmpty = new Label { Text = "Hãy tạo ít nhất 1 nhóm để bật/tắt quy tắc giao diện và trang web.", ForeColor = UiTheme.TextMuted, AutoSize = true, Padding = new Padding(0, 8, 0, 8) };
             _webTogglesFlow.Controls.Add(lblEmpty);
             _webTogglesFlow.ResumeLayout();
             return;
         }
 
         _selectedWebGroupId = group.Id;
-        var rowWidth = Math.Max(300, _webTogglesCard.Width - 44);
+        var cardWidth = Math.Max(640, _tabWeb.ClientSize.Width - _tabWeb.Padding.Horizontal);
 
-        AddWebToggleRow(group, rowWidth, "YouTube Shorts", "Tự động thoát hoặc che trang youtube.com/shorts (không khóa YouTube video dài).", group.ContentRules.BlockWebYoutubeShorts, v => group.ContentRules.BlockWebYoutubeShorts = v);
-        AddWebToggleRow(group, rowWidth, "Facebook (toàn trang)", "Chặn facebook.com, fb.com, fb.watch trên cả trình duyệt và file hosts.", group.ContentRules.BlockWebFacebook, v => group.ContentRules.BlockWebFacebook = v);
-        AddWebToggleRow(group, rowWidth, "Facebook Reels", "Chỉ chặn mục Reels khi bạn vẫn muốn giữ trang Facebook chính.", group.ContentRules.BlockFacebookReels, v => group.ContentRules.BlockFacebookReels = v);
-        AddWebToggleRow(group, rowWidth, "Instagram (toàn trang)", "Chặn instagram.com trên cả trình duyệt và file hosts.", group.ContentRules.BlockWebInstagram, v => group.ContentRules.BlockWebInstagram = v);
-        AddWebToggleRow(group, rowWidth, "Instagram Reels", "Chỉ chặn mục Reels khi truy cập Instagram trên web.", group.ContentRules.BlockInstagramReels, v => group.ContentRules.BlockInstagramReels = v);
-        AddWebToggleRow(group, rowWidth, "TikTok (toàn trang)", "Chặn tiktok.com trên trình duyệt và file hosts.", group.ContentRules.BlockWebTiktok, v => group.ContentRules.BlockWebTiktok = v);
+        foreach (var section in UiHideCatalog.BuildSections())
+        {
+            var card = UiHideCatalog.BuildPlatformCard(
+                section,
+                group.ContentRules,
+                cardWidth,
+                isInsideGroupEditor: false,
+                onBeforeToggle: (spec, newVal) =>
+                {
+                    if (!newVal && !FrictionDialog.ConfirmSensitiveChange(this, group, $"Tắt “{spec.Title}” ở nhóm “{group.Name}”"))
+                    {
+                        return false;
+                    }
+                    return true;
+                },
+                onAfterToggle: (spec, _) =>
+                {
+                    SaveAllAndRefresh();
+                    ShowWebFeedback($"Đã cập nhật “{spec.Title}” cho nhóm “{group.Name}”.", isError: false);
+                },
+                onBulkToggle: (sec, enable) =>
+                {
+                    if (!enable && !FrictionDialog.ConfirmSensitiveChange(this, group, $"Tắt tất cả mục ẩn giao diện {sec.BadgeText} ở nhóm “{group.Name}”"))
+                    {
+                        return;
+                    }
+                    foreach (var item in sec.Items) item.Setter(group.ContentRules, enable);
+                    SaveAllAndRefresh();
+                    ShowWebFeedback(
+                        enable
+                            ? $"Đã bật ẩn tất cả mục {sec.BadgeText} cho nhóm “{group.Name}”."
+                            : $"Đã bỏ ẩn tất cả mục {sec.BadgeText} ở nhóm “{group.Name}”.",
+                        isError: false
+                    );
+                }
+            );
+            _webTogglesFlow.Controls.Add(card);
+        }
 
         _suppressWebEvents = true;
         if (string.Equals(group.ContentRules.Action, "overlay", StringComparison.OrdinalIgnoreCase)) _rbWebOverlay.Checked = true;
@@ -1609,27 +1616,10 @@ public sealed class MainForm : Form
 
         foreach (var rule in group.BlockedWebRules) _lbWebRules.Items.Add(rule);
         _webTogglesFlow.ResumeLayout();
-    }
-
-    private void AddWebToggleRow(AppGroup group, int width, string title, string desc, bool value, Action<bool> setter)
-    {
-        ToggleRow? row = null;
-        row = new ToggleRow(title, desc, value, newVal =>
+        if (savedScroll.X != 0 || savedScroll.Y != 0)
         {
-            if (!newVal && !FrictionDialog.ConfirmSensitiveChange(this, group, $"Tắt “{title}” ở nhóm “{group.Name}”"))
-            {
-                row?.Switch.SetCheckedSilent(true);
-                return;
-            }
-            setter(newVal);
-            SaveAllAndRefresh();
-            ShowWebFeedback($"Đã cập nhật “{title}” cho nhóm “{group.Name}”.", isError: false);
-        })
-        {
-            Width = width,
-            Margin = new Padding(0, 0, 0, 2)
-        };
-        _webTogglesFlow.Controls.Add(row);
+            _tabWeb.AutoScrollPosition = new Point(-savedScroll.X, -savedScroll.Y);
+        }
     }
 
     private void SaveWebActionIfChanged()
@@ -1649,7 +1639,7 @@ public sealed class MainForm : Form
         var norm = NormalizeWebRule(raw);
         if (norm == null)
         {
-            ShowWebFeedback("Tên miền không hợp lệ (vd: reddit.com hoặc youtube.com/shorts).", isError: true);
+            ShowWebFeedback("Tên miền không hợp lệ (ví dụ: tenmien.com hoặc youtube.com/shorts).", isError: true);
             return;
         }
         if (group.BlockedWebRules.Contains(norm, StringComparer.OrdinalIgnoreCase))
@@ -1749,7 +1739,7 @@ public sealed class MainForm : Form
 
     private static StatusPill CreateGroupStatusPill(AppGroup g, long nowMs)
     {
-        var pill = new StatusPill();
+        var pill = new StatusPill { SurfaceBack = Color.White, UseRoundedRegion = true };
         var text = FormatGroupStatus(g, nowMs);
         if (ScheduleEngine.IsDetoxActiveNow(g, nowMs)) pill.SetBadge(text, UiTheme.RoseSoft, UiTheme.Rose);
         else if (!g.Enabled) pill.SetBadge(text, UiTheme.SlateSoft, UiTheme.TextMuted);
@@ -2064,15 +2054,10 @@ Start-ScheduledTask -TaskName 'ColorOSShieldDaemon' -ErrorAction SilentlyContinu
         if (g.ContentRules.BlockWebFacebook) tags.Add("Facebook");
         if (g.ContentRules.BlockWebInstagram) tags.Add("Instagram");
         if (g.ContentRules.BlockWebTiktok) tags.Add("TikTok");
+        var uiCount = g.ContentRules.UiHide?.CountActive() ?? 0;
+        if (uiCount > 0) tags.Add($"Ẩn {uiCount} mục giao diện");
         if (g.BlockedWebRules.Count > 0) tags.Add($"+{g.BlockedWebRules.Count} web tự thêm");
         return tags.Count > 0 ? string.Join("  •  ", tags) : "Chỉ chặn app";
-    }
-
-    private static Icon LoadAppIcon()
-    {
-        var icoPath = Path.Combine(AppContext.BaseDirectory, "shield.ico");
-        if (File.Exists(icoPath)) return new Icon(icoPath);
-        return Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Shield;
     }
 
     private static string? ResolveShieldAppExePath()

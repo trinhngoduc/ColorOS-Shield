@@ -167,9 +167,33 @@
         blockWebInstagram: Boolean(contentObj.blockWebInstagram),
         blockWebTiktok: Boolean(contentObj.blockWebTiktok),
         blockWebYoutubeShorts: Boolean(contentObj.blockWebYoutubeShorts),
-        action: normalizeContentAction(contentObj.action)
+        action: normalizeContentAction(contentObj.action),
+        uiHide: sanitizeUiHide(contentObj.uiHide)
       }
     };
+  }
+
+  const UI_HIDE_KEYS = [
+    "ytHideHomeFeed", "ytHideSidebar", "ytHideRecommended", "ytHideLiveChat",
+    "ytHidePlaylists", "ytHideEndScreenFeed", "ytHideEndScreenCards", "ytHideComments",
+    "ytHideMixes", "ytHideExplore", "ytHideSubscriptions",
+    "fbHideNewsFeed", "fbHideStories", "fbHideWatch", "fbHideMarketplace",
+    "fbHideRightSidebar", "fbHideSuggested",
+    "igHideFeed", "igHideStories", "igHideExplore", "igHideSuggested",
+    "ttHideForYou", "ttHideSidebar", "ttHideComments", "ttHideLive"
+  ];
+
+  function createEmptyUiHide() {
+    const out = {};
+    for (const k of UI_HIDE_KEYS) out[k] = false;
+    return out;
+  }
+
+  function sanitizeUiHide(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const out = createEmptyUiHide();
+    for (const k of UI_HIDE_KEYS) out[k] = Boolean(src[k]);
+    return out;
   }
 
   function parseBackupJson(rawText) {
@@ -377,7 +401,8 @@
       blockFacebookReels: false,
       fbAction: "back",
       blockInstagramReels: false,
-      igAction: "back"
+      igAction: "back",
+      uiHide: createEmptyUiHide()
     };
     if (!blockingEnabled && !hasAnyDetox) return result;
 
@@ -410,6 +435,13 @@
         if (rank > igBestRank) {
           igBestRank = rank;
           result.igAction = act;
+        }
+      }
+      if (group.contentRules.uiHide && typeof group.contentRules.uiHide === "object") {
+        for (const k of UI_HIDE_KEYS) {
+          if (group.contentRules.uiHide[k]) {
+            result.uiHide[k] = true;
+          }
         }
       }
     }

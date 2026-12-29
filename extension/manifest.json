@@ -3,7 +3,7 @@
   "name": "ColorOS Shield Companion",
   "short_name": "Shield",
   "version": "1.0.0",
-  "description": "Chặn Shorts, Reels và trang web theo đúng nhóm, lịch giờ, chế độ nhắc nhở/chặn cứng và Detox đồng bộ từ ColorOS Shield.",
+  "description": "Chặn Shorts, Reels, ẩn giao diện gây xao nhãng (YouTube, Facebook, Instagram, TikTok) và trang web đồng bộ từ ColorOS Shield.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -28,7 +28,8 @@
         "*://*.youtube.com/*",
         "*://*.facebook.com/*",
         "*://*.fb.com/*",
-        "*://*.instagram.com/*"
+        "*://*.instagram.com/*",
+        "*://*.tiktok.com/*"
       ],
       "js": [
         "content.js"
