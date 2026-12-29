@@ -290,6 +290,23 @@
     });
   });
 
+  function formatNativeSyncError(rawError) {
+    const lower = String(rawError || "").toLowerCase();
+    if (lower.includes("not found")) {
+      return "Chưa đăng ký Native Host. Hãy mở app Windows → Cài đặt → dán Extension ID rồi bấm Kết nối (hoặc chạy publish-install.ps1).";
+    }
+    if (lower.includes("forbidden")) {
+      return "Sai Extension ID đã đăng ký. Hãy copy lại đúng ID 32 ký tự ở trang Extensions dán vào Cài đặt của app Windows rồi bấm Kết nối lại.";
+    }
+    if (lower.includes("exited") || lower.includes("communicating")) {
+      return "ShieldApp.exe đóng kết nối sớm (" + rawError + "). Hãy chạy lại publish-install.ps1 để cập nhật ShieldApp.exe bản mới.";
+    }
+    if (rawError) {
+      return "Không kết nối được Windows Native Host: " + rawError;
+    }
+    return "Chưa kết nối Windows Native Host. Bạn có thể dùng tab Tùy chỉnh nhanh ngay, hoặc dán Extension ID vào Cài đặt của app Windows.";
+  }
+
   btnSync.addEventListener("click", () => {
     chrome.runtime.sendMessage({ type: "SYNC_NATIVE" }, (resp) => {
       if (chrome.runtime.lastError || !resp) {
@@ -301,7 +318,7 @@
       if (resp.ok) {
         showMessage("Đã đồng bộ mới nhất từ ColorOS Shield Windows.", "ok");
       } else {
-        showMessage("Chưa kết nối Windows Native Host. Bạn có thể dùng tab Tùy chỉnh nhanh ngay, hoặc dán Extension ID vào Cài đặt của app Windows.", "info");
+        showMessage(formatNativeSyncError(resp.error), "info");
       }
     });
   });

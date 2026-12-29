@@ -244,7 +244,7 @@ public sealed class AppGroup
 
 public sealed class ShieldState
 {
-    public bool BlockingEnabled { get; set; } = true;
-    public List<AppGroup> Groups { get; set; } = new();
-    public long ImportedAtMs { get; set; }
+    [JsonPropertyName("blockingEnabled")] public bool BlockingEnabled { get; set; } = true;
+    [JsonPropertyName("groups")] public List<AppGroup> Groups { get; set; } = new();
+    [JsonPropertyName("importedAtMs")] public long ImportedAtMs { get; set; }
 }

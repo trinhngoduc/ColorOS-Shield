@@ -6,6 +6,19 @@ if (args.Length == 0 || args[0] is "--help" or "-h")
     return 0;
 }
 
+// Chrome / Edge / Brave / Cốc Cốc gọi trực tiếp executable trong manifest kèm tham số
+// dạng: "chrome-extension://<extensionId>/" --parent-window=0 (không truyền --native-host).
+var isBrowserNativeLaunch = args.Any(a =>
+    a.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ||
+    a.StartsWith("moz-extension://", StringComparison.OrdinalIgnoreCase) ||
+    a.StartsWith("--parent-window", StringComparison.OrdinalIgnoreCase)
+);
+if (isBrowserNativeLaunch)
+{
+    NativeMessagingHost.RunStdioLoop();
+    return 0;
+}
+
 switch (args[0].ToLowerInvariant())
 {
     case "--native-host":

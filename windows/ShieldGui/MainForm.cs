@@ -2088,7 +2088,7 @@ public sealed class MainForm : Form
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
         var json = BackupStore.ExportAndroidBackupJson(_state);
-        File.WriteAllText(dlg.FileName, json);
+        File.WriteAllText(dlg.FileName, json, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         ShowSettingsFeedback($"Đã xuất bản sao lưu tại: {dlg.FileName}", isError: false);
     }
 

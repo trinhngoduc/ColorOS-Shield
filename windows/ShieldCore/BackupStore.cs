@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace ColorOSShield.Core;
@@ -12,46 +13,69 @@ public static class BackupStore
     public static readonly string StateFilePath = Path.Combine(DataDir, "state.json");
     public static readonly string WindowsAppsFilePath = Path.Combine(DataDir, "windows-apps.json");
 
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
         WriteIndented = true
     };
 
+    private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+    {
+        if (obj.TryGetProperty(name, out value)) return true;
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    private static string StripBom(string text)
+    {
+        return text.TrimStart('\uFEFF').Trim();
+    }
+
     public static ShieldState ParseAndroidBackupJson(string rawJson)
     {
-        using var doc = JsonDocument.Parse(rawJson);
+        var cleaned = StripBom(rawJson);
+        using var doc = JsonDocument.Parse(cleaned);
         var root = doc.RootElement;
         var blockingEnabled = true;
         List<AppGroup>? groups = null;
 
         if (root.ValueKind == JsonValueKind.Array)
         {
-            groups = JsonSerializer.Deserialize<List<AppGroup>>(rawJson, JsonOptions);
+            groups = JsonSerializer.Deserialize<List<AppGroup>>(cleaned, JsonOptions);
         }
         else if (root.ValueKind == JsonValueKind.Object)
         {
-            if (root.TryGetProperty("blockingEnabled", out var beProp) &&
+            if (TryGetPropertyIgnoreCase(root, "blockingEnabled", out var beProp) &&
                 (beProp.ValueKind == JsonValueKind.True || beProp.ValueKind == JsonValueKind.False))
             {
                 blockingEnabled = beProp.GetBoolean();
             }
 
-            if (root.TryGetProperty("appGroupsJson", out var nestedProp) &&
+            if (TryGetPropertyIgnoreCase(root, "appGroupsJson", out var nestedProp) &&
                 nestedProp.ValueKind == JsonValueKind.String)
             {
                 var nestedRaw = nestedProp.GetString();
                 if (!string.IsNullOrWhiteSpace(nestedRaw))
                 {
-                    groups = JsonSerializer.Deserialize<List<AppGroup>>(nestedRaw, JsonOptions);
+                    groups = JsonSerializer.Deserialize<List<AppGroup>>(StripBom(nestedRaw), JsonOptions);
                 }
             }
-            else if (root.TryGetProperty("groups", out var groupsProp) &&
+            else if (TryGetPropertyIgnoreCase(root, "groups", out var groupsProp) &&
                      groupsProp.ValueKind == JsonValueKind.Array)
             {
                 groups = JsonSerializer.Deserialize<List<AppGroup>>(groupsProp.GetRawText(), JsonOptions);
             }
-            else if (root.TryGetProperty("appGroups", out var agProp) &&
+            else if (TryGetPropertyIgnoreCase(root, "appGroups", out var agProp) &&
                      agProp.ValueKind == JsonValueKind.Array)
             {
                 groups = JsonSerializer.Deserialize<List<AppGroup>>(agProp.GetRawText(), JsonOptions);
@@ -77,14 +101,18 @@ public static class BackupStore
         {
             return new ShieldState();
         }
-        var raw = File.ReadAllText(StateFilePath);
+        var raw = StripBom(File.ReadAllText(StateFilePath, Encoding.UTF8));
+        if (string.IsNullOrWhiteSpace(raw)) return new ShieldState();
         return JsonSerializer.Deserialize<ShieldState>(raw, JsonOptions) ?? new ShieldState();
     }
 
     public static void SaveState(ShieldState state)
     {
         Directory.CreateDirectory(DataDir);
-        File.WriteAllText(StateFilePath, JsonSerializer.Serialize(state, JsonOptions));
+        var json = JsonSerializer.Serialize(state, JsonOptions);
+        var tmpPath = StateFilePath + ".tmp";
+        File.WriteAllText(tmpPath, json, Utf8NoBom);
+        File.Move(tmpPath, StateFilePath, overwrite: true);
     }
 
     public static Dictionary<string, List<string>> LoadWindowsAppsMap()
@@ -93,7 +121,8 @@ public static class BackupStore
         {
             return new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         }
-        var raw = File.ReadAllText(WindowsAppsFilePath);
+        var raw = StripBom(File.ReadAllText(WindowsAppsFilePath, Encoding.UTF8));
+        if (string.IsNullOrWhiteSpace(raw)) return new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         return JsonSerializer.Deserialize<Dictionary<string, List<string>>>(raw, JsonOptions)
             ?? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
     }
@@ -101,7 +130,10 @@ public static class BackupStore
     public static void SaveWindowsAppsMap(Dictionary<string, List<string>> map)
     {
         Directory.CreateDirectory(DataDir);
-        File.WriteAllText(WindowsAppsFilePath, JsonSerializer.Serialize(map, JsonOptions));
+        var json = JsonSerializer.Serialize(map, JsonOptions);
+        var tmpPath = WindowsAppsFilePath + ".tmp";
+        File.WriteAllText(tmpPath, json, Utf8NoBom);
+        File.Move(tmpPath, WindowsAppsFilePath, overwrite: true);
     }
 
     public static string ExportAndroidBackupJson(ShieldState state)
@@ -123,23 +155,30 @@ public static class BackupStore
 
     public static (bool Ok, string Message) ImportBackupSafely(string jsonPath)
     {
-        if (!File.Exists(jsonPath))
+        try
         {
-            return (false, $"Không tìm thấy file: {jsonPath}");
-        }
+            if (!File.Exists(jsonPath))
+            {
+                return (false, $"Không tìm thấy file: {jsonPath}");
+            }
 
-        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var current = LoadState();
-        var locked = ScheduleEngine.FindActiveStrictGroup(current.Groups, nowMs);
-        if (locked != null)
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var current = LoadState();
+            var locked = ScheduleEngine.FindActiveStrictGroup(current.Groups, nowMs);
+            if (locked != null)
+            {
+                return ScheduleEngine.IsDetoxActiveNow(locked, nowMs)
+                    ? (false, $"Nhóm “{locked.Name}” đang Detox khóa cứng (còn {ScheduleEngine.FormatRemaining(locked.DetoxUntilMs - nowMs)}), không thể ghi đè lúc này.")
+                    : (false, $"Nhóm “{locked.Name}” đang trong giờ khóa cứng, không thể ghi đè lúc này.");
+            }
+
+            var imported = ParseAndroidBackupJson(File.ReadAllText(jsonPath, Encoding.UTF8));
+            SaveState(imported);
+            return (true, $"Đã nhập thành công {imported.Groups.Count} nhóm từ {jsonPath}.");
+        }
+        catch (Exception ex)
         {
-            return ScheduleEngine.IsDetoxActiveNow(locked, nowMs)
-                ? (false, $"Nhóm “{locked.Name}” đang Detox khóa cứng (còn {ScheduleEngine.FormatRemaining(locked.DetoxUntilMs - nowMs)}), không thể ghi đè lúc này.")
-                : (false, $"Nhóm “{locked.Name}” đang trong giờ khóa cứng, không thể ghi đè lúc này.");
+            return (false, $"Không thể nhập file JSON: {ex.Message}");
         }
-
-        var imported = ParseAndroidBackupJson(File.ReadAllText(jsonPath));
-        SaveState(imported);
-        return (true, $"Đã nhập thành công {imported.Groups.Count} nhóm từ {jsonPath}.");
     }
 }

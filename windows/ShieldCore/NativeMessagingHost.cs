@@ -16,16 +16,29 @@ public static class NativeMessagingHost
             var msg = ReadMessage(stdin);
             if (msg == null) break;
 
-            var state = BackupStore.LoadState();
-            var response = new
+            string responseJson;
+            try
             {
-                ok = true,
-                source = "windows_host",
-                blockingEnabled = state.BlockingEnabled,
-                nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                groups = state.Groups
-            };
-            WriteMessage(stdout, JsonSerializer.Serialize(response));
+                var state = BackupStore.LoadState();
+                var response = new
+                {
+                    ok = true,
+                    source = "windows_host",
+                    blockingEnabled = state.BlockingEnabled,
+                    nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    groups = state.Groups
+                };
+                responseJson = JsonSerializer.Serialize(response);
+            }
+            catch (Exception ex)
+            {
+                responseJson = JsonSerializer.Serialize(new
+                {
+                    ok = false,
+                    error = $"Không đọc được state.json: {ex.Message}"
+                });
+            }
+            WriteMessage(stdout, responseJson);
         }
     }
 

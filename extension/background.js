@@ -66,13 +66,17 @@ function trySyncFromNativeHost() {
   return new Promise((resolve) => {
     try {
       chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, { type: "get_state" }, async (response) => {
-        if (chrome.runtime.lastError || !response || !response.ok || !Array.isArray(response.groups)) {
+        const lastErr = chrome.runtime.lastError && chrome.runtime.lastError.message
+          ? chrome.runtime.lastError.message
+          : "";
+        if (lastErr || !response || !response.ok || !Array.isArray(response.groups)) {
           const cur = await loadState();
           if (cur.nativeConnected) {
             cur.nativeConnected = false;
             await saveState(cur);
           }
-          resolve(false);
+          const reason = lastErr || (response && response.error) || "Phản hồi từ Windows Host không hợp lệ.";
+          resolve({ ok: false, error: reason });
           return;
         }
         const nextState = {
@@ -84,10 +88,10 @@ function trySyncFromNativeHost() {
         };
         await saveState(nextState);
         await recheckAllOpenTabs(nextState);
-        resolve(true);
+        resolve({ ok: true, error: "" });
       });
-    } catch (_err) {
-      resolve(false);
+    } catch (err) {
+      resolve({ ok: false, error: (err && err.message) || "Lỗi gọi Native Messaging Host." });
     }
   });
 }
@@ -275,8 +279,8 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== SYNC_ALARM_NAME) return;
-  const synced = await trySyncFromNativeHost();
-  if (!synced) {
+  const res = await trySyncFromNativeHost();
+  if (!res || !res.ok) {
     await recheckAllOpenTabs();
   }
 });
@@ -348,9 +352,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === "SYNC_NATIVE") {
-      const synced = await trySyncFromNativeHost();
+      const res = await trySyncFromNativeHost();
       const state = await loadState();
-      sendResponse({ ok: synced, state });
+      sendResponse({ ok: Boolean(res && res.ok), error: (res && res.error) || "", state });
       return;
     }
 

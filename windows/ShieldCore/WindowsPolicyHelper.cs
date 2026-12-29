@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
 
@@ -26,19 +27,26 @@ public static class WindowsPolicyHelper
     [SupportedOSPlatform("windows")]
     public static string RegisterNativeMessagingHost(string executablePath, string extensionId, string manifestOutputPath)
     {
+        var cleanId = extensionId.Trim().Trim('/').ToLowerInvariant();
+        if (cleanId.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+        {
+            cleanId = cleanId["chrome-extension://".Length..].TrimEnd('/');
+        }
+
         var manifest = new
         {
             name = NativeHostName,
             description = "ColorOS Shield Windows Companion Native Messaging Host",
-            path = executablePath,
+            path = Path.GetFullPath(executablePath),
             type = "stdio",
-            allowed_origins = new[] { $"chrome-extension://{extensionId.Trim()}/" }
+            allowed_origins = new[] { $"chrome-extension://{cleanId}/" }
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(manifestOutputPath) ?? BackupStore.DataDir);
         File.WriteAllText(
             manifestOutputPath,
-            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true })
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }),
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
         );
 
         foreach (var regPath in NativeMessagingRegistryRoots)

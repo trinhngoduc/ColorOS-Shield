@@ -197,7 +197,8 @@
   }
 
   function parseBackupJson(rawText) {
-    const parsed = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
+    const cleaned = typeof rawText === "string" ? rawText.replace(/^\uFEFF/, "").trim() : rawText;
+    const parsed = typeof cleaned === "string" ? JSON.parse(cleaned) : cleaned;
     let groupsRaw = null;
     let blockingEnabled = true;
 
@@ -206,13 +207,23 @@
     } else if (parsed && typeof parsed === "object") {
       if (typeof parsed.blockingEnabled === "boolean") {
         blockingEnabled = parsed.blockingEnabled;
+      } else if (typeof parsed.BlockingEnabled === "boolean") {
+        blockingEnabled = parsed.BlockingEnabled;
       }
-      if (typeof parsed.appGroupsJson === "string" && parsed.appGroupsJson.trim()) {
-        groupsRaw = JSON.parse(parsed.appGroupsJson);
+
+      const nested = typeof parsed.appGroupsJson === "string"
+        ? parsed.appGroupsJson
+        : (typeof parsed.AppGroupsJson === "string" ? parsed.AppGroupsJson : "");
+      if (nested.trim()) {
+        groupsRaw = JSON.parse(nested.replace(/^\uFEFF/, ""));
       } else if (Array.isArray(parsed.groups)) {
         groupsRaw = parsed.groups;
+      } else if (Array.isArray(parsed.Groups)) {
+        groupsRaw = parsed.Groups;
       } else if (Array.isArray(parsed.appGroups)) {
         groupsRaw = parsed.appGroups;
+      } else if (Array.isArray(parsed.AppGroups)) {
+        groupsRaw = parsed.AppGroups;
       }
     }
 
