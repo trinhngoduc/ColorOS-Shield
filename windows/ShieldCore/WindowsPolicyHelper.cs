@@ -60,6 +60,46 @@ public static class WindowsPolicyHelper
     }
 
     [SupportedOSPlatform("windows")]
+    public static void EnableSecureDnsDefault()
+    {
+        foreach (var root in BrowserPolicyRoots)
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(root, writable: true);
+            key?.DeleteValue("DnsOverHttpsMode", throwOnMissingValue: false);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static bool IsSecureDnsDisabled()
+    {
+        foreach (var root in BrowserPolicyRoots)
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(root, writable: false);
+            var val = key?.GetValue("DnsOverHttpsMode") as string;
+            if (string.Equals(val, "off", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static (bool Connected, string? ManifestPath) GetNativeMessagingStatus()
+    {
+        foreach (var regPath in NativeMessagingRegistryRoots)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(regPath, writable: false);
+            var val = key?.GetValue("") as string;
+            if (!string.IsNullOrWhiteSpace(val) && File.Exists(val))
+            {
+                return (true, val);
+            }
+        }
+        return (false, null);
+    }
+
+    [SupportedOSPlatform("windows")]
     public static void ForceInstallExtensionPolicy(string extensionId, string updateUrl)
     {
         var value = $"{extensionId.Trim()};{updateUrl.Trim()}";

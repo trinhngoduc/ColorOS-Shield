@@ -31,6 +31,25 @@ public static class HostsBlocker
         return true;
     }
 
+    public static int CountManagedHostsDomains(string? hostsPathOverride = null)
+    {
+        var path = hostsPathOverride ?? DefaultHostsPath;
+        if (!File.Exists(path)) return 0;
+        var count = 0;
+        var inside = false;
+        foreach (var rawLine in File.ReadLines(path))
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Equals(BeginMarker, StringComparison.Ordinal)) { inside = true; continue; }
+            if (trimmed.Equals(EndMarker, StringComparison.Ordinal)) { inside = false; continue; }
+            if (inside && !string.IsNullOrWhiteSpace(trimmed) && !trimmed.StartsWith('#'))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public static string BuildUpdatedHostsContent(string existingContent, IEnumerable<string> domains)
     {
         var cleanedLines = new List<string>();

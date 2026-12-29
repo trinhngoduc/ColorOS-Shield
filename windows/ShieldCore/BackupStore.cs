@@ -104,6 +104,23 @@ public static class BackupStore
         File.WriteAllText(WindowsAppsFilePath, JsonSerializer.Serialize(map, JsonOptions));
     }
 
+    public static string ExportAndroidBackupJson(ShieldState state)
+    {
+        var groupsJson = JsonSerializer.Serialize(state.Groups, new JsonSerializerOptions
+        {
+            WriteIndented = false
+        });
+        var payload = new
+        {
+            app = "ColorOS Shield",
+            backupVersion = 2,
+            exportedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            blockingEnabled = state.BlockingEnabled,
+            appGroupsJson = groupsJson
+        };
+        return JsonSerializer.Serialize(payload, JsonOptions);
+    }
+
     public static (bool Ok, string Message) ImportBackupSafely(string jsonPath)
     {
         if (!File.Exists(jsonPath))

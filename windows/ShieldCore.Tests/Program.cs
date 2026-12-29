@@ -184,5 +184,51 @@ RunTest("BackupStore parses Android v2 stringified appGroupsJson", () =>
     AssertEqual("back", state.Groups[0].ContentRules.Action, "Action should be 'back'");
 });
 
+// 7. Round-trip ExportAndroidBackupJson -> ParseAndroidBackupJson
+RunTest("BackupStore round-trip Export -> Import preserves Android v2 schema", () =>
+{
+    var original = new ShieldState
+    {
+        BlockingEnabled = true,
+        Groups = new List<AppGroup>
+        {
+            new()
+            {
+                Id = "study",
+                Name = "Học tập",
+                ColorKey = "teal",
+                Enabled = true,
+                Packages = new List<string> { "com.zhiliaoapp.musically" },
+                Rules = new ScreenZenRules { Mode = "strict" },
+                Schedule = new ScheduleConfig
+                {
+                    Enabled = true,
+                    OutsideAction = "mindful",
+                    Windows = new List<ScheduleWindow>
+                    {
+                        new() { Id = "w1", StartHour = 22, StartMinute = 0, EndHour = 7, EndMinute = 0, Action = "strict", Days = new List<int> { 2, 3, 4, 5, 6, 7, 1 } }
+                    }
+                },
+                BlockedWebRules = new List<string> { "youtube.com/shorts", "tiktok.com" },
+                ContentRules = new GroupContentRules { BlockYoutubeShorts = true, BlockWebTiktok = true, Action = "back" }
+            }
+        }
+    };
+
+    var exportedJson = BackupStore.ExportAndroidBackupJson(original);
+    using (var doc = System.Text.Json.JsonDocument.Parse(exportedJson))
+    {
+        AssertEqual(2, doc.RootElement.GetProperty("backupVersion").GetInt32(), "backupVersion");
+        AssertEqual(System.Text.Json.JsonValueKind.String, doc.RootElement.GetProperty("appGroupsJson").ValueKind, "appGroupsJson must be stringified");
+    }
+
+    var reimported = BackupStore.ParseAndroidBackupJson(exportedJson);
+    AssertEqual(1, reimported.Groups.Count, "Reimported group count");
+    AssertEqual("study", reimported.Groups[0].Id, "Group Id");
+    AssertEqual("com.zhiliaoapp.musically", reimported.Groups[0].Packages[0], "Android packages preserved");
+    AssertEqual("back", reimported.Groups[0].ContentRules.Action, "Action preserved");
+    AssertEqual(22, reimported.Groups[0].Schedule.Windows[0].StartHour, "Overnight StartHour preserved");
+});
+
 Console.WriteLine($"\nKết quả: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

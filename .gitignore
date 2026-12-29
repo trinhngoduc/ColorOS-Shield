@@ -1,5 +1,6 @@
 # Android / Gradle
 .gradle/
+.build-outputs/
 build/
 app/build/
 local.properties
@@ -13,16 +14,21 @@ captures/
 *.jks
 *.keystore
 *.p12
+debug.keystore*
 keystore.properties
 
-# IDE
+# IDE & AI Studio
 .idea/
 *.iml
 .vs/
 *.user
 *.suo
+.aistudio/
+public/
 
 # .NET / Windows build & cache
+windows/*/bin/
+windows/*/obj/
 [Bb]in/
 [Oo]bj/
 TestResults/
