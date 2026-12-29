@@ -194,6 +194,19 @@ internal sealed class PillButton : Button
     public Color NormalFore { get; set; } = Color.White;
     public Color BorderColor { get; set; } = Color.Transparent;
     public float BorderThickness { get; set; } = 1f;
+    public Color SurfaceBack { get; set; } = Color.White;
+    private bool _useRoundedRegion;
+
+    public bool UseRoundedRegion
+    {
+        get => _useRoundedRegion;
+        set
+        {
+            if (_useRoundedRegion == value) return;
+            _useRoundedRegion = value;
+            UpdateRoundedRegion();
+        }
+    }
     public bool AlignLeft { get; set; }
     public int LeftTextPadding { get; set; } = 14;
 
@@ -203,16 +216,44 @@ internal sealed class PillButton : Button
             ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.UserPaint |
-            ControlStyles.ResizeRedraw |
-            ControlStyles.SupportsTransparentBackColor,
+            ControlStyles.ResizeRedraw,
             true
         );
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
-        BackColor = Color.Transparent;
+        BackColor = Color.White;
+        UseMnemonic = false;
         Cursor = Cursors.Hand;
         Font = UiTheme.CreateFont(9.2f, FontStyle.Bold);
         Size = new Size(132, 36);
+    }
+
+    private void UpdateRoundedRegion()
+    {
+        if (!_useRoundedRegion)
+        {
+            var prev = Region;
+            Region = null;
+            prev?.Dispose();
+            return;
+        }
+        if (Width <= 2 || Height <= 2) return;
+        using var rgnPath = UiTheme.CreateRoundedRect(new RectangleF(0, 0, Width, Height), CornerRadius);
+        var old = Region;
+        Region = new Region(rgnPath);
+        old?.Dispose();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UpdateRoundedRegion();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateRoundedRegion();
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -254,6 +295,11 @@ internal sealed class PillButton : Button
         base.OnEnabledChanged(e);
     }
 
+    protected override void OnPaintBackground(PaintEventArgs pevent)
+    {
+        // Painted cleanly inside OnPaint using SurfaceBack to prevent stale-pixel ghosting
+    }
+
     protected override void OnPaint(PaintEventArgs pevent)
     {
         if (Width <= 2 || Height <= 2) return;
@@ -262,17 +308,21 @@ internal sealed class PillButton : Button
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-        var bounds = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        var bgToClear = SurfaceBack.A == 255 ? SurfaceBack : UiTheme.PageBg;
+        g.Clear(bgToClear);
+
+        var inset = UseRoundedRegion ? 0.5f : 0.75f;
+        var bounds = new RectangleF(inset, inset, Width - inset * 2f - 0.5f, Height - inset * 2f - 0.5f);
         using var path = UiTheme.CreateRoundedRect(bounds, CornerRadius);
 
         var fill = !Enabled
             ? Color.FromArgb(226, 230, 240)
             : _pressed ? PressedBack : _hovered ? HoverBack : NormalBack;
+        var opaqueFill = fill.A == 255 ? fill : Color.FromArgb(255, fill.R, fill.G, fill.B);
         var fore = !Enabled ? UiTheme.TextMuted : NormalFore;
 
-        if (fill.A > 0)
+        using (var brush = new SolidBrush(opaqueFill))
         {
-            using var brush = new SolidBrush(fill);
             g.FillPath(brush, path);
         }
 
@@ -287,7 +337,7 @@ internal sealed class PillButton : Button
             ? new Rectangle(LeftTextPadding, 0, Math.Max(1, Width - LeftTextPadding - 8), Height)
             : new Rectangle(6, 0, Math.Max(1, Width - 12), Height);
 
-        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis |
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                     (AlignLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter);
 
         TextRenderer.DrawText(g, Text, Font, textRect, fore, flags);
@@ -299,6 +349,19 @@ internal sealed class StatusPill : Control
     public Color PillBack { get; set; } = UiTheme.AccentSoft;
     public Color PillFore { get; set; } = UiTheme.AccentDark;
     public Color PillBorder { get; set; } = Color.Transparent;
+    public Color SurfaceBack { get; set; } = Color.White;
+    private bool _useRoundedRegion;
+
+    public bool UseRoundedRegion
+    {
+        get => _useRoundedRegion;
+        set
+        {
+            if (_useRoundedRegion == value) return;
+            _useRoundedRegion = value;
+            UpdateRoundedRegion();
+        }
+    }
 
     public StatusPill()
     {
@@ -306,26 +369,64 @@ internal sealed class StatusPill : Control
             ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.UserPaint |
-            ControlStyles.ResizeRedraw |
-            ControlStyles.SupportsTransparentBackColor,
+            ControlStyles.ResizeRedraw,
             true
         );
-        BackColor = Color.Transparent;
+        BackColor = Color.White;
         Font = UiTheme.CreateFont(8.4f, FontStyle.Bold);
         Padding = new Padding(10, 4, 10, 4);
         Height = 26;
     }
 
+    private void UpdateRoundedRegion()
+    {
+        if (!_useRoundedRegion)
+        {
+            var prev = Region;
+            Region = null;
+            prev?.Dispose();
+            return;
+        }
+        if (Width <= 2 || Height <= 2) return;
+        using var rgnPath = UiTheme.CreateRoundedRect(new RectangleF(0, 0, Width, Height), Height / 2f);
+        var old = Region;
+        Region = new Region(rgnPath);
+        old?.Dispose();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UpdateRoundedRegion();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateRoundedRegion();
+    }
+
     public void SetBadge(string text, Color back, Color fore, Color? border = null)
     {
         Text = text;
-        PillBack = back;
+        PillBack = back.A == 255 ? back : Color.FromArgb(255, back.R, back.G, back.B);
         PillFore = fore;
         PillBorder = border ?? Color.Transparent;
-        var measured = TextRenderer.MeasureText(text, Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
-        Width = Math.Max(54, measured.Width + Padding.Horizontal + 4);
+        var measured = TextRenderer.MeasureText(
+            text,
+            Font,
+            new Size(int.MaxValue, int.MaxValue),
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
+        );
+        Width = Math.Max(54, measured.Width + Padding.Horizontal + 6);
         Height = Math.Max(24, measured.Height + Padding.Vertical);
+        UpdateRoundedRegion();
         Invalidate();
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs pevent)
+    {
+        // Painted cleanly inside OnPaint
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -333,6 +434,8 @@ internal sealed class StatusPill : Control
         if (Width <= 2 || Height <= 2) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(SurfaceBack.A == 255 ? SurfaceBack : PillBack);
+
         var bounds = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         using var path = UiTheme.CreateRoundedRect(bounds, Height / 2f);
         using var brush = new SolidBrush(PillBack);
@@ -348,7 +451,7 @@ internal sealed class StatusPill : Control
             Font,
             new Rectangle(0, 0, Width, Height),
             PillFore,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
         );
     }
 }
@@ -375,6 +478,7 @@ internal sealed class ToggleSwitch : Control
     public Color OnBackColor { get; set; } = UiTheme.Accent;
     public Color OffBackColor { get; set; } = Color.FromArgb(203, 213, 225);
     public Color ThumbColor { get; set; } = Color.White;
+    public Color SurfaceBack { get; set; } = Color.White;
 
     public ToggleSwitch()
     {
@@ -382,11 +486,10 @@ internal sealed class ToggleSwitch : Control
             ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer |
             ControlStyles.UserPaint |
-            ControlStyles.ResizeRedraw |
-            ControlStyles.SupportsTransparentBackColor,
+            ControlStyles.ResizeRedraw,
             true
         );
-        BackColor = Color.Transparent;
+        BackColor = Color.White;
         Size = new Size(46, 26);
         Cursor = Cursors.Hand;
     }
@@ -419,11 +522,17 @@ internal sealed class ToggleSwitch : Control
         base.OnMouseLeave(e);
     }
 
+    protected override void OnPaintBackground(PaintEventArgs pevent)
+    {
+        // Painted inside OnPaint
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Width <= 4 || Height <= 4) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(SurfaceBack.A == 255 ? SurfaceBack : Color.White);
 
         var trackRect = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
         using var trackPath = UiTheme.CreateRoundedRect(trackRect, trackRect.Height / 2f);
