@@ -14,20 +14,85 @@
         <p id="sourceText" class="subtitle">Chưa đồng bộ</p>
       </div>
     </div>
-    <span id="statusPill" class="pill pill-off">Chưa đồng bộ</span>
+    <span id="statusPill" class="pill pill-off">Trống</span>
   </header>
 
-  <section class="actions">
-    <button id="btnSyncNative" class="btn btn-secondary" type="button">Đồng bộ Windows</button>
-    <label class="btn btn-primary" for="fileImport">Nhập file JSON</label>
-    <input id="fileImport" type="file" accept=".json,application/json" hidden />
-  </section>
+  <nav class="tabs" role="tablist">
+    <button id="tabBtnStatus" class="tab-btn active" type="button">Nhóm &amp; Trạng thái</button>
+    <button id="tabBtnQuick" class="tab-btn" type="button">Tùy chỉnh nhanh</button>
+  </nav>
 
   <p id="message" class="message" hidden></p>
 
-  <section class="list-wrap">
-    <h2>Nhóm đang cấu hình</h2>
-    <div id="groupsList" class="groups-list"></div>
+  <section id="panelStatus">
+    <div class="actions">
+      <button id="btnSyncNative" class="btn btn-secondary" type="button">Đồng bộ Windows</button>
+      <label class="btn btn-primary" for="fileImport">Nhập JSON</label>
+      <input id="fileImport" type="file" accept=".json,application/json" hidden />
+    </div>
+
+    <div class="list-wrap">
+      <h2>Nhóm đang cấu hình</h2>
+      <div id="groupsList" class="groups-list"></div>
+    </div>
+  </section>
+
+  <section id="panelQuick" hidden>
+    <p id="quickSyncNote" class="note-box" hidden>
+      Đang đồng bộ từ ứng dụng Windows. Hãy chỉnh quy tắc trong ColorOS Shield Windows rồi bấm Đồng bộ Windows.
+    </p>
+
+    <div id="quickForm" class="card">
+      <div class="row-2">
+        <label class="field">
+          <span>Chế độ chặn</span>
+          <select id="qMode">
+            <option value="mindful">Nhắc nhở (có chờ + mở tạm)</option>
+            <option value="strict">Chặn cứng (không mở tạm)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Khi mở Shorts / Reels</span>
+          <select id="qAction">
+            <option value="back">Tự quay về trang chủ</option>
+            <option value="overlay">Hiện màn che chặn</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row-2">
+        <label class="field">
+          <span>Chờ nhắc nhở (giây)</span>
+          <input id="qBasePause" type="number" min="0" max="60" value="5" />
+        </label>
+        <label class="field">
+          <span>Mở tạm mỗi lần (phút)</span>
+          <input id="qSessionMin" type="number" min="1" max="120" value="15" />
+        </label>
+      </div>
+
+      <div class="divider"></div>
+      <div class="sub-heading">Ẩn giao diện &amp; Video ngắn</div>
+      <div class="checks">
+        <label class="check"><input id="qYtShorts" type="checkbox" /> <span>YouTube Shorts</span></label>
+        <label class="check"><input id="qYtHome" type="checkbox" /> <span>Trang chủ YouTube</span></label>
+        <label class="check"><input id="qYtRec" type="checkbox" /> <span>Video đề xuất YT</span></label>
+        <label class="check"><input id="qFbReels" type="checkbox" /> <span>Facebook Reels</span></label>
+        <label class="check"><input id="qFbFeed" type="checkbox" /> <span>Bảng tin Facebook</span></label>
+        <label class="check"><input id="qIgReels" type="checkbox" /> <span>Instagram Reels</span></label>
+        <label class="check"><input id="qTtForYou" type="checkbox" /> <span>TikTok Dành cho bạn</span></label>
+      </div>
+
+      <div class="divider"></div>
+      <div class="sub-heading">Trang web tự thêm</div>
+      <div class="web-add">
+        <input id="qWebInput" type="text" placeholder="Ví dụ: facebook.com" />
+        <button id="btnAddWeb" class="btn btn-secondary btn-sm" type="button">+ Thêm</button>
+      </div>
+      <div id="qWebList" class="web-list"></div>
+
+      <button id="btnSaveQuick" class="btn btn-primary btn-full" type="button">Lưu tùy chỉnh</button>
+    </div>
   </section>
 
   <script src="rules-engine.js"></script>

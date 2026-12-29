@@ -140,5 +140,6 @@ if (-not [string]::IsNullOrWhiteSpace($ExtensionId)) {
     & $ShieldAppExe --register-native-host $ExtensionId.Trim()
 }
 
-Write-Host "`nHoàn tất cài đặt! Đang mở ColorOS Shield..." -ForegroundColor Green
-Start-Process $ShieldGuiExe
+Write-Host "`nHoàn tất cài đặt! Đang mở ColorOS Shield ở chế độ User thường..." -ForegroundColor Green
+# Mở qua explorer.exe để app KHÔNG kế thừa quyền Administrator từ cửa sổ PowerShell cài đặt
+Start-Process "explorer.exe" -ArgumentList "`"$ShieldGuiExe`""

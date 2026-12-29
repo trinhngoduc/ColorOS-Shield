@@ -102,8 +102,9 @@ public static class ScheduleEngine
 
     /// <summary>
     /// Thu thập danh sách tên miền CẤP ĐỘ HOST để chặn trong file hosts Windows.
-    /// Lưu ý: KHÔNG thêm rule có đường dẫn con (như youtube.com/shorts) vào file hosts
-    /// để không làm hỏng toàn bộ YouTube dài — phần đường dẫn con do Extension trình duyệt xử lý.
+    /// Chỉ áp dụng cho nhóm ở chế độ CHẶN CỨNG (strict) hoặc DETOX; nhóm NHẮC NHỞ (mindful)
+    /// để Extension xử lý (đếm ngược suy nghĩ + cho phép mở tạm X phút).
+    /// KHÔNG thêm rule có đường dẫn con (như youtube.com/shorts) vào file hosts.
     /// </summary>
     public static HashSet<string> CollectHostsFileDomains(ShieldState state, long nowMs)
     {
@@ -114,7 +115,7 @@ public static class ScheduleEngine
         foreach (var group in state.Groups)
         {
             if (!state.BlockingEnabled && !IsDetoxActiveNow(group, nowMs)) continue;
-            if (GetActiveRank(group, nowMs) == null) continue;
+            if (!IsGroupStrictEnforcedNow(group, nowMs)) continue;
 
             if (group.ContentRules.BlockWebFacebook)
             {

@@ -35,25 +35,29 @@ public sealed class GroupEditorDialog : Form
     private readonly Panel[] _tabPanels = new Panel[4];
 
     // General controls
-    private readonly TextBox _txtName = new();
+    private readonly RoundedTextBox _txtName = new();
     private readonly ColorSwatchPicker _colorPicker = new();
-    private readonly ComboBox _cboMode = new();
+    private readonly ModernComboBox _cboMode = new();
     private readonly ToggleSwitch _swEnabled = new();
     private readonly StatusPill _pillDetox = new();
     private readonly Label _lblDetoxCurrent = new();
     private readonly List<PillButton> _detoxChips = new();
     private int _selectedDetoxHours;
+    private readonly RoundedNumericBox _numBasePause = new();
+    private readonly RoundedNumericBox _numMaxSessionMin = new();
+    private readonly RoundedNumericBox _numFrictionWait = new();
+    private readonly RoundedNumericBox _numMinReasonLen = new();
 
     // Schedule controls
     private readonly ToggleSwitch _swSchedEnabled = new();
-    private readonly ComboBox _cboOutsideAction = new();
+    private readonly ModernComboBox _cboOutsideAction = new();
     private readonly ListBox _lbWindows = new();
-    private readonly NumericUpDown _numStartH = new();
-    private readonly NumericUpDown _numStartM = new();
-    private readonly NumericUpDown _numEndH = new();
-    private readonly NumericUpDown _numEndM = new();
-    private readonly ComboBox _cboWinAction = new();
-    private readonly TextBox _txtWinLabel = new();
+    private readonly RoundedNumericBox _numStartH = new();
+    private readonly RoundedNumericBox _numStartM = new();
+    private readonly RoundedNumericBox _numEndH = new();
+    private readonly RoundedNumericBox _numEndM = new();
+    private readonly ModernComboBox _cboWinAction = new();
+    private readonly RoundedTextBox _txtWinLabel = new();
     private readonly DayPillButton[] _dayPills = new DayPillButton[7];
 
     // Content & UI-hide controls
@@ -63,7 +67,7 @@ public sealed class GroupEditorDialog : Form
     private readonly RadioButton _rbActionOverlay = new() { Text = "Hiện màn che thông báo chặn", AutoSize = true };
 
     // Apps & custom domains controls
-    private readonly TextBox _txtNewWeb = new();
+    private readonly RoundedTextBox _txtNewWeb = new();
     private readonly ListBox _lbWebRules = new();
     private readonly ListBox _lbExes = new();
     private readonly Label _lblFooterSummary = new();
@@ -221,7 +225,7 @@ public sealed class GroupEditorDialog : Form
                 Margin = new Padding(0, 0, 8, 0),
                 CornerRadius = 9,
                 SurfaceBack = Color.White,
-                UseRoundedRegion = true,
+                UseRoundedRegion = false,
                 Font = UiTheme.CreateFont(9.0f, FontStyle.Bold)
             };
             btn.Click += (_, _) => SwitchTab(idx);
@@ -291,15 +295,16 @@ public sealed class GroupEditorDialog : Form
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 68f));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 62f));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 70f));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 66f));
 
         // Row 0, Col 0: Name
         var nameBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 20, 0), BackColor = Color.White };
         var lblName = new Label { Text = "Tên nhóm", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 22 };
         _txtName.Dock = DockStyle.Top;
-        _txtName.Font = UiTheme.CreateFont(10.0f);
-        _txtName.BorderStyle = BorderStyle.FixedSingle;
+        _txtName.Height = 36;
+        _txtName.SurfaceBack = Color.White;
+        _txtName.Font = UiTheme.CreateFont(9.8f);
         _txtName.PlaceholderText = "Ví dụ: Làm việc sâu, Mạng xã hội...";
         nameBox.Controls.Add(_txtName);
         nameBox.Controls.Add(lblName);
@@ -315,9 +320,10 @@ public sealed class GroupEditorDialog : Form
         var modeBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 20, 0), BackColor = Color.White };
         var lblMode = new Label { Text = "Chế độ mặc định (khi tắt lịch giờ)", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 22 };
         _cboMode.Dock = DockStyle.Top;
-        _cboMode.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboMode.Font = UiTheme.CreateFont(9.5f);
-        _cboMode.Items.AddRange(new object[] { "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
+        _cboMode.Height = 36;
+        _cboMode.SurfaceBack = Color.White;
+        _cboMode.Font = UiTheme.CreateFont(9.4f);
+        _cboMode.AddItems(new object[] { "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
         modeBox.Controls.Add(_cboMode);
         modeBox.Controls.Add(lblMode);
 
@@ -356,7 +362,7 @@ public sealed class GroupEditorDialog : Form
 
         _pillDetox.Location = new Point(164, 17);
         _pillDetox.SurfaceBack = Color.White;
-        _pillDetox.UseRoundedRegion = true;
+        _pillDetox.UseRoundedRegion = false;
 
         _lblDetoxCurrent.Location = new Point(22, 48);
         _lblDetoxCurrent.AutoSize = true;
@@ -394,7 +400,7 @@ public sealed class GroupEditorDialog : Form
                 Margin = new Padding(0, 0, 8, 6),
                 CornerRadius = 10,
                 SurfaceBack = Color.White,
-                UseRoundedRegion = true,
+                UseRoundedRegion = false,
                 Font = UiTheme.CreateFont(8.8f, FontStyle.Bold),
                 Tag = localHours
             };
@@ -409,7 +415,76 @@ public sealed class GroupEditorDialog : Form
 
         cardDetox.Controls.AddRange(new Control[] { lblDetoxTitle, _pillDetox, _lblDetoxCurrent, lblAdd, chipsFlow });
 
+        // Card 3: Mindful pause & Friction customization
+        var cardRules = new RoundedCard
+        {
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Height = 220,
+            Margin = new Padding(0, 0, 0, 12)
+        };
+        var lblRulesTitle = new Label
+        {
+            Text = "Tùy chỉnh Nhắc nhở & Ma sát",
+            UseMnemonic = false,
+            Font = UiTheme.CreateFont(11.0f, FontStyle.Bold),
+            ForeColor = UiTheme.TextMain,
+            Location = new Point(22, 16),
+            AutoSize = true,
+            BackColor = Color.White
+        };
+        var lblRulesDesc = new Label
+        {
+            Text = "Nhắc nhở: chờ đếm ngược trên trình duyệt rồi cho mở tạm (không khóa hosts / không kill .exe). Chặn cứng: khóa ngay, không có nút mở tạm.",
+            UseMnemonic = false,
+            Font = UiTheme.CreateFont(8.2f),
+            ForeColor = UiTheme.TextMuted,
+            Location = new Point(22, 40),
+            AutoSize = false,
+            Size = new Size(760, 30),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            BackColor = Color.White
+        };
+
+        var rulesGrid = new TableLayoutPanel
+        {
+            Location = new Point(22, 74),
+            Size = new Size(760, 128),
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.White,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+        };
+        rulesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+        rulesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+        rulesGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 64f));
+        rulesGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 64f));
+
+        Panel MakeNumField(string label, RoundedNumericBox num, int min, int max)
+        {
+            var box = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 18, 0), BackColor = Color.White };
+            var lbl = new Label { Text = label, UseMnemonic = false, Font = UiTheme.CreateFont(8.5f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, Dock = DockStyle.Top, Height = 21, BackColor = Color.White };
+            num.Minimum = min;
+            num.Maximum = max;
+            num.Height = 36;
+            num.SurfaceBack = Color.White;
+            num.Font = UiTheme.CreateFont(9.6f, FontStyle.Bold);
+            num.Dock = DockStyle.Top;
+            box.Controls.Add(num);
+            box.Controls.Add(lbl);
+            return box;
+        }
+
+        rulesGrid.Controls.Add(MakeNumField("Nhắc nhở: Chờ suy nghĩ (giây)", _numBasePause, 0, 60), 0, 0);
+        rulesGrid.Controls.Add(MakeNumField("Nhắc nhở: Mở tạm mỗi lần (phút)", _numMaxSessionMin, 1, 120), 1, 0);
+        rulesGrid.Controls.Add(MakeNumField("Ma sát: Chờ khi tắt/nới nhóm (giây)", _numFrictionWait, 3, 120), 0, 1);
+        rulesGrid.Controls.Add(MakeNumField("Ma sát: Lý do tối thiểu (ký tự)", _numMinReasonLen, 5, 100), 1, 1);
+
+        cardRules.Controls.AddRange(new Control[] { lblRulesTitle, lblRulesDesc, rulesGrid });
+
         stack.Controls.Add(cardInfo);
+        stack.Controls.Add(cardRules);
         stack.Controls.Add(cardDetox);
         page.Controls.Add(stack);
 
@@ -418,8 +493,11 @@ public sealed class GroupEditorDialog : Form
             var w = Math.Max(420, page.ClientSize.Width - 4);
             stack.Width = w;
             cardInfo.Width = w;
+            cardRules.Width = w;
             cardDetox.Width = w;
             grid.Width = Math.Max(300, w - 44);
+            lblRulesDesc.Width = Math.Max(300, w - 44);
+            rulesGrid.Width = Math.Max(300, w - 44);
             enableDivider.Width = Math.Max(300, w - 44);
             _swEnabled.Location = new Point(Math.Max(260, w - _swEnabled.Width - 22), 204);
             chipsFlow.Width = Math.Max(300, w - 40);
@@ -471,10 +549,10 @@ public sealed class GroupEditorDialog : Form
         var lblSchedSub = new Label { Text = "Hỗ trợ khung giờ qua đêm (ví dụ 22:00 → 07:00 sáng hôm sau).", Font = UiTheme.CreateFont(8.2f), ForeColor = UiTheme.TextMuted, Location = new Point(74, 34), AutoSize = true, BackColor = Color.White };
 
         var lblOutside = new Label { Text = "Ngoài khung giờ:", Font = UiTheme.CreateFont(8.8f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, AutoSize = true, BackColor = Color.White };
-        _cboOutsideAction.Size = new Size(192, 28);
-        _cboOutsideAction.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboOutsideAction.Font = UiTheme.CreateFont(9.2f);
-        _cboOutsideAction.Items.AddRange(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
+        _cboOutsideAction.Size = new Size(192, 34);
+        _cboOutsideAction.SurfaceBack = Color.White;
+        _cboOutsideAction.Font = UiTheme.CreateFont(9.0f);
+        _cboOutsideAction.AddItems(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
 
         topCard.Controls.AddRange(new Control[] { _swSchedEnabled, lblSched, lblSchedSub, lblOutside, _cboOutsideAction });
         topCard.SizeChanged += (_, _) =>
@@ -507,9 +585,7 @@ public sealed class GroupEditorDialog : Form
         };
         var lblListTitle = new Label { Text = "Các khung giờ đã tạo", Font = UiTheme.CreateFont(10.2f, FontStyle.Bold), ForeColor = UiTheme.TextMain, Dock = DockStyle.Top, Height = 28, BackColor = Color.White };
         _lbWindows.Dock = DockStyle.Fill;
-        _lbWindows.BorderStyle = BorderStyle.FixedSingle;
-        _lbWindows.Font = UiTheme.CreateFont(9.3f);
-        _lbWindows.ItemHeight = 26;
+        UiTheme.StyleModernListBox(_lbWindows);
         _lbWindows.SelectedIndexChanged += (_, _) => OnWindowSelected();
 
         var listBtns = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(0, 10, 0, 0), BackColor = Color.White };
@@ -519,7 +595,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(124, 34),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -535,7 +611,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(102, 34),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.RoseSoft,
             HoverBack = Color.FromArgb(254, 226, 226),
             PressedBack = Color.FromArgb(254, 202, 202),
@@ -575,15 +651,15 @@ public sealed class GroupEditorDialog : Form
 
         var lblAct = new Label { Text = "Mức chặn", Location = new Point(22, 118), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
         _cboWinAction.Location = new Point(22, 140);
-        _cboWinAction.Size = new Size(330, 28);
-        _cboWinAction.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboWinAction.Font = UiTheme.CreateFont(9.4f);
-        _cboWinAction.Items.AddRange(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
+        _cboWinAction.Size = new Size(330, 34);
+        _cboWinAction.SurfaceBack = Color.White;
+        _cboWinAction.Font = UiTheme.CreateFont(9.2f);
+        _cboWinAction.AddItems(new object[] { "Mở tự do (allow)", "Nhắc nhở (mindful)", "Chặn cứng (strict)" });
 
-        var lblWinLabel = new Label { Text = "Tên gọi khung giờ (tuỳ chọn)", Location = new Point(22, 182), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
-        _txtWinLabel.Location = new Point(22, 204);
-        _txtWinLabel.Size = new Size(330, 28);
-        _txtWinLabel.BorderStyle = BorderStyle.FixedSingle;
+        var lblWinLabel = new Label { Text = "Tên gọi khung giờ (tuỳ chọn)", Location = new Point(22, 184), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
+        _txtWinLabel.Location = new Point(22, 206);
+        _txtWinLabel.Size = new Size(330, 34);
+        _txtWinLabel.SurfaceBack = Color.White;
         _txtWinLabel.PlaceholderText = "Ví dụ: Giờ học, Giờ ngủ đêm...";
 
         var lblDays = new Label { Text = "Ngày áp dụng trong tuần", Location = new Point(22, 248), AutoSize = true, Font = UiTheme.CreateFont(8.6f, FontStyle.Bold), ForeColor = UiTheme.TextMuted, BackColor = Color.White };
@@ -604,7 +680,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(168, 36),
             CornerRadius = 10,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -741,7 +817,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(176, 32),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -757,7 +833,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(112, 32),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -769,9 +845,7 @@ public sealed class GroupEditorDialog : Form
         exeTopBtns.Controls.AddRange(new Control[] { btnPickRunning, btnBrowseExe });
 
         _lbExes.Dock = DockStyle.Fill;
-        _lbExes.BorderStyle = BorderStyle.FixedSingle;
-        _lbExes.Font = new Font("Consolas", 9.5f);
-        _lbExes.ItemHeight = 24;
+        UiTheme.StyleModernListBox(_lbExes, monospace: true);
 
         var exeFoot = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.White, Padding = new Padding(0, 10, 0, 0) };
         var btnDelExe = new PillButton
@@ -780,7 +854,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(148, 32),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.RoseSoft,
             HoverBack = Color.FromArgb(254, 226, 226),
             PressedBack = Color.FromArgb(254, 202, 202),
@@ -813,11 +887,11 @@ public sealed class GroupEditorDialog : Form
         webInputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         webInputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92f));
         _txtNewWeb.Dock = DockStyle.Fill;
-        _txtNewWeb.Font = UiTheme.CreateFont(9.5f);
-        _txtNewWeb.BorderStyle = BorderStyle.FixedSingle;
-        _txtNewWeb.Margin = new Padding(0, 2, 8, 2);
+        _txtNewWeb.Font = UiTheme.CreateFont(9.4f);
+        _txtNewWeb.SurfaceBack = Color.White;
+        _txtNewWeb.Margin = new Padding(0, 1, 8, 1);
         _txtNewWeb.PlaceholderText = "Nhập tên miền (vd: example.com)";
-        _txtNewWeb.KeyDown += (_, e) =>
+        _txtNewWeb.InputKeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
             {
@@ -832,7 +906,7 @@ public sealed class GroupEditorDialog : Form
             Dock = DockStyle.Fill,
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -844,9 +918,7 @@ public sealed class GroupEditorDialog : Form
         webInputRow.Controls.Add(btnAddWeb, 1, 0);
 
         _lbWebRules.Dock = DockStyle.Fill;
-        _lbWebRules.BorderStyle = BorderStyle.FixedSingle;
-        _lbWebRules.Font = new Font("Consolas", 9.5f);
-        _lbWebRules.ItemHeight = 24;
+        UiTheme.StyleModernListBox(_lbWebRules, monospace: true);
 
         var webFoot = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.White, Padding = new Padding(0, 10, 0, 0) };
         var btnDelWeb = new PillButton
@@ -855,7 +927,7 @@ public sealed class GroupEditorDialog : Form
             Size = new Size(148, 32),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.RoseSoft,
             HoverBack = Color.FromArgb(254, 226, 226),
             PressedBack = Color.FromArgb(254, 202, 202),
@@ -909,7 +981,7 @@ public sealed class GroupEditorDialog : Form
             Margin = new Padding(0, 0, 10, 0),
             CornerRadius = 10,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -923,7 +995,7 @@ public sealed class GroupEditorDialog : Form
             Dock = DockStyle.Fill,
             CornerRadius = 10,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -939,12 +1011,14 @@ public sealed class GroupEditorDialog : Form
         return footer;
     }
 
-    private static void ConfigureHourMin(NumericUpDown num, int max, int x, int y)
+    private static void ConfigureHourMin(RoundedNumericBox num, int max, int x, int y)
     {
         num.Minimum = 0;
         num.Maximum = max;
         num.Location = new Point(x, y);
-        num.Size = new Size(60, 28);
+        num.Size = new Size(64, 34);
+        num.ShowButtons = false;
+        num.SurfaceBack = Color.White;
         num.Font = UiTheme.CreateFont(9.8f, FontStyle.Bold);
     }
 
@@ -954,6 +1028,10 @@ public sealed class GroupEditorDialog : Form
         _colorPicker.SelectedKey = ResultGroup.ColorKey;
         _cboMode.SelectedIndex = ResultGroup.Rules.ParsedMode == BlockMode.Strict ? 1 : 0;
         _swEnabled.SetCheckedSilent(ResultGroup.Enabled);
+        _numBasePause.Value = Math.Clamp(ResultGroup.Rules.BasePauseSeconds, 0, 60);
+        _numMaxSessionMin.Value = Math.Clamp(ResultGroup.Rules.MaxSessionMinutes, 1, 120);
+        _numFrictionWait.Value = Math.Clamp(ResultGroup.Friction.WaitSeconds, 3, 120);
+        _numMinReasonLen.Value = Math.Clamp(ResultGroup.Friction.MinReasonLength, 5, 100);
 
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (ScheduleEngine.IsDetoxActiveNow(ResultGroup, nowMs))
@@ -1134,6 +1212,10 @@ public sealed class GroupEditorDialog : Form
         ResultGroup.Name = name;
         ResultGroup.ColorKey = _colorPicker.SelectedKey;
         ResultGroup.Rules.Mode = _cboMode.SelectedIndex == 1 ? "strict" : "mindful";
+        ResultGroup.Rules.BasePauseSeconds = (int)_numBasePause.Value;
+        ResultGroup.Rules.MaxSessionMinutes = (int)_numMaxSessionMin.Value;
+        ResultGroup.Friction.WaitSeconds = (int)_numFrictionWait.Value;
+        ResultGroup.Friction.MinReasonLength = (int)_numMinReasonLen.Value;
         ResultGroup.Enabled = _swEnabled.Checked;
 
         ResultGroup.Schedule.Enabled = _swSchedEnabled.Checked;
@@ -1175,6 +1257,10 @@ public sealed class GroupEditorDialog : Form
     {
         if (oldG.Enabled && !newG.Enabled) return true;
         if (oldG.Rules.ParsedMode == BlockMode.Strict && newG.Rules.ParsedMode != BlockMode.Strict) return true;
+        if (newG.Rules.BasePauseSeconds < oldG.Rules.BasePauseSeconds) return true;
+        if (newG.Rules.MaxSessionMinutes > oldG.Rules.MaxSessionMinutes) return true;
+        if (newG.Friction.WaitSeconds < oldG.Friction.WaitSeconds) return true;
+        if (newG.Friction.MinReasonLength < oldG.Friction.MinReasonLength) return true;
         if (oldG.Schedule.Enabled && !newG.Schedule.Enabled && newG.Rules.ParsedMode != BlockMode.Strict) return true;
         if (oldG.ContentRules.BlockYoutubeShorts && !newG.ContentRules.BlockYoutubeShorts) return true;
         if (oldG.ContentRules.BlockFacebookReels && !newG.ContentRules.BlockFacebookReels) return true;

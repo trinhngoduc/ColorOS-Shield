@@ -170,7 +170,7 @@ internal static class UiHideCatalog
         {
             Location = new Point(0, 2),
             SurfaceBack = Color.White,
-            UseRoundedRegion = true
+            UseRoundedRegion = false
         };
         badge.SetBadge(section.BadgeText, section.BadgeBack, section.BadgeFore);
 
@@ -202,7 +202,7 @@ internal static class UiHideCatalog
             Size = new Size(76, 28),
             CornerRadius = 8,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -216,7 +216,7 @@ internal static class UiHideCatalog
             Size = new Size(72, 28),
             CornerRadius = 8,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,

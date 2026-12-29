@@ -42,11 +42,12 @@ public sealed class MainForm : Form
     private readonly PillButton _btnMasterToggle = new();
     private readonly TableLayoutPanel _statsGrid = new();
     private readonly Label _lblStatActiveGroups = new();
+    private readonly Label _lblStatActiveSub = new();
     private readonly Label _lblStatBlockedExes = new();
     private readonly Label _lblStatHosts = new();
     private readonly RoundedCard _quickFocusCard = new();
-    private readonly ComboBox _cboFocusGroup = new();
-    private readonly ComboBox _cboFocusDuration = new();
+    private readonly ModernComboBox _cboFocusGroup = new();
+    private readonly ModernComboBox _cboFocusDuration = new();
     private readonly FlowLayoutPanel _overviewCardsFlow = new();
     private readonly Label _lblOverviewEmpty = new();
 
@@ -57,7 +58,7 @@ public sealed class MainForm : Form
 
     // Web & UI Hiding tab
     private readonly RoundedCard _webGroupBar = new();
-    private readonly ComboBox _cboWebGroup = new();
+    private readonly ModernComboBox _cboWebGroup = new();
     private readonly RoundedCard _webTogglesCard = new();
     private readonly FlowLayoutPanel _webTogglesFlow = new();
     private readonly RadioButton _rbWebBack = new() { Text = "Tự bấm Back về trang chủ (ưu tiên cả khi Detox)", AutoSize = true };
@@ -123,7 +124,7 @@ public sealed class MainForm : Form
             Padding = Padding.Empty,
             BackColor = UiTheme.PageBg
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 238));
+        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 246));
         rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         // Obsidian Indigo Sidebar
@@ -133,12 +134,17 @@ public sealed class MainForm : Form
             BackColor = UiTheme.SidebarBg,
             Padding = new Padding(16, 22, 16, 18)
         };
+        sidebar.Paint += (_, e) =>
+        {
+            using var pen = new Pen(UiTheme.SidebarBorder, 1f);
+            e.Graphics.DrawLine(pen, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+        };
 
-        var brandPanel = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = UiTheme.SidebarBg };
+        var brandPanel = new Panel { Dock = DockStyle.Top, Height = 70, BackColor = UiTheme.SidebarBg };
         var picLogo = new PictureBox
         {
             Size = new Size(42, 42),
-            Location = new Point(1, 5),
+            Location = new Point(2, 6),
             SizeMode = PictureBoxSizeMode.Zoom,
             Image = UiTheme.LoadBrandLogoBitmap(),
             BackColor = Color.Transparent
@@ -147,21 +153,28 @@ public sealed class MainForm : Form
         {
             Text = "ColorOS Shield",
             ForeColor = Color.White,
-            Font = UiTheme.CreateFont(11.8f, FontStyle.Bold),
-            Location = new Point(50, 5),
+            Font = UiTheme.CreateFont(11.6f, FontStyle.Bold),
+            Location = new Point(52, 6),
             AutoSize = true,
             BackColor = Color.Transparent
         };
         var lblSubBrand = new Label
         {
             Text = "Desktop Focus & Blocker",
+            UseMnemonic = false,
             ForeColor = UiTheme.SidebarMuted,
-            Font = UiTheme.CreateFont(8.2f),
-            Location = new Point(51, 29),
+            Font = UiTheme.CreateFont(8.1f),
+            Location = new Point(53, 30),
             AutoSize = true,
             BackColor = Color.Transparent
         };
-        brandPanel.Controls.AddRange(new Control[] { picLogo, lblBrand, lblSubBrand });
+        var brandDivider = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 1,
+            BackColor = UiTheme.SidebarBorder
+        };
+        brandPanel.Controls.AddRange(new Control[] { picLogo, lblBrand, lblSubBrand, brandDivider });
 
         var navPanel = new FlowLayoutPanel
         {
@@ -169,14 +182,14 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             AutoSize = true,
-            Padding = new Padding(0, 14, 0, 0),
+            Padding = new Padding(0, 18, 0, 0),
             BackColor = UiTheme.SidebarBg
         };
 
-        _navOverview = CreateNavButton("Tổng quan");
-        _navGroups = CreateNavButton("Nhóm chặn app");
-        _navWeb = CreateNavButton("Giao diện & Web");
-        _navSettings = CreateNavButton("Cài đặt");
+        _navOverview = CreateNavButton("Tổng quan", VectorIconKind.Home);
+        _navGroups = CreateNavButton("Nhóm chặn app", VectorIconKind.Shield);
+        _navWeb = CreateNavButton("Giao diện & Web", VectorIconKind.Globe);
+        _navSettings = CreateNavButton("Cài đặt", VectorIconKind.Settings);
         _navOverview.Click += (_, _) => SwitchTab(0);
         _navGroups.Click += (_, _) => SwitchTab(1);
         _navWeb.Click += (_, _) => SwitchTab(2);
@@ -186,15 +199,18 @@ public sealed class MainForm : Form
         var sidebarFooter = new RoundedCard
         {
             Dock = DockStyle.Bottom,
-            Height = 72,
+            Height = 76,
             CornerRadius = 12,
-            FillColor = Color.FromArgb(22, 31, 56),
-            BorderColor = Color.FromArgb(39, 51, 86),
-            Padding = new Padding(12, 10, 12, 10)
+            ShowShadow = false,
+            SurfaceBack = UiTheme.SidebarBg,
+            FillColor = UiTheme.SidebarCardBg,
+            BorderColor = UiTheme.SidebarCardBorder,
+            Padding = new Padding(14, 10, 12, 10)
         };
         _lblSidebarMeta.Dock = DockStyle.Fill;
+        _lblSidebarMeta.BackColor = UiTheme.SidebarCardBg;
         _lblSidebarMeta.ForeColor = UiTheme.SidebarMuted;
-        _lblSidebarMeta.Font = UiTheme.CreateFont(8.3f);
+        _lblSidebarMeta.Font = UiTheme.CreateFont(8.2f);
         _lblSidebarMeta.TextAlign = ContentAlignment.MiddleLeft;
         sidebarFooter.Controls.Add(_lblSidebarMeta);
 
@@ -206,6 +222,11 @@ public sealed class MainForm : Form
         BuildGroupsTab();
         BuildWebTab();
         BuildSettingsTab();
+
+        UiTheme.EnableDoubleBuffer(_tabOverview);
+        UiTheme.EnableDoubleBuffer(_tabGroups);
+        UiTheme.EnableDoubleBuffer(_tabWeb);
+        UiTheme.EnableDoubleBuffer(_tabSettings);
 
         _contentViewport.Controls.AddRange(new Control[] { _tabOverview, _tabGroups, _tabWeb, _tabSettings });
         rootLayout.Controls.Add(sidebar, 0, 0);
@@ -288,21 +309,22 @@ public sealed class MainForm : Form
         );
     }
 
-    private static PillButton CreateNavButton(string text) => new()
+    private static PillButton CreateNavButton(string text, VectorIconKind icon) => new()
     {
         Text = text,
-        Size = new Size(206, 42),
+        IconKind = icon,
+        Size = new Size(214, 42),
         Margin = new Padding(0, 0, 0, 6),
-        CornerRadius = 11,
+        CornerRadius = 10,
         AlignLeft = true,
         LeftTextPadding = 16,
         SurfaceBack = UiTheme.SidebarBg,
-        UseRoundedRegion = true,
+        UseRoundedRegion = false,
         NormalBack = UiTheme.SidebarBg,
         HoverBack = UiTheme.SidebarHover,
         PressedBack = UiTheme.SidebarHover,
         NormalFore = UiTheme.SidebarText,
-        Font = UiTheme.CreateFont(9.5f)
+        Font = UiTheme.CreateFont(9.4f)
     };
 
     private void SwitchTab(int index)
@@ -328,7 +350,8 @@ public sealed class MainForm : Form
         btn.HoverBack = active ? UiTheme.AccentHover : UiTheme.SidebarHover;
         btn.PressedBack = active ? UiTheme.AccentDark : UiTheme.SidebarHover;
         btn.NormalFore = active ? Color.White : UiTheme.SidebarText;
-        btn.Font = UiTheme.CreateFont(9.5f, active ? FontStyle.Bold : FontStyle.Regular);
+        btn.ActiveIndicatorColor = active ? Color.FromArgb(199, 210, 254) : null;
+        btn.Font = UiTheme.CreateFont(9.4f, active ? FontStyle.Bold : FontStyle.Regular);
         btn.Invalidate();
     }
 
@@ -347,34 +370,50 @@ public sealed class MainForm : Form
         var header = new Label
         {
             Text = "Tổng quan bảo vệ",
-            Font = UiTheme.CreateFont(17f, FontStyle.Bold),
+            Font = UiTheme.CreateFont(17.5f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
             AutoSize = true,
-            Margin = new Padding(2, 0, 0, 14)
+            Margin = new Padding(2, 0, 0, 2)
+        };
+        var headerSub = new Label
+        {
+            Text = "Theo dõi lịch chặn ứng dụng Windows, tên miền hosts và bộ lọc giao diện trình duyệt",
+            Font = UiTheme.CreateFont(9.0f),
+            ForeColor = UiTheme.TextMuted,
+            AutoSize = true,
+            Margin = new Padding(3, 0, 0, 14)
         };
 
-        // Standalone Desktop Hero Card
+        // Standalone Desktop Hero Card with subtle shield watermark rings & smooth gradient-sliced buttons
         _overviewHero.CornerRadius = 20;
         _overviewHero.GradientStart = UiTheme.HeroStart;
         _overviewHero.GradientMid = UiTheme.HeroCenter;
         _overviewHero.GradientEnd = UiTheme.HeroEnd;
+        _overviewHero.ShowHeroDecor = true;
+        _overviewHero.ShowShadow = false;
         _overviewHero.BorderColor = Color.FromArgb(65, 75, 130);
-        _overviewHero.Height = 168;
+        _overviewHero.Height = 176;
         _overviewHero.Margin = new Padding(0, 0, 0, 16);
 
-        _pillHeroStatus.Location = new Point(24, 20);
-        _pillHeroStatus.SurfaceBack = UiTheme.HeroCenter;
-        _pillHeroStatus.UseRoundedRegion = true;
-        _pillHeroStatus.SetBadge("ĐANG BẢO VỆ", Color.FromArgb(46, 42, 114), Color.FromArgb(224, 231, 255), Color.FromArgb(129, 140, 248));
+        _pillHeroStatus.Location = new Point(26, 22);
+        _pillHeroStatus.UseParentGradient = true;
+        _pillHeroStatus.UseRoundedRegion = false;
+        _pillHeroStatus.SetBadge(
+            "ĐANG BẢO VỆ",
+            Color.FromArgb(46, 42, 114),
+            Color.FromArgb(224, 231, 255),
+            Color.FromArgb(129, 140, 248),
+            Color.FromArgb(52, 211, 153)
+        );
 
-        _lblHeroTitle.Location = new Point(24, 54);
+        _lblHeroTitle.Location = new Point(26, 56);
         _lblHeroTitle.AutoSize = true;
         _lblHeroTitle.UseMnemonic = false;
         _lblHeroTitle.ForeColor = Color.White;
-        _lblHeroTitle.Font = UiTheme.CreateFont(14.8f, FontStyle.Bold);
+        _lblHeroTitle.Font = UiTheme.CreateFont(15.5f, FontStyle.Bold);
         _lblHeroTitle.BackColor = Color.Transparent;
 
-        _lblHeroSubtitle.Location = new Point(24, 84);
+        _lblHeroSubtitle.Location = new Point(26, 88);
         _lblHeroSubtitle.AutoSize = true;
         _lblHeroSubtitle.UseMnemonic = false;
         _lblHeroSubtitle.ForeColor = Color.FromArgb(199, 210, 254);
@@ -382,11 +421,11 @@ public sealed class MainForm : Form
         _lblHeroSubtitle.BackColor = Color.Transparent;
 
         _btnMasterToggle.Text = "Tạm tắt bảo vệ";
-        _btnMasterToggle.Location = new Point(24, 114);
+        _btnMasterToggle.Location = new Point(26, 120);
         _btnMasterToggle.Size = new Size(148, 36);
         _btnMasterToggle.CornerRadius = 10;
-        _btnMasterToggle.SurfaceBack = UiTheme.HeroStart;
-        _btnMasterToggle.UseRoundedRegion = true;
+        _btnMasterToggle.UseParentGradient = true;
+        _btnMasterToggle.UseRoundedRegion = false;
         _btnMasterToggle.NormalBack = Color.White;
         _btnMasterToggle.HoverBack = Color.FromArgb(238, 242, 255);
         _btnMasterToggle.PressedBack = Color.FromArgb(224, 231, 255);
@@ -396,11 +435,11 @@ public sealed class MainForm : Form
         var btnNewGroup = new PillButton
         {
             Text = "+ Tạo nhóm mới",
-            Location = new Point(182, 114),
+            Location = new Point(184, 120),
             Size = new Size(142, 36),
             CornerRadius = 10,
-            SurfaceBack = UiTheme.HeroCenter,
-            UseRoundedRegion = true,
+            UseParentGradient = true,
+            UseRoundedRegion = false,
             NormalBack = Color.FromArgb(79, 70, 229),
             HoverBack = Color.FromArgb(99, 102, 241),
             PressedBack = Color.FromArgb(55, 48, 163),
@@ -412,32 +451,32 @@ public sealed class MainForm : Form
         var btnOpenWeb = new PillButton
         {
             Text = "Giao diện & Web",
-            Location = new Point(334, 114),
-            Size = new Size(154, 36),
+            Location = new Point(336, 120),
+            Size = new Size(148, 36),
             CornerRadius = 10,
-            SurfaceBack = UiTheme.HeroCenter,
-            UseRoundedRegion = true,
+            UseParentGradient = true,
+            UseRoundedRegion = false,
             NormalBack = Color.FromArgb(46, 42, 114),
             HoverBack = Color.FromArgb(67, 56, 202),
             PressedBack = Color.FromArgb(30, 27, 75),
             NormalFore = Color.White,
-            BorderColor = Color.FromArgb(129, 140, 248)
+            BorderColor = Color.FromArgb(105, 118, 214)
         };
         btnOpenWeb.Click += (_, _) => SwitchTab(2);
 
         var btnSyncHosts = new PillButton
         {
             Text = "Đồng bộ hosts",
-            Location = new Point(498, 114),
+            Location = new Point(494, 120),
             Size = new Size(134, 36),
             CornerRadius = 10,
-            SurfaceBack = UiTheme.HeroEnd,
-            UseRoundedRegion = true,
+            UseParentGradient = true,
+            UseRoundedRegion = false,
             NormalBack = Color.FromArgb(46, 42, 114),
             HoverBack = Color.FromArgb(67, 56, 202),
             PressedBack = Color.FromArgb(30, 27, 75),
             NormalFore = Color.White,
-            BorderColor = Color.FromArgb(129, 140, 248)
+            BorderColor = Color.FromArgb(105, 118, 214)
         };
         btnSyncHosts.Click += (_, _) => SyncHostsNow(showSuccessDialog: true);
 
@@ -447,41 +486,54 @@ public sealed class MainForm : Form
             _btnMasterToggle, btnNewGroup, btnOpenWeb, btnSyncHosts
         });
 
-        // 3 equal-width Stat Cards
+        // 3 equal-width Stat Cards with icon badges
         _statsGrid.ColumnCount = 3;
         _statsGrid.RowCount = 1;
-        _statsGrid.Height = 96;
+        _statsGrid.Height = 104;
         _statsGrid.Margin = new Padding(0, 0, 0, 16);
         _statsGrid.BackColor = UiTheme.PageBg;
         _statsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         _statsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         _statsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
 
-        _statsGrid.Controls.Add(CreateStatCard("Nhóm đang chạy", _lblStatActiveGroups, UiTheme.Accent, new Padding(0, 0, 8, 0)), 0, 0);
-        _statsGrid.Controls.Add(CreateStatCard("App Windows (.exe)", _lblStatBlockedExes, UiTheme.Amber, new Padding(6, 0, 6, 0)), 1, 0);
-        _statsGrid.Controls.Add(CreateStatCard("Tên miền đang chặn", _lblStatHosts, UiTheme.Rose, new Padding(8, 0, 0, 0)), 2, 0);
+        _statsGrid.Controls.Add(CreateStatCard("Nhóm đang chạy", _lblStatActiveGroups, _lblStatActiveSub, VectorIconKind.Layers, UiTheme.Accent, UiTheme.AccentSoft, new Padding(0, 0, 8, 0)), 0, 0);
+        _statsGrid.Controls.Add(CreateStatCard("App Windows (.exe)", _lblStatBlockedExes, new Label { Text = "đã chọn trong các nhóm" }, VectorIconKind.Apps, UiTheme.Amber, UiTheme.AmberSoft, new Padding(6, 0, 6, 0)), 1, 0);
+        _statsGrid.Controls.Add(CreateStatCard("Tên miền đang chặn", _lblStatHosts, new Label { Text = "đang áp dụng file hosts" }, VectorIconKind.Globe, UiTheme.Rose, UiTheme.RoseSoft, new Padding(8, 0, 0, 0)), 2, 0);
 
-        // Quick Focus / Detox card
-        _quickFocusCard.Height = 84;
+        // Quick Focus / Detox card with icon badge & rounded ModernComboBox dropdowns
+        _quickFocusCard.Height = 86;
         _quickFocusCard.CornerRadius = 16;
         _quickFocusCard.FillColor = Color.White;
         _quickFocusCard.BorderColor = UiTheme.DividerSoft;
-        _quickFocusCard.Margin = new Padding(0, 0, 0, 20);
+        _quickFocusCard.Margin = new Padding(0, 0, 0, 22);
+
+        var detoxIcon = new IconBadge
+        {
+            IconKind = VectorIconKind.Zap,
+            BadgeBack = UiTheme.RoseSoft,
+            IconColor = UiTheme.Rose,
+            SurfaceBack = Color.White,
+            Size = new Size(42, 42),
+            CornerRadius = 12,
+            Location = new Point(20, 21)
+        };
 
         var lblFocusTitle = new Label
         {
             Text = "Khóa tập trung nhanh (Detox)",
-            Font = UiTheme.CreateFont(10.0f, FontStyle.Bold),
+            Font = UiTheme.CreateFont(10.2f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
-            Location = new Point(20, 12),
+            BackColor = Color.White,
+            Location = new Point(74, 20),
             AutoSize = true
         };
         var lblFocusSub = new Label
         {
-            Text = "Khóa cứng nhóm đã chọn ngay lập tức — không thể tắt hoặc xóa cho tới khi hết giờ.",
+            Text = "Khóa cứng nhóm đã chọn ngay lập tức cho tới khi hết giờ.",
             Font = UiTheme.CreateFont(8.4f),
             ForeColor = UiTheme.TextMuted,
-            Location = new Point(20, 34),
+            BackColor = Color.White,
+            Location = new Point(74, 43),
             AutoSize = true
         };
 
@@ -490,72 +542,87 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             AutoSize = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
             BackColor = Color.White
         };
 
-        _cboFocusGroup.Width = 180;
-        _cboFocusGroup.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboFocusGroup.Margin = new Padding(0, 5, 8, 0);
+        _cboFocusGroup.Size = new Size(184, 36);
+        _cboFocusGroup.SurfaceBack = Color.White;
+        _cboFocusGroup.Margin = new Padding(0, 0, 8, 0);
         _cboFocusGroup.Font = UiTheme.CreateFont(9.0f);
 
-        _cboFocusDuration.Width = 112;
-        _cboFocusDuration.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboFocusDuration.Margin = new Padding(0, 5, 8, 0);
+        _cboFocusDuration.Size = new Size(112, 36);
+        _cboFocusDuration.SurfaceBack = Color.White;
+        _cboFocusDuration.Margin = new Padding(0, 0, 10, 0);
         _cboFocusDuration.Font = UiTheme.CreateFont(9.0f);
-        _cboFocusDuration.Items.AddRange(new object[] { "30 phút", "1 giờ", "2 giờ", "4 giờ", "1 ngày" });
+        _cboFocusDuration.AddItems(new object[] { "30 phút", "1 giờ", "2 giờ", "4 giờ", "1 ngày" });
         _cboFocusDuration.SelectedIndex = 1;
 
         var btnStartDetox = new PillButton
         {
             Text = "Bắt đầu khóa",
-            Size = new Size(118, 34),
+            Size = new Size(124, 36),
             Margin = Padding.Empty,
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Rose,
             HoverBack = Color.FromArgb(190, 18, 60),
             PressedBack = Color.FromArgb(159, 18, 57),
             NormalFore = Color.White,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+            Font = UiTheme.CreateFont(8.9f, FontStyle.Bold)
         };
         btnStartDetox.Click += (_, _) => StartQuickDetox();
 
         focusControls.Controls.AddRange(new Control[] { _cboFocusGroup, _cboFocusDuration, btnStartDetox });
-        _quickFocusCard.Controls.AddRange(new Control[] { lblFocusTitle, lblFocusSub, focusControls });
-        _quickFocusCard.SizeChanged += (_, _) =>
+        _quickFocusCard.Controls.AddRange(new Control[] { detoxIcon, lblFocusTitle, lblFocusSub, focusControls });
+        void LayoutQuickFocus()
         {
-            var compact = _quickFocusCard.Width < 790;
+            var compact = _quickFocusCard.Width < 880;
+            var ctrlH = Math.Max(36, focusControls.PreferredSize.Height);
             if (compact)
             {
-                _quickFocusCard.Height = 108;
-                focusControls.Location = new Point(20, 60);
+                _quickFocusCard.Height = 122;
+                detoxIcon.Location = new Point(20, 16);
+                lblFocusTitle.Location = new Point(74, 15);
+                lblFocusSub.Location = new Point(74, 38);
+                focusControls.Location = new Point(20, 70);
             }
             else
             {
-                _quickFocusCard.Height = 76;
-                focusControls.Location = new Point(Math.Max(20, _quickFocusCard.Width - focusControls.Width - 20), 21);
+                _quickFocusCard.Height = 86;
+                detoxIcon.Location = new Point(20, 21);
+                lblFocusTitle.Location = new Point(74, 20);
+                lblFocusSub.Location = new Point(74, 43);
+                var ctrlW = focusControls.PreferredSize.Width;
+                focusControls.Location = new Point(
+                    Math.Max(20, _quickFocusCard.Width - ctrlW - 20),
+                    Math.Max(16, (_quickFocusCard.Height - ctrlH) / 2)
+                );
             }
-        };
+        }
+        _quickFocusCard.SizeChanged += (_, _) => LayoutQuickFocus();
+        LayoutQuickFocus();
 
         // Group cards section header
-        var sectionRow = new Panel { Height = 34, Margin = new Padding(0, 0, 0, 10), BackColor = UiTheme.PageBg };
+        var sectionRow = new Panel { Height = 36, Margin = new Padding(0, 0, 0, 10), BackColor = UiTheme.PageBg };
         var lblSection = new Label
         {
             Text = "Các nhóm bảo vệ",
-            Font = UiTheme.CreateFont(12f, FontStyle.Bold),
+            Font = UiTheme.CreateFont(12.2f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
             AutoSize = true,
-            Location = new Point(2, 5)
+            Location = new Point(2, 6)
         };
         var btnGoGroups = new PillButton
         {
             Text = "Quản lý nhóm  →",
-            Size = new Size(142, 32),
+            Size = new Size(144, 32),
             CornerRadius = 9,
             SurfaceBack = UiTheme.PageBg,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -564,7 +631,7 @@ public sealed class MainForm : Form
         };
         btnGoGroups.Click += (_, _) => SwitchTab(1);
         sectionRow.Controls.AddRange(new Control[] { lblSection, btnGoGroups });
-        sectionRow.SizeChanged += (_, _) => btnGoGroups.Location = new Point(Math.Max(0, sectionRow.Width - btnGoGroups.Width), 1);
+        sectionRow.SizeChanged += (_, _) => btnGoGroups.Location = new Point(Math.Max(0, sectionRow.Width - btnGoGroups.Width), 2);
 
         _overviewCardsFlow.FlowDirection = FlowDirection.TopDown;
         _overviewCardsFlow.WrapContents = false;
@@ -581,7 +648,7 @@ public sealed class MainForm : Form
 
         stack.Controls.AddRange(new Control[]
         {
-            header, _overviewHero, _statsGrid, _quickFocusCard, sectionRow, _lblOverviewEmpty, _overviewCardsFlow
+            header, headerSub, _overviewHero, _statsGrid, _quickFocusCard, sectionRow, _lblOverviewEmpty, _overviewCardsFlow
         });
         _tabOverview.Controls.Add(stack);
     }
@@ -617,7 +684,7 @@ public sealed class MainForm : Form
             Size = new Size(148, 36),
             CornerRadius = 10,
             SurfaceBack = UiTheme.PageBg,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -686,10 +753,10 @@ public sealed class MainForm : Form
             AutoSize = true,
             BackColor = Color.White
         };
-        _cboWebGroup.Location = new Point(318, 15);
-        _cboWebGroup.Size = new Size(250, 28);
-        _cboWebGroup.DropDownStyle = ComboBoxStyle.DropDownList;
-        _cboWebGroup.Font = UiTheme.CreateFont(9.4f);
+        _cboWebGroup.Location = new Point(318, 12);
+        _cboWebGroup.Size = new Size(252, 34);
+        _cboWebGroup.SurfaceBack = Color.White;
+        _cboWebGroup.Font = UiTheme.CreateFont(9.2f);
         _cboWebGroup.SelectedIndexChanged += (_, _) =>
         {
             if (_suppressWebEvents) return;
@@ -703,7 +770,7 @@ public sealed class MainForm : Form
             Size = new Size(116, 32),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -807,7 +874,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -819,8 +886,7 @@ public sealed class MainForm : Form
 
         _lbWebRules.Location = new Point(20, 114);
         _lbWebRules.Size = new Size(560, 118);
-        _lbWebRules.BorderStyle = BorderStyle.FixedSingle;
-        _lbWebRules.Font = new Font("Consolas", 9.6f);
+        UiTheme.StyleModernListBox(_lbWebRules, monospace: true);
 
         var btnRemoveWeb = new PillButton
         {
@@ -829,7 +895,7 @@ public sealed class MainForm : Form
             Size = new Size(156, 32),
             CornerRadius = 9,
             SurfaceBack = Color.White,
-            UseRoundedRegion = true,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.RoseSoft,
             HoverBack = Color.FromArgb(254, 226, 226),
             PressedBack = Color.FromArgb(254, 202, 202),
@@ -941,6 +1007,8 @@ public sealed class MainForm : Form
             Text = "Kết nối Extension",
             Dock = DockStyle.Fill,
             CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -956,6 +1024,8 @@ public sealed class MainForm : Form
             Location = new Point(20, 146),
             Size = new Size(192, 34),
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -971,7 +1041,7 @@ public sealed class MainForm : Form
         var cardSys = new RoundedCard
         {
             Name = "cardSys",
-            Height = 160,
+            Height = 168,
             CornerRadius = 16,
             FillColor = Color.White,
             BorderColor = UiTheme.DividerSoft,
@@ -980,9 +1050,11 @@ public sealed class MainForm : Form
         var lblSysTitle = new Label
         {
             Text = "Dịch vụ nền & Chống lách trên Windows",
+            UseMnemonic = false,
             Font = UiTheme.CreateFont(10.8f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
             AutoSize = true,
+            BackColor = Color.White,
             Location = new Point(20, 16)
         };
         var lblSysHint = new Label
@@ -990,6 +1062,7 @@ public sealed class MainForm : Form
             Text = "Ứng dụng mở ở chế độ thường (không hiện dấu khiên Admin). Windows chỉ hỏi quyền UAC khi bạn thay đổi cấu hình hệ thống.",
             ForeColor = UiTheme.TextMuted,
             Font = UiTheme.CreateFont(8.6f),
+            BackColor = Color.White,
             Location = new Point(20, 42),
             AutoSize = true
         };
@@ -1005,11 +1078,15 @@ public sealed class MainForm : Form
         _btnToggleTask.Size = new Size(240, 38);
         _btnToggleTask.Margin = new Padding(2, 0, 10, 8);
         _btnToggleTask.CornerRadius = 10;
+        _btnToggleTask.SurfaceBack = Color.White;
+        _btnToggleTask.UseRoundedRegion = false;
         _btnToggleTask.Click += (_, _) => ToggleScheduledTask();
 
         _btnToggleDoh.Size = new Size(236, 38);
         _btnToggleDoh.Margin = new Padding(0, 0, 10, 8);
         _btnToggleDoh.CornerRadius = 10;
+        _btnToggleDoh.SurfaceBack = Color.White;
+        _btnToggleDoh.UseRoundedRegion = false;
         _btnToggleDoh.Click += (_, _) => ToggleSecureDns();
 
         var btnShortcut = new PillButton
@@ -1018,6 +1095,8 @@ public sealed class MainForm : Form
             Size = new Size(170, 38),
             Margin = new Padding(0, 0, 0, 8),
             CornerRadius = 10,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -1027,12 +1106,17 @@ public sealed class MainForm : Form
 
         sysButtonsFlow.Controls.AddRange(new Control[] { _btnToggleTask, _btnToggleDoh, btnShortcut });
         cardSys.Controls.AddRange(new Control[] { lblSysTitle, lblSysHint, sysButtonsFlow });
+        cardSys.SizeChanged += (_, _) =>
+        {
+            sysButtonsFlow.MaximumSize = new Size(Math.Max(260, cardSys.Width - 36), 0);
+            cardSys.Height = Math.Max(140, sysButtonsFlow.Top + sysButtonsFlow.PreferredSize.Height + 18);
+        };
 
         // Card 3: Backup & Restore (optional)
         var cardBackup = new RoundedCard
         {
             Name = "cardBackup",
-            Height = 122,
+            Height = 128,
             CornerRadius = 16,
             FillColor = Color.White,
             BorderColor = UiTheme.DividerSoft,
@@ -1041,9 +1125,11 @@ public sealed class MainForm : Form
         var lblBackupTitle = new Label
         {
             Text = "Sao lưu & Khôi phục cấu hình (tùy chọn)",
+            UseMnemonic = false,
             Font = UiTheme.CreateFont(10.8f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
             AutoSize = true,
+            BackColor = Color.White,
             Location = new Point(20, 16)
         };
         var lblBackupHint = new Label
@@ -1051,15 +1137,18 @@ public sealed class MainForm : Form
             Text = "Lưu hoặc khôi phục toàn bộ nhóm chặn ra file JSON để chuyển máy hoặc dự phòng khi cài lại Windows.",
             ForeColor = UiTheme.TextMuted,
             Font = UiTheme.CreateFont(8.6f),
+            BackColor = Color.White,
             Location = new Point(20, 42),
             AutoSize = true
         };
         var btnExport = new PillButton
         {
             Text = "Xuất file sao lưu (.json)",
-            Location = new Point(20, 72),
+            Location = new Point(20, 74),
             Size = new Size(192, 34),
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -1071,9 +1160,11 @@ public sealed class MainForm : Form
         var btnImport = new PillButton
         {
             Text = "Nhập file sao lưu (.json)",
-            Location = new Point(222, 72),
+            Location = new Point(222, 74),
             Size = new Size(192, 34),
             CornerRadius = 9,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -1099,9 +1190,15 @@ public sealed class MainForm : Form
         _tabSettings.Controls.Add(stack);
     }
 
+    private static int ComputeTabContentWidth(Panel tab)
+    {
+        var reserve = tab.VerticalScroll.Visible ? 4 : SystemInformation.VerticalScrollBarWidth + 4;
+        return Math.Max(520, tab.ClientSize.Width - tab.Padding.Horizontal - reserve);
+    }
+
     private void LayoutResponsiveTabs()
     {
-        var ovW = Math.Max(640, _tabOverview.ClientSize.Width - _tabOverview.Padding.Horizontal);
+        var ovW = ComputeTabContentWidth(_tabOverview);
         if (_tabOverview.Controls["overviewStack"] is FlowLayoutPanel ovStack)
         {
             ovStack.Width = ovW;
@@ -1116,7 +1213,7 @@ public sealed class MainForm : Form
             foreach (Control card in _overviewCardsFlow.Controls) card.Width = ovW;
         }
 
-        var grpW = Math.Max(640, _tabGroups.ClientSize.Width - _tabGroups.Padding.Horizontal);
+        var grpW = ComputeTabContentWidth(_tabGroups);
         if (_tabGroups.Controls["groupsStack"] is FlowLayoutPanel grpStack)
         {
             grpStack.Width = grpW;
@@ -1125,7 +1222,7 @@ public sealed class MainForm : Form
             foreach (Control card in _groupsCardsFlow.Controls) card.Width = grpW;
         }
 
-        var webW = Math.Max(640, _tabWeb.ClientSize.Width - _tabWeb.Padding.Horizontal);
+        var webW = ComputeTabContentWidth(_tabWeb);
         if (_tabWeb.Controls["webStack"] is FlowLayoutPanel webStack)
         {
             webStack.Width = webW;
@@ -1136,7 +1233,7 @@ public sealed class MainForm : Form
             _webCustomCard.Width = webW;
         }
 
-        var setW = Math.Max(640, _tabSettings.ClientSize.Width - _tabSettings.Padding.Horizontal);
+        var setW = ComputeTabContentWidth(_tabSettings);
         if (_tabSettings.Controls["settingsStack"] is FlowLayoutPanel setStack)
         {
             setStack.Width = setW;
@@ -1148,7 +1245,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private static Panel CreateStatCard(string label, Label valueLabel, Color accent, Padding outerMargin)
+    private static Panel CreateStatCard(string label, Label valueLabel, Label captionLabel, VectorIconKind icon, Color accent, Color iconSoftBack, Padding outerMargin)
     {
         var wrapper = new Panel { Dock = DockStyle.Fill, Padding = outerMargin, BackColor = UiTheme.PageBg };
         var card = new RoundedCard
@@ -1158,20 +1255,41 @@ public sealed class MainForm : Form
             FillColor = Color.White,
             BorderColor = UiTheme.DividerSoft
         };
+
+        var badge = new IconBadge
+        {
+            IconKind = icon,
+            BadgeBack = iconSoftBack,
+            IconColor = accent,
+            SurfaceBack = Color.White,
+            Size = new Size(44, 44),
+            CornerRadius = 12,
+            Location = new Point(18, 28)
+        };
+
         var lblTitle = new Label
         {
             Text = label,
-            Location = new Point(18, 14),
+            Location = new Point(74, 16),
             AutoSize = true,
+            BackColor = Color.White,
             ForeColor = UiTheme.TextMuted,
-            Font = UiTheme.CreateFont(8.9f, FontStyle.Bold)
+            Font = UiTheme.CreateFont(8.7f, FontStyle.Bold)
         };
-        valueLabel.Location = new Point(16, 38);
+        valueLabel.Location = new Point(72, 34);
         valueLabel.AutoSize = true;
-        valueLabel.ForeColor = accent;
+        valueLabel.BackColor = Color.White;
+        valueLabel.ForeColor = UiTheme.TextMain;
         valueLabel.Font = UiTheme.CreateFont(22f, FontStyle.Bold);
         valueLabel.Text = "0";
-        card.Controls.AddRange(new Control[] { lblTitle, valueLabel });
+
+        captionLabel.Location = new Point(74, 72);
+        captionLabel.AutoSize = true;
+        captionLabel.BackColor = Color.White;
+        captionLabel.ForeColor = UiTheme.TextMuted;
+        captionLabel.Font = UiTheme.CreateFont(7.9f);
+
+        card.Controls.AddRange(new Control[] { badge, lblTitle, valueLabel, captionLabel });
         wrapper.Controls.Add(card);
         return wrapper;
     }
@@ -1189,13 +1307,15 @@ public sealed class MainForm : Form
         var lblTitle = new Label
         {
             Text = label,
-            Location = new Point(14, 14),
+            Location = new Point(16, 15),
             AutoSize = true,
+            BackColor = Color.White,
             ForeColor = UiTheme.TextMuted,
-            Font = UiTheme.CreateFont(8.4f, FontStyle.Bold)
+            Font = UiTheme.CreateFont(8.3f, FontStyle.Bold)
         };
-        valueLabel.Location = new Point(14, 38);
+        valueLabel.Location = new Point(16, 39);
         valueLabel.AutoSize = true;
+        valueLabel.BackColor = Color.White;
         valueLabel.ForeColor = UiTheme.TextMain;
         valueLabel.Font = UiTheme.CreateFont(10.8f, FontStyle.Bold);
         valueLabel.Text = "—";
@@ -1237,13 +1357,13 @@ public sealed class MainForm : Form
 
         if (detoxCount > 0)
         {
-            _pillHeroStatus.SetBadge("DETOX ĐANG KHÓA CỨNG", Color.FromArgb(136, 19, 55), Color.FromArgb(255, 228, 230), Color.FromArgb(244, 63, 94));
+            _pillHeroStatus.SetBadge("DETOX ĐANG KHÓA CỨNG", Color.FromArgb(136, 19, 55), Color.FromArgb(255, 228, 230), Color.FromArgb(244, 63, 94), Color.FromArgb(251, 113, 133));
             _lblHeroTitle.Text = $"{detoxCount} nhóm đang khóa tập trung";
             _btnMasterToggle.Text = "Đang khóa Detox";
         }
         else if (_state.BlockingEnabled)
         {
-            _pillHeroStatus.SetBadge("ĐANG BẢO VỆ", Color.FromArgb(46, 42, 114), Color.FromArgb(224, 231, 255), Color.FromArgb(129, 140, 248));
+            _pillHeroStatus.SetBadge("ĐANG BẢO VỆ", Color.FromArgb(46, 42, 114), Color.FromArgb(224, 231, 255), Color.FromArgb(129, 140, 248), Color.FromArgb(52, 211, 153));
             _lblHeroTitle.Text = activeCount > 0
                 ? $"Đang áp dụng {activeCount}/{_state.Groups.Count} nhóm bảo vệ"
                 : _state.Groups.Count > 0 ? "Đang canh lịch giờ trên máy tính" : "Sẵn sàng bảo vệ trên Windows";
@@ -1251,7 +1371,7 @@ public sealed class MainForm : Form
         }
         else
         {
-            _pillHeroStatus.SetBadge("ĐANG TẠM TẮT", Color.FromArgb(51, 65, 85), Color.FromArgb(226, 232, 240));
+            _pillHeroStatus.SetBadge("ĐANG TẠM TẮT", Color.FromArgb(51, 65, 85), Color.FromArgb(226, 232, 240), null, Color.FromArgb(148, 163, 184));
             _lblHeroTitle.Text = "Bảo vệ toàn cục đang tạm tắt";
             _btnMasterToggle.Text = "Bật bảo vệ ngay";
         }
@@ -1259,6 +1379,7 @@ public sealed class MainForm : Form
         _lblHeroSubtitle.Text = $"{totalExes} ứng dụng .exe  •  {hostsCount} tên miền trong hosts  •  Extension {(WindowsPolicyHelper.GetNativeMessagingStatus().Connected ? "đã kết nối" : "chưa kết nối")}";
 
         _lblStatActiveGroups.Text = activeCount.ToString();
+        _lblStatActiveSub.Text = _state.Groups.Count > 0 ? $"trên tổng {_state.Groups.Count} nhóm" : "chưa có nhóm nào";
         _lblStatBlockedExes.Text = totalExes.ToString();
         _lblStatHosts.Text = hostsCount.ToString();
 
@@ -1282,7 +1403,7 @@ public sealed class MainForm : Form
 
         var daemonOn = Process.GetProcessesByName("ShieldApp").Length > 0;
         var roleText = IsAdministrator() ? "Administrator" : "Chế độ thường";
-        _lblSidebarMeta.Text = $"{roleText}\nNền: {(daemonOn ? "Đang chạy" : "Chưa chạy")}\nCập nhật: {DateTime.Now:HH:mm:ss}";
+        _lblSidebarMeta.Text = $"{roleText}\nNền: {(daemonOn ? "● Đang chạy" : "○ Chưa chạy")}\nCập nhật: {DateTime.Now:HH:mm:ss}";
         _trayIcon.Text = _state.BlockingEnabled ? $"ColorOS Shield ({activeCount} nhóm bật)" : "ColorOS Shield (Tạm tắt)";
     }
 
@@ -1291,8 +1412,8 @@ public sealed class MainForm : Form
         var choices = _state.Groups.Select(g => new GroupChoice(g.Id, g.Name)).ToList();
 
         var prevFocusId = (_cboFocusGroup.SelectedItem as GroupChoice)?.Id;
-        _cboFocusGroup.Items.Clear();
-        foreach (var c in choices) _cboFocusGroup.Items.Add(c);
+        _cboFocusGroup.ClearItems();
+        _cboFocusGroup.AddItems(choices);
         if (choices.Count > 0)
         {
             var idx = choices.FindIndex(c => c.Id == prevFocusId);
@@ -1301,8 +1422,8 @@ public sealed class MainForm : Form
         _cboFocusGroup.Enabled = choices.Count > 0;
 
         _suppressWebEvents = true;
-        _cboWebGroup.Items.Clear();
-        foreach (var c in choices) _cboWebGroup.Items.Add(c);
+        _cboWebGroup.ClearItems();
+        _cboWebGroup.AddItems(choices);
         if (choices.Count > 0)
         {
             var idx = choices.FindIndex(c => c.Id == _selectedWebGroupId);
@@ -1333,13 +1454,14 @@ public sealed class MainForm : Form
         var card = new RoundedCard
         {
             Width = Math.Max(620, _overviewCardsFlow.Width),
-            Height = 90,
+            Height = 100,
             CornerRadius = 16,
             FillColor = Color.White,
             BorderColor = UiTheme.DividerSoft,
+            HoverBorderColor = Color.FromArgb(165, 180, 252),
             AccentStripeColor = accent,
-            AccentStripeWidth = 6,
-            Margin = new Padding(0, 0, 0, 10),
+            AccentStripeWidth = 4,
+            Margin = new Padding(0, 0, 0, 12),
             Cursor = Cursors.Hand
         };
 
@@ -1347,45 +1469,96 @@ public sealed class MainForm : Form
         {
             Text = g.Name,
             UseMnemonic = false,
-            Font = UiTheme.CreateFont(11.2f, FontStyle.Bold),
+            Font = UiTheme.CreateFont(11.3f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
-            Location = new Point(22, 16),
+            BackColor = Color.White,
+            Location = new Point(26, 15),
             AutoSize = true,
             Cursor = Cursors.Hand
         };
         var pill = CreateGroupStatusPill(g, nowMs);
-        pill.Location = new Point(Math.Max(22, card.Width - pill.Width - 20), 16);
+        pill.Location = new Point(Math.Max(26, card.Width - pill.Width - 20), 16);
 
         var lblMeta = new Label
         {
             Text = $"Lịch: {FormatScheduleSummary(g)}   •   {exeCount} ứng dụng .exe   •   {(g.ContentRules.Action.Equals("overlay", StringComparison.OrdinalIgnoreCase) ? "Hiện màn che" : "Tự Back")}",
             UseMnemonic = false,
-            Font = UiTheme.CreateFont(8.8f),
+            Font = UiTheme.CreateFont(8.6f),
             ForeColor = UiTheme.TextMuted,
-            Location = new Point(22, 42),
+            BackColor = Color.White,
+            Location = new Point(26, 40),
             AutoSize = true,
             Cursor = Cursors.Hand
         };
-        var lblContent = new Label
-        {
-            Text = FormatContentSummary(g),
-            UseMnemonic = false,
-            Font = UiTheme.CreateFont(8.5f, FontStyle.Bold),
-            ForeColor = UiTheme.AccentDark,
-            Location = new Point(22, 62),
-            AutoSize = true,
-            Cursor = Cursors.Hand
-        };
+
+        var chipRow = BuildContentChipsRow(g);
+        chipRow.Location = new Point(26, 63);
+        chipRow.Cursor = Cursors.Hand;
 
         EventHandler openEdit = (_, _) => EditGroup(g);
-        card.Click += openEdit;
-        lblName.Click += openEdit;
-        lblMeta.Click += openEdit;
-        lblContent.Click += openEdit;
-        card.SizeChanged += (_, _) => pill.Location = new Point(Math.Max(22, card.Width - pill.Width - 20), 16);
+        EventHandler enterCard = (_, _) => card.SetCardHovered(true);
+        EventHandler leaveCard = (_, _) =>
+        {
+            if (!card.ClientRectangle.Contains(card.PointToClient(Cursor.Position)))
+                card.SetCardHovered(false);
+        };
 
-        card.Controls.AddRange(new Control[] { lblName, pill, lblMeta, lblContent });
+        void WireClickAndHover(Control ctrl)
+        {
+            ctrl.Click += openEdit;
+            ctrl.MouseEnter += enterCard;
+            ctrl.MouseLeave += leaveCard;
+        }
+        WireClickAndHover(card);
+        WireClickAndHover(lblName);
+        WireClickAndHover(lblMeta);
+        WireClickAndHover(chipRow);
+        foreach (Control chip in chipRow.Controls) WireClickAndHover(chip);
+
+        card.SizeChanged += (_, _) => pill.Location = new Point(Math.Max(26, card.Width - pill.Width - 20), 16);
+
+        card.Controls.AddRange(new Control[] { lblName, pill, lblMeta, chipRow });
         return card;
+    }
+
+    private static FlowLayoutPanel BuildContentChipsRow(AppGroup g)
+    {
+        var row = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = Color.White,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+
+        var tags = GetContentTags(g);
+        foreach (var (label, isCustom) in tags)
+        {
+            var chip = isCustom
+                ? new TagChip(label, UiTheme.SlateSoft, UiTheme.TextMuted)
+                : new TagChip(label, UiTheme.AccentSoft, UiTheme.AccentDark);
+            row.Controls.Add(chip);
+        }
+        return row;
+    }
+
+    private static List<(string Label, bool IsCustom)> GetContentTags(AppGroup g)
+    {
+        var tags = new List<(string, bool)>();
+        if (g.ContentRules.BlockYoutubeShorts || g.ContentRules.BlockWebYoutubeShorts) tags.Add(("YT Shorts", false));
+        if (g.ContentRules.BlockFacebookReels) tags.Add(("FB Reels", false));
+        if (g.ContentRules.BlockInstagramReels) tags.Add(("IG Reels", false));
+        if (g.ContentRules.BlockWebFacebook) tags.Add(("Facebook", false));
+        if (g.ContentRules.BlockWebInstagram) tags.Add(("Instagram", false));
+        if (g.ContentRules.BlockWebTiktok) tags.Add(("TikTok", false));
+        var uiCount = g.ContentRules.UiHide?.CountActive() ?? 0;
+        if (uiCount > 0) tags.Add(($"Ẩn {uiCount} mục UI", true));
+        if (g.BlockedWebRules.Count > 0) tags.Add(($"+{g.BlockedWebRules.Count} web tự thêm", true));
+        if (tags.Count == 0) tags.Add(("Chỉ chặn app", true));
+        return tags;
     }
 
     private void RebuildGroupCards(long nowMs)
@@ -1406,12 +1579,12 @@ public sealed class MainForm : Form
         var card = new RoundedCard
         {
             Width = Math.Max(620, _groupsCardsFlow.Width),
-            Height = 148,
+            Height = 152,
             CornerRadius = 16,
             FillColor = Color.White,
             BorderColor = UiTheme.DividerSoft,
             AccentStripeColor = accent,
-            AccentStripeWidth = 6,
+            AccentStripeWidth = 4,
             Margin = new Padding(0, 0, 0, 12)
         };
 
@@ -1421,39 +1594,36 @@ public sealed class MainForm : Form
             UseMnemonic = false,
             Font = UiTheme.CreateFont(12f, FontStyle.Bold),
             ForeColor = UiTheme.TextMain,
-            Location = new Point(22, 16),
+            BackColor = Color.White,
+            Location = new Point(26, 16),
             AutoSize = true
         };
         var pill = CreateGroupStatusPill(g, nowMs);
-        pill.Location = new Point(22, 44);
+        pill.Location = new Point(26, 44);
 
         var lblSchedule = new Label
         {
             Text = $"Lịch: {FormatScheduleSummary(g)}   •   Hành động: {(g.ContentRules.Action.Equals("overlay", StringComparison.OrdinalIgnoreCase) ? "Hiện màn che" : "Tự bấm Back")}",
             UseMnemonic = false,
-            Font = UiTheme.CreateFont(8.8f),
+            Font = UiTheme.CreateFont(8.7f),
             ForeColor = UiTheme.TextMuted,
+            BackColor = Color.White,
             Location = new Point(pill.Right + 12, 48),
             AutoSize = true
         };
-        var lblContent = new Label
-        {
-            Text = $"Web & Shorts: {FormatContentSummary(g)}",
-            UseMnemonic = false,
-            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold),
-            ForeColor = UiTheme.AccentDark,
-            Location = new Point(22, 76),
-            AutoSize = true
-        };
+        var chipRow = BuildContentChipsRow(g);
+        chipRow.Location = new Point(26, 78);
+
         var lblExes = new Label
         {
             Text = $"Ứng dụng đã chặn ({exes.Count}): {exeSummary}",
             UseMnemonic = false,
-            Font = UiTheme.CreateFont(8.7f),
+            Font = UiTheme.CreateFont(8.6f),
             ForeColor = UiTheme.TextMuted,
-            Location = new Point(22, 104),
+            BackColor = Color.White,
+            Location = new Point(26, 110),
             AutoSize = false,
-            Size = new Size(Math.Max(220, card.Width - 44), 22),
+            Size = new Size(Math.Max(220, card.Width - 48), 22),
             AutoEllipsis = true
         };
 
@@ -1465,7 +1635,7 @@ public sealed class MainForm : Form
             BackColor = Color.White
         };
 
-        var sw = new ToggleSwitch { Margin = new Padding(0, 3, 10, 0) };
+        var sw = new ToggleSwitch { Margin = new Padding(0, 3, 10, 0), SurfaceBack = Color.White };
         sw.SetCheckedSilent(g.Enabled);
         sw.CheckedChanged += (_, _) =>
         {
@@ -1485,6 +1655,8 @@ public sealed class MainForm : Form
             Size = new Size(88, 32),
             Margin = new Padding(0, 0, 6, 0),
             CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.AccentSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -1499,6 +1671,8 @@ public sealed class MainForm : Form
             Size = new Size(60, 32),
             Margin = new Padding(0, 0, 6, 0),
             CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.Accent,
             HoverBack = UiTheme.AccentHover,
             PressedBack = UiTheme.AccentDark,
@@ -1513,6 +1687,8 @@ public sealed class MainForm : Form
             Size = new Size(76, 32),
             Margin = new Padding(0, 0, 6, 0),
             CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.SlateSoft,
             HoverBack = UiTheme.DividerSoft,
             PressedBack = UiTheme.DividerStrong,
@@ -1521,12 +1697,31 @@ public sealed class MainForm : Form
         };
         btnCopy.Click += (_, _) => DuplicateGroup(g);
 
+        var isPaused = ScheduleEngine.IsPausedNow(g, nowMs);
+        var btnPause = new PillButton
+        {
+            Text = isPaused ? "Tiếp tục" : "Hoãn",
+            Size = new Size(isPaused ? 72 : 58, 32),
+            Margin = new Padding(0, 0, 6, 0),
+            CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
+            NormalBack = isPaused ? UiTheme.EmeraldSoft : UiTheme.AmberSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = isPaused ? UiTheme.Emerald : UiTheme.Amber,
+            Font = UiTheme.CreateFont(8.5f, FontStyle.Bold)
+        };
+        btnPause.Click += (_, _) => PauseOrResumeGroup(g);
+
         var btnDelete = new PillButton
         {
             Text = "Xóa",
             Size = new Size(56, 32),
             Margin = Padding.Empty,
             CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
             NormalBack = UiTheme.RoseSoft,
             HoverBack = Color.FromArgb(254, 226, 226),
             PressedBack = Color.FromArgb(254, 202, 202),
@@ -1535,15 +1730,15 @@ public sealed class MainForm : Form
         };
         btnDelete.Click += (_, _) => DeleteGroup(g);
 
-        actions.Controls.AddRange(new Control[] { sw, btnPickApps, btnEdit, btnCopy, btnDelete });
-        actions.Location = new Point(Math.Max(22, card.Width - 380), 14);
+        actions.Controls.AddRange(new Control[] { sw, btnPickApps, btnPause, btnEdit, btnCopy, btnDelete });
+        actions.Location = new Point(Math.Max(22, card.Width - 440), 14);
         card.SizeChanged += (_, _) =>
         {
             actions.Location = new Point(Math.Max(22, card.Width - actions.Width - 18), 14);
             lblExes.Width = Math.Max(220, card.Width - 44);
         };
 
-        card.Controls.AddRange(new Control[] { lblName, pill, lblSchedule, lblContent, lblExes, actions });
+        card.Controls.AddRange(new Control[] { lblName, pill, lblSchedule, chipRow, lblExes, actions });
         return card;
     }
 
@@ -1568,7 +1763,7 @@ public sealed class MainForm : Form
         }
 
         _selectedWebGroupId = group.Id;
-        var cardWidth = Math.Max(640, _tabWeb.ClientSize.Width - _tabWeb.Padding.Horizontal);
+        var cardWidth = ComputeTabContentWidth(_tabWeb);
 
         foreach (var section in UiHideCatalog.BuildSections())
         {
@@ -1739,14 +1934,54 @@ public sealed class MainForm : Form
 
     private static StatusPill CreateGroupStatusPill(AppGroup g, long nowMs)
     {
-        var pill = new StatusPill { SurfaceBack = Color.White, UseRoundedRegion = true };
+        var pill = new StatusPill { SurfaceBack = Color.White, UseRoundedRegion = false };
         var text = FormatGroupStatus(g, nowMs);
-        if (ScheduleEngine.IsDetoxActiveNow(g, nowMs)) pill.SetBadge(text, UiTheme.RoseSoft, UiTheme.Rose);
-        else if (!g.Enabled) pill.SetBadge(text, UiTheme.SlateSoft, UiTheme.TextMuted);
-        else if (ScheduleEngine.GetActiveRank(g, nowMs) == 2) pill.SetBadge(text, UiTheme.AmberSoft, UiTheme.Amber);
-        else if (ScheduleEngine.GetActiveRank(g, nowMs) == 1) pill.SetBadge(text, UiTheme.AccentSoft, UiTheme.AccentDark);
-        else pill.SetBadge(text, UiTheme.SlateSoft, UiTheme.TextMuted);
+        if (ScheduleEngine.IsDetoxActiveNow(g, nowMs)) pill.SetBadge(text, UiTheme.RoseSoft, UiTheme.Rose, null, UiTheme.Rose);
+        else if (!g.Enabled) pill.SetBadge(text, UiTheme.SlateSoft, UiTheme.TextMuted, null, Color.FromArgb(148, 163, 184));
+        else if (ScheduleEngine.IsPausedNow(g, nowMs)) pill.SetBadge(text, Color.FromArgb(224, 242, 254), Color.FromArgb(3, 105, 161), null, Color.FromArgb(14, 165, 233));
+        else if (ScheduleEngine.GetActiveRank(g, nowMs) == 2) pill.SetBadge(text, UiTheme.AmberSoft, UiTheme.Amber, null, Color.FromArgb(245, 158, 11));
+        else if (ScheduleEngine.GetActiveRank(g, nowMs) == 1) pill.SetBadge(text, UiTheme.AccentSoft, UiTheme.AccentDark, null, UiTheme.Accent);
+        else pill.SetBadge(text, UiTheme.SlateSoft, UiTheme.TextMuted, null, Color.FromArgb(148, 163, 184));
         return pill;
+    }
+
+    private void PauseOrResumeGroup(AppGroup group)
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (ScheduleEngine.IsDetoxActiveNow(group, nowMs))
+        {
+            MessageBox.Show(
+                this,
+                $"Nhóm “{group.Name}” đang khóa cứng Detox (còn {ScheduleEngine.FormatRemaining(group.DetoxUntilMs - nowMs)}).\nKhông thể hoãn lúc này.",
+                "Đang khóa Detox",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+            return;
+        }
+
+        if (ScheduleEngine.IsPausedNow(group, nowMs))
+        {
+            group.PausedUntilMs = 0;
+            SaveAllAndRefresh();
+            return;
+        }
+
+        var menu = new ContextMenuStrip();
+        void AddOption(string label, int minutes)
+        {
+            menu.Items.Add(label, null, (_, _) =>
+            {
+                if (!FrictionDialog.ConfirmSensitiveChange(this, group, $"Hoãn nhóm “{group.Name}” trong {minutes} phút"))
+                    return;
+                group.PausedUntilMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (minutes * 60_000L);
+                SaveAllAndRefresh();
+            });
+        }
+        AddOption("Hoãn 10 phút", 10);
+        AddOption("Hoãn 30 phút", 30);
+        AddOption("Hoãn 1 giờ", 60);
+        menu.Show(Cursor.Position);
     }
 
     private void CreateNewGroup()
@@ -1897,14 +2132,24 @@ public sealed class MainForm : Form
 
     private void ConnectExtensionHost()
     {
-        var extId = _txtExtensionId.Text.Trim();
-        if (string.IsNullOrWhiteSpace(extId)) { ShowSettingsFeedback("Vui lòng nhập Extension ID trước khi kết nối.", isError: true); return; }
+        var extId = _txtExtensionId.Text.Trim().Trim('/').ToLowerInvariant();
+        if (extId.StartsWith("chrome-extension://")) extId = extId["chrome-extension://".Length..].TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(extId))
+        {
+            ShowSettingsFeedback("Vui lòng dán Extension ID từ edge://extensions (hoặc chrome://extensions).", isError: true);
+            return;
+        }
+        if (extId.Length != 32 || !extId.All(c => c >= 'a' && c <= 'p'))
+        {
+            ShowSettingsFeedback("Extension ID chưa đúng định dạng (gồm 32 chữ cái a–p, copy ở mục ID trên trang Extensions).", isError: true);
+            return;
+        }
         var shieldAppExe = ResolveShieldAppExePath();
         if (shieldAppExe == null) { ShowSettingsFeedback("Không tìm thấy ShieldApp.exe.", isError: true); return; }
 
         var manifestPath = Path.Combine(BackupStore.DataDir, $"{WindowsPolicyHelper.NativeHostName}.json");
         var saved = WindowsPolicyHelper.RegisterNativeMessagingHost(shieldAppExe, extId, manifestPath);
-        ShowSettingsFeedback($"Đã kết nối Extension thành công ({saved}). Quay lại edge://extensions bấm Reload 1 lần.", isError: false);
+        ShowSettingsFeedback($"Đã kết nối Extension thành công ({saved}). Quay lại trình duyệt bấm Reload tiện ích 1 lần rồi bấm Đồng bộ Windows.", isError: false);
         RefreshRealSystemStatus();
     }
 
@@ -2028,7 +2273,7 @@ Start-ScheduledTask -TaskName 'ColorOSShieldDaemon' -ErrorAction SilentlyContinu
     {
         if (ScheduleEngine.IsDetoxActiveNow(g, nowMs)) return $"DETOX ({ScheduleEngine.FormatRemaining(g.DetoxUntilMs - nowMs)})";
         if (!g.Enabled) return "TẮT";
-        if (ScheduleEngine.IsPausedNow(g, nowMs)) return "TẠM NGHỈ";
+        if (ScheduleEngine.IsPausedNow(g, nowMs)) return $"HOÃN ({ScheduleEngine.FormatRemaining(g.PausedUntilMs - nowMs)})";
         return ScheduleEngine.GetActiveRank(g, nowMs) switch
         {
             2 => "CHẶN CỨNG",

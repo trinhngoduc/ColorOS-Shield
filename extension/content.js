@@ -391,7 +391,7 @@
     } else if ((host === "tiktok.com" || host.endsWith(".tiktok.com")) &&
         ui.ttHideLive &&
         (path === "/live" || path.startsWith("/live/"))) {
-      hitAction = "back";
+      hitAction = currentRules.ttAction || "back";
       homeUrl = "https://www.tiktok.com/";
     }
 

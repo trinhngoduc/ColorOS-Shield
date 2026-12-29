@@ -19,7 +19,8 @@ public static class WindowsPolicyHelper
     {
         $@"SOFTWARE\Google\Chrome\NativeMessagingHosts\{NativeHostName}",
         $@"SOFTWARE\Microsoft\Edge\NativeMessagingHosts\{NativeHostName}",
-        $@"SOFTWARE\BraveSoftware\Brave\NativeMessagingHosts\{NativeHostName}"
+        $@"SOFTWARE\BraveSoftware\Brave\NativeMessagingHosts\{NativeHostName}",
+        $@"SOFTWARE\CocCoc\Browser\NativeMessagingHosts\{NativeHostName}"
     };
 
     [SupportedOSPlatform("windows")]

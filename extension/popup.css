@@ -5,7 +5,7 @@
 }
 
 body {
-  width: 348px;
+  width: 368px;
   padding: 14px;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   background: #f4f5fa;
@@ -18,7 +18,7 @@ body {
   justify-content: space-between;
   gap: 8px;
   padding: 12px 14px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   border-radius: 14px;
   background: linear-gradient(135deg, #0e1528 0%, #1e1b4b 52%, #3730a3 100%);
   color: #ffffff;
@@ -78,6 +78,34 @@ h2 {
   color: #e2e8f0;
 }
 
+.tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  background: #e8eaf2;
+  border-radius: 11px;
+  margin-bottom: 10px;
+}
+
+.tab-btn {
+  flex: 1;
+  min-height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #5b647a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  background: #ffffff;
+  color: #3730a3;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
 .actions {
   display: flex;
   gap: 8px;
@@ -99,6 +127,17 @@ h2 {
   transition: background 0.15s ease;
 }
 
+.btn-sm {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.btn-full {
+  width: 100%;
+  margin-top: 10px;
+}
+
 .btn-primary {
   background: #4f46e5;
   color: #fff;
@@ -118,8 +157,22 @@ h2 {
   background: #eef0ff;
 }
 
+.btn-ghost {
+  background: #fef3c7;
+  color: #b45309;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.btn-ghost.resume {
+  background: #ecfdf5;
+  color: #059669;
+}
+
 .message {
-  font-size: 12px;
+  font-size: 11.8px;
   padding: 8px 10px;
   border-radius: 10px;
   margin-bottom: 10px;
@@ -132,17 +185,141 @@ h2 {
   border: 1px solid #a7f3d0;
 }
 
+.message.info {
+  background: #eef0ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+}
+
 .message.err {
   background: #fff1f4;
   color: #e11d48;
   border: 1px solid #fecdd3;
 }
 
+.note-box {
+  font-size: 11.5px;
+  line-height: 1.4;
+  background: #eef0ff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e4e7f2;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b647a;
+}
+
+.field select,
+.field input,
+.web-add input {
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #d7dced;
+  padding: 0 8px;
+  font-size: 12px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.divider {
+  height: 1px;
+  background: #e4e7f2;
+  margin: 10px 0 8px;
+}
+
+.sub-heading {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 6px;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.check input {
+  accent-color: #4f46e5;
+}
+
+.web-add {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.web-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 22px;
+}
+
+.web-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #f1f5f9;
+  color: #0f172a;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.web-chip button {
+  border: none;
+  background: transparent;
+  color: #e11d48;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.web-empty {
+  font-size: 11px;
+  color: #8a96b2;
+}
+
 .groups-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 300px;
+  max-height: 280px;
   overflow-y: auto;
 }
 
@@ -174,11 +351,17 @@ h2 {
   background: #e8eaff;
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .group-state.strict {
   color: #e11d48;
   background: #fff1f4;
+}
+
+.group-state.paused {
+  color: #0369a1;
+  background: #e0f2fe;
 }
 
 .group-state.off {
@@ -187,9 +370,15 @@ h2 {
 }
 
 .group-meta {
-  font-size: 11.5px;
+  font-size: 11.3px;
   color: #5b647a;
   line-height: 1.4;
+}
+
+.group-foot {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .empty {
@@ -199,5 +388,6 @@ h2 {
   border: 1px dashed #c7cde0;
   border-radius: 12px;
   padding: 14px;
+  line-height: 1.45;
   text-align: center;
 }

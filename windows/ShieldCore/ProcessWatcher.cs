@@ -24,7 +24,8 @@ public static class ProcessWatcher
         foreach (var group in state.Groups)
         {
             if (!state.BlockingEnabled && !ScheduleEngine.IsDetoxActiveNow(group, nowMs)) continue;
-            if (ScheduleEngine.GetActiveRank(group, nowMs) == null) continue;
+            // Chỉ tự động đóng cứng file .exe khi nhóm đang ở chế độ Chặn cứng (strict) hoặc Detox
+            if (!ScheduleEngine.IsGroupStrictEnforcedNow(group, nowMs)) continue;
             if (!windowsAppsByGroupId.TryGetValue(group.Id, out var exes)) continue;
 
             foreach (var rawExe in exes)

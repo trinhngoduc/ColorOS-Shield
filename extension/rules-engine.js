@@ -337,11 +337,12 @@
     return score;
   }
 
-  function evaluateUrl(groups, blockingEnabled, rawUrl, nowMs) {
+  function evaluateUrl(groups, blockingEnabled, rawUrl, nowMs, tempAllows) {
     const parsed = parseUrl(rawUrl);
     if (!parsed) return null;
     const { host, path } = parsed;
     const list = Array.isArray(groups) ? groups : [];
+    const allowsMap = tempAllows && typeof tempAllows === "object" ? tempAllows : {};
     const hasAnyDetox = list.some((g) => isDetoxActiveNow(g, nowMs));
     if (!blockingEnabled && !hasAnyDetox) return null;
 
@@ -353,36 +354,63 @@
       const rank = groupActiveRank(group, nowMs);
       if (rank === null) continue;
 
-      if (shortInfo && group.contentRules && group.contentRules[shortInfo.key]) {
+      const isStrict = isGroupStrictEnforcedNow(group, nowMs);
+      const basePause = clampInt(group.rules && group.rules.basePause, 0, 60, 5);
+      const maxSessionMin = clampInt(group.rules && group.rules.maxSessionMin, 1, 120, 15);
+      const cr = group.contentRules || {};
+
+      const shortMatched = shortInfo && (
+        shortInfo.key === "blockYoutubeShorts"
+          ? Boolean(cr.blockYoutubeShorts || cr.blockWebYoutubeShorts)
+          : Boolean(cr[shortInfo.key])
+      );
+
+      if (shortMatched) {
+        const allowKey = shortInfo.title.toLowerCase();
+        if (!isStrict && (Number(allowsMap[allowKey]) || 0) > nowMs) {
+          continue;
+        }
         hits.push({
           rank,
           score: strictnessScore(group),
           group,
           rule: shortInfo.title,
+          ruleKey: allowKey,
           detail: host + path,
           isShortVideo: true,
           homeUrl: shortInfo.homeUrl,
-          isStrict: isGroupStrictEnforcedNow(group, nowMs),
-          action: normalizeContentAction(group.contentRules.action)
+          isStrict,
+          basePause,
+          maxSessionMin,
+          detoxUntilMs: Number(group.detoxUntilMs) || 0,
+          action: normalizeContentAction(cr.action)
         });
         continue;
       }
 
-      const webRule = matchesBuiltInWeb(group.contentRules, host, path) ||
+      const webRule = matchesBuiltInWeb(cr, host, path) ||
         (Array.isArray(group.blockedWebRules)
           ? group.blockedWebRules.find((r) => matchRule(host, path, r))
           : null);
       if (webRule) {
+        const allowKey = webRule.toLowerCase();
+        if (!isStrict && (Number(allowsMap[allowKey]) || 0) > nowMs) {
+          continue;
+        }
         hits.push({
           rank,
           score: strictnessScore(group),
           group,
           rule: webRule,
+          ruleKey: allowKey,
           detail: host,
           isShortVideo: false,
           homeUrl: null,
-          isStrict: isGroupStrictEnforcedNow(group, nowMs),
-          action: normalizeContentAction(group.contentRules && group.contentRules.action)
+          isStrict,
+          basePause,
+          maxSessionMin,
+          detoxUntilMs: Number(group.detoxUntilMs) || 0,
+          action: normalizeContentAction(cr.action)
         });
       }
     }
@@ -402,6 +430,7 @@
       fbAction: "back",
       blockInstagramReels: false,
       igAction: "back",
+      ttAction: "back",
       uiHide: createEmptyUiHide()
     };
     if (!blockingEnabled && !hasAnyDetox) return result;
@@ -409,6 +438,7 @@
     let ytBestRank = -1;
     let fbBestRank = -1;
     let igBestRank = -1;
+    let ttBestRank = -1;
 
     for (const group of list) {
       if (!blockingEnabled && !isDetoxActiveNow(group, nowMs)) continue;
@@ -441,6 +471,10 @@
         for (const k of UI_HIDE_KEYS) {
           if (group.contentRules.uiHide[k]) {
             result.uiHide[k] = true;
+            if (k.startsWith("tt") && rank > ttBestRank) {
+              ttBestRank = rank;
+              result.ttAction = act;
+            }
           }
         }
       }
