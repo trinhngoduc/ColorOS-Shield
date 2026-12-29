@@ -56,6 +56,16 @@ switch (args[0].ToLowerInvariant())
         Console.WriteLine("Đã tắt Secure DNS (DoH) cho Chrome/Edge/Brave để tránh vượt file hosts.");
         return 0;
 
+    case "--enable-doh":
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.Error.WriteLine("Lệnh này chỉ chạy trên Windows (cần quyền Administrator).");
+            return 1;
+        }
+        WindowsPolicyHelper.EnableSecureDnsDefault();
+        Console.WriteLine("Đã khôi phục Secure DNS (DoH) mặc định cho Chrome/Edge/Brave.");
+        return 0;
+
     case "--daemon":
         return await RunDaemonLoopAsync();
 
@@ -147,6 +157,7 @@ static void PrintHelp()
       --daemon                          Chạy vòng nền canh file hosts & đóng app .exe mỗi 5 giây (cần Admin)
       --register-native-host <extId>    Đăng ký Native Messaging cho extension Chrome/Edge/Brave
       --disable-doh                     Khóa tắt Secure DNS/DoH trên Chrome/Edge/Brave (cần Admin)
+      --enable-doh                      Khôi phục Secure DNS/DoH mặc định trên Chrome/Edge/Brave (cần Admin)
       --native-host                     Chạy ở chế độ stdio cho trình duyệt gọi
     """);
 }

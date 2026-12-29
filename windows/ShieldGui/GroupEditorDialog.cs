@@ -52,7 +52,7 @@ public sealed class GroupEditorDialog : Form
     private readonly ComboBox _cboDetoxAdd = new();
 
     // Content rules (9 switches + action)
-    private readonly CheckBox _chkYtShorts = new() { Text = "YouTube Shorts (App/Web)" };
+    private readonly CheckBox _chkYtShorts = new() { Text = "YouTube Shorts" };
     private readonly CheckBox _chkFbReels = new() { Text = "Facebook Reels" };
     private readonly CheckBox _chkIgReels = new() { Text = "Instagram Reels" };
     private readonly CheckBox _chkZaloVideo = new() { Text = "Zalo Video" };
@@ -61,7 +61,7 @@ public sealed class GroupEditorDialog : Form
     private readonly CheckBox _chkWebIg = new() { Text = "Web Instagram" };
     private readonly CheckBox _chkWebTiktok = new() { Text = "Web TikTok" };
     private readonly CheckBox _chkWebYtShorts = new() { Text = "Web YouTube Shorts (/shorts)" };
-    private readonly RadioButton _rbActionBack = new() { Text = "Tự bấm Back / về trang chủ (tôn trọng cả khi Detox)" };
+    private readonly RadioButton _rbActionBack = new() { Text = "Tự bấm Back / về trang chủ (ưu tiên cả khi Detox)" };
     private readonly RadioButton _rbActionOverlay = new() { Text = "Hiện màn che thông báo chặn" };
 
     // Web rules & Windows .exe
@@ -101,34 +101,35 @@ public sealed class GroupEditorDialog : Form
         BuildAppsTab(tpApps);
         tabs.TabPages.AddRange(new[] { tpGeneral, tpSchedule, tpContent, tpApps });
 
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 56, BackColor = UiTheme.PageBg, Padding = new Padding(16, 10, 16, 10) };
-        var btnSave = new Button
+        var footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = UiTheme.PageBg, Padding = new Padding(16, 12, 16, 12) };
+        var btnSave = new PillButton
         {
             Text = "Lưu nhóm",
-            Size = new Size(130, 36),
-            Location = new Point(530, 10),
+            Size = new Size(132, 36),
+            Location = new Point(542, 12),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = UiTheme.TealDark,
-            ForeColor = Color.White,
-            Font = UiTheme.CreateFont(9.5f, FontStyle.Bold),
-            Cursor = Cursors.Hand
+            CornerRadius = 10,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(9.5f, FontStyle.Bold)
         };
-        btnSave.FlatAppearance.BorderSize = 0;
         btnSave.Click += (_, _) => OnSaveClicked();
 
-        var btnCancel = new Button
+        var btnCancel = new PillButton
         {
             Text = "Hủy",
             Size = new Size(100, 36),
-            Location = new Point(670, 10),
+            Location = new Point(684, 12),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White,
-            ForeColor = UiTheme.TextMain,
+            CornerRadius = 10,
+            NormalBack = UiTheme.SlateSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.TextMain,
             DialogResult = DialogResult.Cancel
         };
-        btnCancel.FlatAppearance.BorderColor = UiTheme.CardBorder;
 
         footer.Controls.AddRange(new Control[] { btnSave, btnCancel });
         Controls.Add(tabs);
@@ -171,7 +172,7 @@ public sealed class GroupEditorDialog : Form
         _lblDetoxCurrent.Location = new Point(16, 30);
         _lblDetoxCurrent.Size = new Size(690, 24);
         _lblDetoxCurrent.Font = UiTheme.CreateFont(9.2f);
-        _lblDetoxCurrent.ForeColor = UiTheme.TealDark;
+        _lblDetoxCurrent.ForeColor = UiTheme.AccentDark;
 
         var lblAddDetox = new Label { Text = "Kích hoạt / gia hạn Detox:", Location = new Point(16, 68), AutoSize = true, Font = UiTheme.CreateFont(9.2f) };
         _cboDetoxAdd.Location = new Point(200, 64);
@@ -236,7 +237,7 @@ public sealed class GroupEditorDialog : Form
         _txtWinLabel.Location = new Point(95, 146);
         _txtWinLabel.Size = new Size(210, 26);
 
-        var lblDays = new Label { Text = "Ngày áp dụng (chuẩn Android Calendar 1=CN..7=T7):", Location = new Point(16, 188), AutoSize = true };
+        var lblDays = new Label { Text = "Ngày áp dụng trong tuần:", Location = new Point(16, 188), AutoSize = true };
         for (var i = 0; i < CalendarDays.Length; i++)
         {
             _chkDays[i] = new CheckBox
@@ -249,14 +250,46 @@ public sealed class GroupEditorDialog : Form
             editorBox.Controls.Add(_chkDays[i]);
         }
 
-        var btnApplyWin = new Button { Text = "Cập nhật khung", Location = new Point(16, 262), Size = new Size(125, 34), BackColor = UiTheme.TealDark, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-        btnApplyWin.FlatAppearance.BorderSize = 0;
+        var btnApplyWin = new PillButton
+        {
+            Text = "Cập nhật khung",
+            Location = new Point(16, 260),
+            Size = new Size(128, 34),
+            CornerRadius = 9,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
         btnApplyWin.Click += (_, _) => ApplyWindowEdits();
 
-        var btnAddWin = new Button { Text = "+ Thêm khung", Location = new Point(148, 262), Size = new Size(115, 34), FlatStyle = FlatStyle.Flat };
+        var btnAddWin = new PillButton
+        {
+            Text = "+ Thêm khung",
+            Location = new Point(150, 260),
+            Size = new Size(116, 34),
+            CornerRadius = 9,
+            NormalBack = UiTheme.AccentSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.AccentDark,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
         btnAddWin.Click += (_, _) => AddNewWindow();
 
-        var btnDelWin = new Button { Text = "Xóa khung", Location = new Point(270, 262), Size = new Size(105, 34), ForeColor = Color.FromArgb(185, 28, 28), FlatStyle = FlatStyle.Flat };
+        var btnDelWin = new PillButton
+        {
+            Text = "Xóa khung",
+            Location = new Point(272, 260),
+            Size = new Size(104, 34),
+            CornerRadius = 9,
+            NormalBack = UiTheme.RoseSoft,
+            HoverBack = Color.FromArgb(254, 226, 226),
+            PressedBack = Color.FromArgb(254, 202, 202),
+            NormalFore = UiTheme.Rose,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
         btnDelWin.Click += (_, _) => DeleteSelectedWindow();
 
         editorBox.Controls.AddRange(new Control[]
@@ -311,32 +344,88 @@ public sealed class GroupEditorDialog : Form
         _txtNewWeb.Size = new Size(250, 28);
         _txtNewWeb.PlaceholderText = "Ví dụ: reddit.com";
 
-        var btnAddWeb = new Button { Text = "+ Thêm", Location = new Point(272, 39), Size = new Size(78, 29), BackColor = UiTheme.TealDark, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-        btnAddWeb.FlatAppearance.BorderSize = 0;
+        var btnAddWeb = new PillButton
+        {
+            Text = "+ Thêm",
+            Location = new Point(272, 38),
+            Size = new Size(78, 30),
+            CornerRadius = 8,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
         btnAddWeb.Click += (_, _) => AddWebRule();
 
         _lbWebRules.Location = new Point(16, 76);
         _lbWebRules.Size = new Size(334, 340);
 
-        var btnDelWeb = new Button { Text = "Xóa web đã chọn", Location = new Point(16, 424), Size = new Size(150, 32), ForeColor = Color.FromArgb(185, 28, 28), FlatStyle = FlatStyle.Flat };
+        var btnDelWeb = new PillButton
+        {
+            Text = "Xóa web đã chọn",
+            Location = new Point(16, 424),
+            Size = new Size(156, 32),
+            CornerRadius = 8,
+            NormalBack = UiTheme.RoseSoft,
+            HoverBack = Color.FromArgb(254, 226, 226),
+            PressedBack = Color.FromArgb(254, 202, 202),
+            NormalFore = UiTheme.Rose,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
         btnDelWeb.Click += (_, _) => RemoveWebRule();
 
         // Right: Windows .exe
-        var lblExe = new Label { Text = "Ứng dụng Windows (.exe — lưu riêng vào windows-apps.json):", Location = new Point(380, 14), AutoSize = true, Font = UiTheme.CreateFont(9.3f, FontStyle.Bold) };
+        var lblExe = new Label { Text = "Ứng dụng Windows bị chặn (.exe):", Location = new Point(380, 14), AutoSize = true, Font = UiTheme.CreateFont(9.3f, FontStyle.Bold) };
         _lbExes.Location = new Point(380, 76);
         _lbExes.Size = new Size(360, 340);
 
-        var btnBrowseExe = new Button { Text = "+ Duyệt chọn .exe...", Location = new Point(380, 39), Size = new Size(170, 30), BackColor = UiTheme.TealDark, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-        btnBrowseExe.FlatAppearance.BorderSize = 0;
+        var btnPickRunning = new PillButton
+        {
+            Text = "+ Chọn app đang chạy...",
+            Location = new Point(380, 38),
+            Size = new Size(184, 30),
+            CornerRadius = 8,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(8.6f, FontStyle.Bold)
+        };
+        btnPickRunning.Click += (_, _) => PickRunningApps();
+
+        var btnBrowseExe = new PillButton
+        {
+            Text = "Duyệt .exe...",
+            Location = new Point(572, 38),
+            Size = new Size(116, 30),
+            CornerRadius = 8,
+            NormalBack = UiTheme.AccentSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.AccentDark,
+            Font = UiTheme.CreateFont(8.6f, FontStyle.Bold)
+        };
         btnBrowseExe.Click += (_, _) => AddExe();
 
-        var btnDelExe = new Button { Text = "Xóa .exe đã chọn", Location = new Point(380, 424), Size = new Size(150, 32), ForeColor = Color.FromArgb(185, 28, 28), FlatStyle = FlatStyle.Flat };
+        var btnDelExe = new PillButton
+        {
+            Text = "Xóa .exe đã chọn",
+            Location = new Point(380, 424),
+            Size = new Size(156, 32),
+            CornerRadius = 8,
+            NormalBack = UiTheme.RoseSoft,
+            HoverBack = Color.FromArgb(254, 226, 226),
+            PressedBack = Color.FromArgb(254, 202, 202),
+            NormalFore = UiTheme.Rose,
+            Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+        };
         btnDelExe.Click += (_, _) => RemoveExe();
 
         page.Controls.AddRange(new Control[]
         {
             lblWeb, _txtNewWeb, btnAddWeb, _lbWebRules, btnDelWeb,
-            lblExe, btnBrowseExe, _lbExes, btnDelExe
+            lblExe, btnPickRunning, btnBrowseExe, _lbExes, btnDelExe
         });
     }
 
@@ -492,6 +581,15 @@ public sealed class GroupEditorDialog : Form
     {
         if (_lbWebRules.SelectedItem is not string item) return;
         _webRules.Remove(item);
+        RefreshWebAndExeLists();
+    }
+
+    private void PickRunningApps()
+    {
+        using var picker = new AppPickerDialog(_exeList);
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        _exeList.Clear();
+        _exeList.AddRange(picker.SelectedExes);
         RefreshWebAndExeLists();
     }
 

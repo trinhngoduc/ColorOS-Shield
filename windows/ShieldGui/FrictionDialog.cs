@@ -10,7 +10,7 @@ public sealed class FrictionDialog : Form
     private readonly System.Windows.Forms.Timer _timer;
     private readonly Label _lblCountdown = new();
     private readonly TextBox _txtReason = new();
-    private readonly Button _btnConfirm = new();
+    private readonly PillButton _btnConfirm = new();
     private int _secondsLeft;
     private readonly int _minReasonLen;
 
@@ -20,27 +20,37 @@ public sealed class FrictionDialog : Form
         _minReasonLen = Math.Max(5, minReasonLen);
 
         Text = "Xác nhận ma sát — ColorOS Shield";
-        Size = new Size(460, 310);
+        Size = new Size(470, 326);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        BackColor = Color.White;
+        BackColor = UiTheme.PageBg;
         Font = UiTheme.CreateFont(9.5f);
+        Padding = new Padding(18);
+
+        var card = new RoundedCard
+        {
+            Dock = DockStyle.Fill,
+            CornerRadius = 16,
+            FillColor = Color.White,
+            BorderColor = UiTheme.DividerSoft,
+            Padding = new Padding(20)
+        };
 
         var lblHeader = new Label
         {
             Text = actionTitle,
-            Font = UiTheme.CreateFont(11.5f, FontStyle.Bold),
-            ForeColor = Color.FromArgb(180, 83, 9),
+            Font = UiTheme.CreateFont(11.8f, FontStyle.Bold),
+            ForeColor = UiTheme.Rose,
             Location = new Point(20, 18),
-            Size = new Size(405, 44)
+            Size = new Size(390, 44)
         };
 
         _lblCountdown.Location = new Point(20, 66);
-        _lblCountdown.Size = new Size(405, 24);
-        _lblCountdown.ForeColor = UiTheme.TealDark;
-        _lblCountdown.Font = UiTheme.CreateFont(9.5f, FontStyle.Bold);
+        _lblCountdown.Size = new Size(390, 24);
+        _lblCountdown.ForeColor = UiTheme.AccentDark;
+        _lblCountdown.Font = UiTheme.CreateFont(9.4f, FontStyle.Bold);
 
         var lblReason = new Label
         {
@@ -51,19 +61,19 @@ public sealed class FrictionDialog : Form
         };
 
         _txtReason.Location = new Point(20, 124);
-        _txtReason.Size = new Size(404, 72);
+        _txtReason.Size = new Size(390, 72);
         _txtReason.Multiline = true;
+        _txtReason.BorderStyle = BorderStyle.FixedSingle;
         _txtReason.PlaceholderText = "Ví dụ: Cần kiểm tra công việc gấp trong 10 phút...";
         _txtReason.TextChanged += (_, _) => UpdateConfirmState();
 
         _btnConfirm.Text = "Xác nhận";
-        _btnConfirm.Location = new Point(214, 214);
-        _btnConfirm.Size = new Size(110, 36);
-        _btnConfirm.FlatStyle = FlatStyle.Flat;
-        _btnConfirm.FlatAppearance.BorderSize = 0;
-        _btnConfirm.BackColor = Color.FromArgb(185, 28, 28);
-        _btnConfirm.ForeColor = Color.White;
-        _btnConfirm.Font = UiTheme.CreateFont(9.5f, FontStyle.Bold);
+        _btnConfirm.Location = new Point(176, 212);
+        _btnConfirm.Size = new Size(116, 36);
+        _btnConfirm.CornerRadius = 10;
+        _btnConfirm.NormalBack = UiTheme.Rose;
+        _btnConfirm.HoverBack = Color.FromArgb(190, 18, 60);
+        _btnConfirm.PressedBack = Color.FromArgb(159, 18, 57);
         _btnConfirm.Enabled = false;
         _btnConfirm.Click += (_, _) =>
         {
@@ -71,19 +81,21 @@ public sealed class FrictionDialog : Form
             Close();
         };
 
-        var btnCancel = new Button
+        var btnCancel = new PillButton
         {
-            Text = "Hủy (Giữ nguyên)",
-            Location = new Point(330, 214),
-            Size = new Size(94, 36),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White,
-            ForeColor = UiTheme.TextMain,
+            Text = "Giữ nguyên",
+            Location = new Point(300, 212),
+            Size = new Size(110, 36),
+            CornerRadius = 10,
+            NormalBack = UiTheme.SlateSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.TextMain,
             DialogResult = DialogResult.Cancel
         };
-        btnCancel.FlatAppearance.BorderColor = UiTheme.CardBorder;
 
-        Controls.AddRange(new Control[] { lblHeader, _lblCountdown, lblReason, _txtReason, _btnConfirm, btnCancel });
+        card.Controls.AddRange(new Control[] { lblHeader, _lblCountdown, lblReason, _txtReason, _btnConfirm, btnCancel });
+        Controls.Add(card);
         CancelButton = btnCancel;
 
         _timer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -106,15 +118,11 @@ public sealed class FrictionDialog : Form
     {
         var len = _txtReason.Text.Trim().Length;
         _lblCountdown.Text = _secondsLeft > 0
-            ? $"Chờ suy nghĩ thêm: {_secondsLeft} giây  •  Đã nhập {len}/{_minReasonLen} ký tự"
-            : $"Đã hết thời gian chờ  •  Đã nhập {len}/{_minReasonLen} ký tự";
+            ? $"Chờ suy nghĩ thêm: {_secondsLeft} giây  •  {len}/{_minReasonLen} ký tự"
+            : $"Đã hết thời gian chờ  •  {len}/{_minReasonLen} ký tự";
         _btnConfirm.Enabled = _secondsLeft == 0 && len >= _minReasonLen;
     }
 
-    /// <summary>
-    /// Kiểm tra khóa Detox / khóa cứng và yêu cầu ma sát nếu nhóm đang bật hoặc đang khóa cứng.
-    /// Trả về true nếu được phép tiếp tục.
-    /// </summary>
     public static bool ConfirmSensitiveChange(IWin32Window owner, AppGroup? group, string actionTitle)
     {
         if (group == null) return true;
@@ -145,33 +153,5 @@ public sealed class FrictionDialog : Form
 
         using var dlg = new FrictionDialog(actionTitle, waitSec, minLen);
         return dlg.ShowDialog(owner) == DialogResult.OK;
-    }
-}
-
-internal static class UiTheme
-{
-    public static readonly Color TealDark = Color.FromArgb(15, 118, 110);
-    public static readonly Color TealMid = Color.FromArgb(20, 184, 166);
-    public static readonly Color TealSoft = Color.FromArgb(204, 251, 241);
-    public static readonly Color SidebarBg = Color.FromArgb(15, 23, 42);
-    public static readonly Color SidebarHover = Color.FromArgb(30, 41, 59);
-    public static readonly Color PageBg = Color.FromArgb(248, 250, 252);
-    public static readonly Color CardBorder = Color.FromArgb(226, 232, 240);
-    public static readonly Color TextMain = Color.FromArgb(15, 23, 42);
-    public static readonly Color TextMuted = Color.FromArgb(100, 116, 139);
-
-    public static Font CreateFont(float size, FontStyle style = FontStyle.Regular)
-    {
-        try
-        {
-            var f = new Font("Segoe UI Variable Text", size, style);
-            if (f.Name.StartsWith("Segoe UI", StringComparison.OrdinalIgnoreCase)) return f;
-            f.Dispose();
-        }
-        catch
-        {
-            // Fallback to Segoe UI
-        }
-        return new Font("Segoe UI", size, style);
     }
 }

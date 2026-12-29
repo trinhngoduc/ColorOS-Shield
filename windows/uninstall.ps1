@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Gỡ cài đặt ColorOS Shield Windows Companion.
 .DESCRIPTION

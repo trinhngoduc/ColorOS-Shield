@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     ColorOS Shield Windows Companion Installer & Configurator.
 .DESCRIPTION
@@ -52,13 +52,22 @@ function Select-JsonFileDialog([string]$InitialDir) {
 function Ensure-ShieldExe {
     if (Test-Path $ExePath) { return }
     Write-Host "Chưa thấy ShieldApp.exe tại: $ExePath" -ForegroundColor Yellow
-    $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
-    if (-not $dotnet -and (Test-Path "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe")) {
-        $dotnet = Get-Item "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
+    $candidates = @()
+    $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) { $candidates += $cmd.Source }
+    $localSdk = "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe"
+    if (Test-Path $localSdk) { $candidates += $localSdk }
+    $dotnetExe = $null
+    foreach ($exe in $candidates) {
+        $sdks = & $exe --list-sdks 2>$null
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($sdks -join ""))) {
+            $dotnetExe = $exe
+            break
+        }
     }
-    if ($dotnet) {
+    if ($dotnetExe) {
         Write-Host "Đang build ShieldApp.csproj (Release)..." -ForegroundColor Cyan
-        & $dotnet.Source build (Join-Path $ScriptDir "ShieldApp\ShieldApp.csproj") -c Release
+        & $dotnetExe build (Join-Path $ScriptDir "ShieldApp\ShieldApp.csproj") -c Release
         if ($LASTEXITCODE -ne 0) { throw "Build ShieldApp thất bại." }
     } else {
         throw "Không tìm thấy ShieldApp.exe và chưa có .NET 8 SDK để build."
@@ -123,7 +132,7 @@ function Register-DaemonScheduledTask {
     Write-Host "Đã đăng ký và khởi chạy Scheduled Task '$TaskName' (RunLevel Highest, tự khởi động lại khi lỗi)." -ForegroundColor Green
 }
 
-Write-Host "=== ColorOS Shield — Cài đặt & Cấu hình Windows ===" -ForegroundColor Teal
+Write-Host "=== ColorOS Shield — Cài đặt & Cấu hình Windows ===" -ForegroundColor Cyan
 Ensure-ShieldExe
 Ensure-WindowsAppsFile
 

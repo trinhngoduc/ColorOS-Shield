@@ -8,7 +8,7 @@ public static class ProcessWatcher
     {
         "explorer", "winlogon", "csrss", "smss", "services", "lsass", "svchost",
         "dwm", "taskmgr", "cmd", "powershell", "pwsh", "conhost", "system",
-        "idle", "shieldapp"
+        "idle", "shieldapp", "shieldgui"
     };
 
     public static HashSet<string> CollectBlockedProcessNames(
