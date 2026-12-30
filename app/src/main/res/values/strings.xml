@@ -507,29 +507,20 @@
     <string name="group_content_custom_web_title">Trang web tự thêm</string>
     <string name="group_content_meta_reel">%1$d reel</string>
 
-    <!-- Khóa chống gỡ cài đặt / Buộc dừng / Tắt Trợ năng (7 lần trong 15 phút) + khóa Detox -->
-    <string name="uninstall_guard_title">Khóa gỡ, Buộc dừng &amp; Trợ năng (7 lần / 15p)</string>
-    <string name="uninstall_guard_desc_idle">Đang bật · Chặn hộp thoại Gỡ cài đặt, Buộc dừng và Tắt Trợ năng (7 lần / 15 phút); khi Detox sẽ khóa luôn trang Thông tin ứng dụng của ColorOS Shield.</string>
-    <string name="uninstall_guard_desc_progress">Đang bật · Đã thử %1$d/%2$d lần (cửa sổ 15 phút còn %3$s).</string>
-    <string name="uninstall_guard_desc_unlocked">Đang mở khóa tạm · còn %1$s để hoàn tất thao tác hệ thống.</string>
-    <string name="uninstall_guard_desc_off">Đang tắt · Chỉ khóa trang Thông tin ứng dụng khi có nhóm đang bật Detox.</string>
-    <string name="uninstall_guard_badge">CHỐNG GỠ CÀI ĐẶT</string>
-    <string name="force_stop_guard_badge">CHỐNG BUỘC DỪNG</string>
-    <string name="accessibility_guard_badge">CHỐNG TẮT TRỢ NĂNG</string>
-    <string name="detox_settings_guard_badge">DETOX ĐANG KHÓA CÀI ĐẶT</string>
-    <string name="uninstall_guard_screen_title">Lần %1$d / %2$d</string>
-    <string name="uninstall_guard_screen_subtitle">Bạn đã bật khóa chống xóa bốc đồng cho ColorOS Shield. Hộp thoại gỡ cài đặt đã tự động đóng lại.</string>
-    <string name="force_stop_guard_screen_subtitle">Hộp thoại xác nhận Buộc dừng ColorOS Shield đã tự động đóng lại để tránh tắt bảo vệ đột ngột.</string>
-    <string name="accessibility_guard_screen_subtitle">Hộp thoại tắt dịch vụ Trợ năng của ColorOS Shield đã tự động đóng lại.</string>
-    <string name="detox_settings_guard_screen_title">Còn %1$s</string>
-    <string name="detox_settings_guard_screen_subtitle">Bạn đang bật Detox khóa cứng nên trang Thông tin ứng dụng và Trợ năng của riêng ColorOS Shield tạm thời bị khóa. Wi-Fi, Bluetooth và cài đặt ứng dụng khác vẫn dùng bình thường.</string>
-    <string name="detox_settings_guard_window_remaining">Khóa cứng kết thúc sau: %1$s</string>
-    <string name="detox_settings_guard_hint">Không thể mở khóa bằng 7 lần thử trong lúc Detox đang chạy.</string>
-    <string name="uninstall_guard_window_remaining">Cửa sổ 15 phút hiện tại còn: %1$s</string>
-    <string name="uninstall_guard_remaining_hint">Cần thêm %1$d lần nữa trong khung 15 phút này để mở khóa tạm thời 5 phút.</string>
-    <string name="uninstall_guard_toast_unlocked">Đã đủ 7/7 lần thử — đã mở khóa Gỡ cài đặt / Buộc dừng / Trợ năng trong 5 phút.</string>
-    <string name="uninstall_guard_toast_enabled">Đã bật khóa gỡ, Buộc dừng &amp; Trợ năng (7 lần / 15 phút).</string>
-    <string name="uninstall_guard_toast_disabled">Đã tắt khóa gỡ, Buộc dừng &amp; Trợ năng.</string>
-    <string name="uninstall_guard_friction_disable_title">Tắt khóa bảo vệ hệ thống?</string>
-    <string name="uninstall_guard_friction_disable_subtitle">Sau khi tắt, ColorOS Shield có thể bị gỡ, buộc dừng hoặc tắt Trợ năng ngay (trừ lúc đang bật Detox).</string>
+    <!-- Chặn Thông tin ứng dụng & thao tác hệ thống của ColorOS Shield (mặc định bật, không cần nhóm hoạt động) -->
+    <string name="uninstall_guard_title">Chặn Thông tin ứng dụng &amp; hệ thống</string>
+    <string name="uninstall_guard_desc_idle">Đang bật mặc định · Dùng màn hình chặn Cài đặt để khóa ngay trang Thông tin ứng dụng, Trợ năng, Gỡ cài đặt và Buộc dừng của ColorOS Shield (không cần nhóm đang hoạt động).</string>
+    <string name="uninstall_guard_desc_off">Đang tắt · Cho phép mở trang Thông tin ứng dụng và Trợ năng của ColorOS Shield.</string>
+    <string name="self_block_title_app_info">Thông tin ứng dụng · ColorOS Shield</string>
+    <string name="self_block_message_app_info">Trang Thông tin ứng dụng và Trợ năng của ColorOS Shield bị chặn mặc định (không cần nhóm đang hoạt động). Wi-Fi, Bluetooth và cài đặt ứng dụng khác vẫn dùng bình thường.</string>
+    <string name="self_block_title_uninstall">Gỡ cài đặt · ColorOS Shield</string>
+    <string name="self_block_message_uninstall">Hộp thoại gỡ cài đặt ColorOS Shield bị chặn mặc định.</string>
+    <string name="self_block_title_force_stop">Buộc dừng · ColorOS Shield</string>
+    <string name="self_block_message_force_stop">Hộp thoại buộc dừng ColorOS Shield bị chặn mặc định.</string>
+    <string name="self_block_title_accessibility">Trợ năng · ColorOS Shield</string>
+    <string name="self_block_message_accessibility">Thao tác tắt dịch vụ Trợ năng của ColorOS Shield bị chặn mặc định.</string>
+    <string name="uninstall_guard_toast_enabled">Đã bật chặn Thông tin ứng dụng &amp; hệ thống (mặc định).</string>
+    <string name="uninstall_guard_toast_disabled">Đã tắt chặn Thông tin ứng dụng &amp; hệ thống.</string>
+    <string name="uninstall_guard_friction_disable_title">Tắt chặn Thông tin ứng dụng?</string>
+    <string name="uninstall_guard_friction_disable_subtitle">Sau khi tắt, bạn có thể mở trang Thông tin ứng dụng, Trợ năng, Gỡ cài đặt hoặc Buộc dừng của ColorOS Shield.</string>
 </resources>

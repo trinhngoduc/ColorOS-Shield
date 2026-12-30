@@ -2085,7 +2085,7 @@ class MainActivity : AppCompatActivity() {
                     frictionConfig = strictestCfg
                 ) { reason ->
                     prefs.setUninstallGuardEnabled(false)
-                    prefs.recordLogEvent("FRICTION", packageName, "Tắt khóa gỡ cài đặt", 0, reason = reason)
+                    prefs.recordLogEvent("FRICTION", packageName, "Tắt chặn Thông tin ứng dụng & hệ thống", 0, reason = reason)
                     refreshUninstallGuardCard()
                     refreshHistoryList()
                     Toast.makeText(this, R.string.uninstall_guard_toast_disabled, Toast.LENGTH_SHORT).show()
@@ -2302,31 +2302,9 @@ class MainActivity : AppCompatActivity() {
         }
         updatingUninstallGuardSwitch = false
 
-        val nowMs = System.currentTimeMillis()
-        tvUninstallGuardStatus.text = when {
-            !enabled -> getString(R.string.uninstall_guard_desc_off)
-            prefs.isUninstallUnlockedNow(nowMs) -> {
-                val remMs = (prefs.getUninstallUnlockedUntilMs() - nowMs).coerceAtLeast(0L)
-                getString(
-                    R.string.uninstall_guard_desc_unlocked,
-                    UninstallGuardHelper.formatRemainingVietnamese(remMs)
-                )
-            }
-            else -> {
-                val attempts = prefs.getUninstallAttemptTimestamps(nowMs)
-                if (attempts.isEmpty()) {
-                    getString(R.string.uninstall_guard_desc_idle)
-                } else {
-                    val remMs = UninstallGuardHelper.remainingWindowMs(attempts, nowMs)
-                    getString(
-                        R.string.uninstall_guard_desc_progress,
-                        attempts.size,
-                        UninstallGuardHelper.REQUIRED_ATTEMPTS,
-                        UninstallGuardHelper.formatRemainingVietnamese(remMs)
-                    )
-                }
-            }
-        }
+        tvUninstallGuardStatus.text = getString(
+            if (enabled) R.string.uninstall_guard_desc_idle else R.string.uninstall_guard_desc_off
+        )
     }
 
     private fun refreshProtectionFrictionOverview() {

@@ -156,8 +156,7 @@ class UninstallGuardHelperTest {
                     "Nếu bạn buộc dừng ứng dụng này, ứng dụng có thể hoạt động không bình thường.",
                     "Hủy",
                     "Buộc dừng"
-                ),
-                detoxActive = false
+                )
             )
         )
 
@@ -173,8 +172,7 @@ class UninstallGuardHelperTest {
                     "Nếu bạn buộc dừng ứng dụng này, ứng dụng có thể hoạt động không bình thường.",
                     "Hủy",
                     "Buộc dừng"
-                ),
-                detoxActive = false
+                )
             )
         )
 
@@ -190,14 +188,13 @@ class UninstallGuardHelperTest {
                     "Nhấn OK để dừng dịch vụ Trợ năng.",
                     "Hủy",
                     "OK"
-                ),
-                detoxActive = false
+                )
             )
         )
     }
 
     @Test
-    fun selfGuard_locksAppInfoAndAccessibilityOnlyDuringDetox() {
+    fun selfGuard_alwaysLocksAppInfoAndAccessibilityWithoutDetoxOrActiveGroups() {
         val appInfoTexts = listOf(
             "Thông tin ứng dụng",
             "ColorOS Shield",
@@ -208,33 +205,31 @@ class UninstallGuardHelperTest {
             "Mức sử dụng pin"
         )
 
-        // Normal mode (Detox OFF) -> allow App Info for permissions
+        // Default -> ALWAYS block ColorOS Shield App Info (no Detox / no active group required)
         assertEquals(
-            null,
+            UninstallGuardHelper.SelfGuardAction.APP_INFO_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.oplus.appdetail",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = appInfoTexts,
-                detoxActive = false
+                windowTexts = appInfoTexts
             )
         )
 
-        // Detox ON -> block ColorOS Shield App Info
+        // ColorOS companion package (securitypermission) -> also blocked
         assertEquals(
-            UninstallGuardHelper.SelfGuardAction.DETOX_APP_INFO_LOCK,
+            UninstallGuardHelper.SelfGuardAction.APP_INFO_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
-                packageName = "com.oplus.appdetail",
+                packageName = "com.oplus.securitypermission",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = appInfoTexts,
-                detoxActive = true
+                windowTexts = appInfoTexts
             )
         )
 
-        // Detox ON -> block ColorOS Shield Accessibility detail page
+        // Default -> ALWAYS block ColorOS Shield Accessibility detail page
         assertEquals(
-            UninstallGuardHelper.SelfGuardAction.DETOX_APP_INFO_LOCK,
+            UninstallGuardHelper.SelfGuardAction.APP_INFO_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.android.settings",
                 ownPackageName = ownPkg,
@@ -244,20 +239,35 @@ class UninstallGuardHelperTest {
                     "ColorOS Shield",
                     "Sử dụng dịch vụ",
                     "Phím tắt"
-                ),
-                detoxActive = true
+                )
             )
         )
 
-        // Detox ON -> NEVER block general Settings (Wi-Fi / Bluetooth / Sound)
+        // NEVER block other apps' App Info
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.appdetail",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "Thông tin ứng dụng",
+                    "Facebook",
+                    "Buộc dừng",
+                    "Gỡ cài đặt",
+                    "Lưu trữ"
+                )
+            )
+        )
+
+        // NEVER block general Settings (Wi-Fi / Bluetooth / Airplane mode)
         assertEquals(
             null,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.android.settings",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = listOf("Cài đặt", "Wi-Fi", "Bluetooth", "Chế độ máy bay", "ColorOS Shield"),
-                detoxActive = true
+                windowTexts = listOf("Cài đặt", "Wi-Fi", "Bluetooth", "Chế độ máy bay", "ColorOS Shield")
             )
         )
     }

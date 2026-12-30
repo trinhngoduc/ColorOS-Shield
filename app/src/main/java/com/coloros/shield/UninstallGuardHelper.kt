@@ -23,18 +23,13 @@ object UninstallGuardHelper {
         "com.coloros.packageinstaller"
     )
 
-    private val SETTINGS_DETAIL_PACKAGES = setOf(
-        "com.oplus.appdetail",
-        "com.coloros.appdetail",
-        "com.oplus.appmanager",
-        "com.coloros.appmanager",
-        "com.android.settings",
-        "com.oplus.settings",
-        "com.coloros.settings",
-        "com.android.permissioncontroller",
-        "com.google.android.permissioncontroller",
-        "com.oplus.permissioncontroller"
-    )
+    private val SETTINGS_DETAIL_PACKAGES = buildSet {
+        addAll(SystemGuardPackages.SETTINGS_CORE_PACKAGES)
+        addAll(SystemGuardPackages.SETTINGS_COMPANION_PACKAGES)
+        add("com.android.permissioncontroller")
+        add("com.google.android.permissioncontroller")
+        add("com.oplus.permissioncontroller")
+    }
 
     private val LAUNCHER_PACKAGES = setOf(
         "com.android.launcher",
@@ -158,7 +153,7 @@ object UninstallGuardHelper {
         UNINSTALL_CONFIRM("uninstall"),
         FORCE_STOP_CONFIRM("force_stop"),
         ACCESSIBILITY_DISABLE_CONFIRM("accessibility"),
-        DETOX_APP_INFO_LOCK("detox_settings")
+        APP_INFO_LOCK("self_app_info")
     }
 
     data class AttemptEvaluation(
@@ -397,12 +392,15 @@ object UninstallGuardHelper {
         return isAppInfoPage || isAccessibilityDetail
     }
 
+    /**
+     * Luôn phát hiện hộp thoại Gỡ cài đặt / Buộc dừng / Tắt Trợ năng và trang Thông tin ứng dụng
+     * / Trợ năng của riêng ColorOS Shield (mặc định cấm, không cần nhóm đang hoạt động hay Detox).
+     */
     fun detectSelfGuardAction(
         packageName: String?,
         ownPackageName: String,
         appName: String,
-        windowTexts: Collection<String>,
-        detoxActive: Boolean
+        windowTexts: Collection<String>
     ): SelfGuardAction? {
         if (isUninstallPromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.UNINSTALL_CONFIRM
@@ -413,8 +411,8 @@ object UninstallGuardHelper {
         if (isAccessibilityDisablePromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM
         }
-        if (detoxActive && isSelfAppInfoOrAccessibilityScreen(packageName, ownPackageName, appName, windowTexts)) {
-            return SelfGuardAction.DETOX_APP_INFO_LOCK
+        if (isSelfAppInfoOrAccessibilityScreen(packageName, ownPackageName, appName, windowTexts)) {
+            return SelfGuardAction.APP_INFO_LOCK
         }
         return null
     }
