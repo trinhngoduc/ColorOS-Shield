@@ -176,7 +176,7 @@
   const UI_HIDE_KEYS = [
     "ytHideHomeFeed", "ytHideSidebar", "ytHideRecommended", "ytHideLiveChat",
     "ytHidePlaylists", "ytHideEndScreenFeed", "ytHideEndScreenCards", "ytHideComments",
-    "ytHideMixes", "ytHideExplore", "ytHideSubscriptions",
+    "ytHideMixes", "ytHideExplore", "ytHideSubscriptions", "ytHideYouSection", "ytHideMoreSection",
     "fbHideNewsFeed", "fbHideStories", "fbHideWatch", "fbHideMarketplace",
     "fbHideRightSidebar", "fbHideSuggested",
     "igHideFeed", "igHideStories", "igHideExplore", "igHideSuggested",

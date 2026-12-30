@@ -27,6 +27,7 @@ public sealed class GroupEditorDialog : Form
     };
 
     private readonly AppGroup? _originalGroup;
+    private readonly List<string> _originalExes;
     private readonly List<ScheduleWindow> _windows;
     private readonly List<string> _webRules;
     private readonly List<string> _exeList;
@@ -75,13 +76,14 @@ public sealed class GroupEditorDialog : Form
     public AppGroup ResultGroup { get; private set; }
     public List<string> ResultExes => _exeList;
 
-    public GroupEditorDialog(AppGroup? existingGroup, IEnumerable<string>? existingExes, bool isCopy = false)
+    public GroupEditorDialog(AppGroup? existingGroup, IEnumerable<string>? existingExes, bool isCopy = false, int initialTab = 0)
     {
         _originalGroup = isCopy ? null : existingGroup;
+        _originalExes = new List<string>(existingExes ?? Enumerable.Empty<string>());
         ResultGroup = existingGroup != null ? CloneGroup(existingGroup, isCopy) : CreateBlankGroup();
         _windows = ResultGroup.Schedule.Windows.Select(CloneWindow).ToList();
         _webRules = new List<string>(ResultGroup.BlockedWebRules);
-        _exeList = new List<string>(existingExes ?? Enumerable.Empty<string>());
+        _exeList = new List<string>(_originalExes);
         _contentRules = ResultGroup.ContentRules;
 
         Text = existingGroup == null
@@ -114,10 +116,10 @@ public sealed class GroupEditorDialog : Form
         shell.Controls.Add(BuildTabStrip(), 0, 1);
 
         var viewport = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.PageBg, Padding = new Padding(22, 12, 22, 14) };
-        _tabPanels[0] = BuildGeneralTab();
-        _tabPanels[1] = BuildScheduleTab();
-        _tabPanels[2] = BuildContentTab();
-        _tabPanels[3] = BuildAppsAndWebTab();
+        _tabPanels[0] = BuildAppsAndWebTab();
+        _tabPanels[1] = BuildContentTab();
+        _tabPanels[2] = BuildScheduleTab();
+        _tabPanels[3] = BuildGeneralTab();
         foreach (var p in _tabPanels)
         {
             p.Dock = DockStyle.Fill;
@@ -129,7 +131,7 @@ public sealed class GroupEditorDialog : Form
         Controls.Add(shell);
 
         LoadFieldsFromGroup();
-        SwitchTab(0);
+        SwitchTab(Math.Clamp(initialTab, 0, _tabPanels.Length - 1));
         UpdateFooterSummary();
         SizeChanged += (_, _) => LayoutContentCards();
         Shown += (_, _) => LayoutContentCards();
@@ -214,14 +216,14 @@ public sealed class GroupEditorDialog : Form
             BackColor = Color.White
         };
 
-        var titles = new[] { "Chung & Detox", "Lịch giờ (T2–CN)", "Giao diện & Shorts", "App & Web tự thêm" };
+        var titles = new[] { "App & Web", "Giao diện & Shorts", "Lịch giờ (T2–CN)", "Chung & Detox" };
         for (var i = 0; i < titles.Length; i++)
         {
             var idx = i;
             var btn = new PillButton
             {
                 Text = titles[i],
-                Size = new Size(i == 2 ? 156 : (i == 3 ? 152 : 138), 34),
+                Size = new Size(i == 1 ? 158 : (i == 2 ? 148 : 132), 34),
                 Margin = new Padding(0, 0, 8, 0),
                 CornerRadius = 9,
                 SurfaceBack = Color.White,
@@ -249,7 +251,7 @@ public sealed class GroupEditorDialog : Form
             _tabButtons[i].NormalFore = active ? Color.White : UiTheme.TextMuted;
             _tabButtons[i].Invalidate();
         }
-        if (index == 2) LayoutContentCards();
+        if (index == 1) LayoutContentCards();
     }
 
     private Panel BuildGeneralTab()
@@ -1203,7 +1205,7 @@ public sealed class GroupEditorDialog : Form
         var name = _txtName.Text.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            SwitchTab(0);
+            SwitchTab(3);
             MessageBox.Show(this, "Vui lòng nhập tên nhóm.", "Thiếu thông tin", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             _txtName.Focus();
             return;
@@ -1241,37 +1243,24 @@ public sealed class GroupEditorDialog : Form
         ResultGroup.ContentRules = _contentRules;
         ResultGroup.BlockedWebRules = new List<string>(_webRules);
 
-        if (_originalGroup != null && IsRelaxingOriginal(_originalGroup, ResultGroup))
+        if (_originalGroup != null)
         {
-            if (!FrictionDialog.ConfirmSensitiveChange(this, _originalGroup, $"Nới lỏng quy tắc nhóm “{_originalGroup.Name}”"))
+            var eval = ProtectionChangeEvaluator.EvaluateGroupEdit(_originalGroup, ResultGroup, _originalExes, _exeList);
+            if (eval.RequiresFriction)
             {
-                return;
+                if (!FrictionDialog.ConfirmSensitiveChange(
+                        this,
+                        _originalGroup,
+                        $"Nới lỏng quy tắc nhóm “{_originalGroup.Name}”",
+                        eval.WeakeningReasons))
+                {
+                    return;
+                }
             }
         }
 
         DialogResult = DialogResult.OK;
         Close();
-    }
-
-    private static bool IsRelaxingOriginal(AppGroup oldG, AppGroup newG)
-    {
-        if (oldG.Enabled && !newG.Enabled) return true;
-        if (oldG.Rules.ParsedMode == BlockMode.Strict && newG.Rules.ParsedMode != BlockMode.Strict) return true;
-        if (newG.Rules.BasePauseSeconds < oldG.Rules.BasePauseSeconds) return true;
-        if (newG.Rules.MaxSessionMinutes > oldG.Rules.MaxSessionMinutes) return true;
-        if (newG.Friction.WaitSeconds < oldG.Friction.WaitSeconds) return true;
-        if (newG.Friction.MinReasonLength < oldG.Friction.MinReasonLength) return true;
-        if (oldG.Schedule.Enabled && !newG.Schedule.Enabled && newG.Rules.ParsedMode != BlockMode.Strict) return true;
-        if (oldG.ContentRules.BlockYoutubeShorts && !newG.ContentRules.BlockYoutubeShorts) return true;
-        if (oldG.ContentRules.BlockFacebookReels && !newG.ContentRules.BlockFacebookReels) return true;
-        if (oldG.ContentRules.BlockInstagramReels && !newG.ContentRules.BlockInstagramReels) return true;
-        if (oldG.ContentRules.BlockWebFacebook && !newG.ContentRules.BlockWebFacebook) return true;
-        if (oldG.ContentRules.BlockWebInstagram && !newG.ContentRules.BlockWebInstagram) return true;
-        if (oldG.ContentRules.BlockWebTiktok && !newG.ContentRules.BlockWebTiktok) return true;
-        if (oldG.ContentRules.BlockWebYoutubeShorts && !newG.ContentRules.BlockWebYoutubeShorts) return true;
-        if (newG.ContentRules.UiHide.AnyRelaxedComparedTo(oldG.ContentRules.UiHide)) return true;
-        if (oldG.BlockedWebRules.Any(r => !newG.BlockedWebRules.Contains(r, StringComparer.OrdinalIgnoreCase))) return true;
-        return false;
     }
 
     private static string? NormalizeWebRule(string? raw)

@@ -64,6 +64,9 @@ public sealed class MainForm : Form
     private readonly RadioButton _rbWebBack = new() { Text = "Tự bấm Back về trang chủ (ưu tiên cả khi Detox)", AutoSize = true };
     private readonly RadioButton _rbWebOverlay = new() { Text = "Hiện màn che thông báo chặn", AutoSize = true };
     private readonly RoundedCard _webCustomCard = new();
+    private readonly FlowLayoutPanel _webFilterBar = new();
+    private readonly List<PillButton> _webFilterButtons = new();
+    private string _selectedWebPlatformFilter = "all";
     private readonly TextBox _txtQuickWeb = new();
     private readonly ListBox _lbWebRules = new();
     private readonly Label _lblWebFeedback = new();
@@ -809,6 +812,44 @@ public sealed class MainForm : Form
         _rbWebOverlay.CheckedChanged += (_, _) => SaveWebActionIfChanged();
         _webTogglesCard.Controls.AddRange(new Control[] { lblAction, _rbWebBack, _rbWebOverlay });
 
+        // Platform filter pill strip — jump directly without scrolling 2500px
+        _webFilterBar.FlowDirection = FlowDirection.LeftToRight;
+        _webFilterBar.WrapContents = true;
+        _webFilterBar.AutoSize = true;
+        _webFilterBar.BackColor = UiTheme.PageBg;
+        _webFilterBar.Margin = new Padding(0, 0, 0, 12);
+        var filterDefs = new[]
+        {
+            ("all", "Tất cả", 76),
+            ("youtube", "YouTube", 86),
+            ("facebook", "Facebook", 90),
+            ("instagram", "Instagram", 96),
+            ("tiktok", "TikTok", 78),
+            ("custom", "Web tự thêm", 112)
+        };
+        foreach (var (key, label, width) in filterDefs)
+        {
+            var localKey = key;
+            var btn = new PillButton
+            {
+                Text = label,
+                Tag = localKey,
+                Size = new Size(width, 32),
+                Margin = new Padding(0, 0, 8, 6),
+                CornerRadius = 16,
+                SurfaceBack = UiTheme.PageBg,
+                UseRoundedRegion = false,
+                Font = UiTheme.CreateFont(8.8f, FontStyle.Bold)
+            };
+            btn.Click += (_, _) =>
+            {
+                _selectedWebPlatformFilter = localKey;
+                ApplyWebPlatformFilter();
+            };
+            _webFilterButtons.Add(btn);
+            _webFilterBar.Controls.Add(btn);
+        }
+
         // Platform UI-hide cards flow (YouTube, Facebook, Instagram, TikTok — Unhook style!)
         _webTogglesFlow.FlowDirection = FlowDirection.TopDown;
         _webTogglesFlow.WrapContents = false;
@@ -918,8 +959,9 @@ public sealed class MainForm : Form
             _lbWebRules.Width = innerW;
         };
 
-        stack.Controls.AddRange(new Control[] { title, _webGroupBar, _webTogglesCard, _webTogglesFlow, _webCustomCard });
+        stack.Controls.AddRange(new Control[] { title, _webGroupBar, _webTogglesCard, _webFilterBar, _webTogglesFlow, _webCustomCard });
         _tabWeb.Controls.Add(stack);
+        UpdateWebFilterPillStyles();
     }
 
     private void BuildSettingsTab()
@@ -1228,6 +1270,7 @@ public sealed class MainForm : Form
             webStack.Width = webW;
             _webGroupBar.Width = webW;
             _webTogglesCard.Width = webW;
+            _webFilterBar.Width = webW;
             _webTogglesFlow.Width = webW;
             foreach (Control card in _webTogglesFlow.Controls) card.Width = webW;
             _webCustomCard.Width = webW;
@@ -1454,7 +1497,7 @@ public sealed class MainForm : Form
         var card = new RoundedCard
         {
             Width = Math.Max(620, _overviewCardsFlow.Width),
-            Height = 100,
+            Height = 108,
             CornerRadius = 16,
             FillColor = Color.White,
             BorderColor = UiTheme.DividerSoft,
@@ -1477,7 +1520,7 @@ public sealed class MainForm : Form
             Cursor = Cursors.Hand
         };
         var pill = CreateGroupStatusPill(g, nowMs);
-        pill.Location = new Point(Math.Max(26, card.Width - pill.Width - 20), 16);
+        pill.Location = new Point(Math.Max(26, card.Width - pill.Width - 20), 14);
 
         var lblMeta = new Label
         {
@@ -1492,10 +1535,71 @@ public sealed class MainForm : Form
         };
 
         var chipRow = BuildContentChipsRow(g);
-        chipRow.Location = new Point(26, 63);
+        chipRow.Location = new Point(26, 66);
         chipRow.Cursor = Cursors.Hand;
 
-        EventHandler openEdit = (_, _) => EditGroup(g);
+        // 1-click quick actions so users never have to dig through menus
+        var quickRow = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoSize = true,
+            BackColor = Color.White,
+            Margin = Padding.Empty
+        };
+
+        var btnQuickApp = new PillButton
+        {
+            Text = "+ App",
+            Size = new Size(68, 30),
+            Margin = new Padding(0, 0, 6, 0),
+            CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
+            NormalBack = UiTheme.AccentSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.AccentDark,
+            Font = UiTheme.CreateFont(8.3f, FontStyle.Bold)
+        };
+        btnQuickApp.Click += (_, _) => PickAppsForGroup(g);
+
+        var btnQuickUi = new PillButton
+        {
+            Text = "Web & UI",
+            Size = new Size(78, 30),
+            Margin = new Padding(0, 0, 6, 0),
+            CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
+            NormalBack = UiTheme.SlateSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.TextMain,
+            Font = UiTheme.CreateFont(8.3f, FontStyle.Bold)
+        };
+        btnQuickUi.Click += (_, _) => EditGroup(g, initialTab: 1);
+
+        var btnQuickEdit = new PillButton
+        {
+            Text = "Sửa",
+            Size = new Size(54, 30),
+            Margin = Padding.Empty,
+            CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
+            NormalBack = UiTheme.Accent,
+            HoverBack = UiTheme.AccentHover,
+            PressedBack = UiTheme.AccentDark,
+            NormalFore = Color.White,
+            Font = UiTheme.CreateFont(8.3f, FontStyle.Bold)
+        };
+        btnQuickEdit.Click += (_, _) => EditGroup(g, initialTab: 0);
+
+        quickRow.Controls.AddRange(new Control[] { btnQuickApp, btnQuickUi, btnQuickEdit });
+        quickRow.Location = new Point(Math.Max(26, card.Width - 232), 62);
+
+        EventHandler openEdit = (_, _) => EditGroup(g, initialTab: 0);
         EventHandler enterCard = (_, _) => card.SetCardHovered(true);
         EventHandler leaveCard = (_, _) =>
         {
@@ -1515,9 +1619,13 @@ public sealed class MainForm : Form
         WireClickAndHover(chipRow);
         foreach (Control chip in chipRow.Controls) WireClickAndHover(chip);
 
-        card.SizeChanged += (_, _) => pill.Location = new Point(Math.Max(26, card.Width - pill.Width - 20), 16);
+        card.SizeChanged += (_, _) =>
+        {
+            pill.Location = new Point(Math.Max(26, card.Width - pill.Width - 20), 14);
+            quickRow.Location = new Point(Math.Max(26, card.Width - quickRow.Width - 20), 62);
+        };
 
-        card.Controls.AddRange(new Control[] { lblName, pill, lblMeta, chipRow });
+        card.Controls.AddRange(new Control[] { lblName, pill, lblMeta, chipRow, quickRow });
         return card;
     }
 
@@ -1665,10 +1773,26 @@ public sealed class MainForm : Form
         };
         btnPickApps.Click += (_, _) => PickAppsForGroup(g);
 
+        var btnWebUi = new PillButton
+        {
+            Text = "Web & UI",
+            Size = new Size(76, 32),
+            Margin = new Padding(0, 0, 6, 0),
+            CornerRadius = 8,
+            SurfaceBack = Color.White,
+            UseRoundedRegion = false,
+            NormalBack = UiTheme.SlateSoft,
+            HoverBack = UiTheme.DividerSoft,
+            PressedBack = UiTheme.DividerStrong,
+            NormalFore = UiTheme.TextMain,
+            Font = UiTheme.CreateFont(8.5f, FontStyle.Bold)
+        };
+        btnWebUi.Click += (_, _) => EditGroup(g, initialTab: 1);
+
         var btnEdit = new PillButton
         {
             Text = "Sửa",
-            Size = new Size(60, 32),
+            Size = new Size(56, 32),
             Margin = new Padding(0, 0, 6, 0),
             CornerRadius = 8,
             SurfaceBack = Color.White,
@@ -1679,7 +1803,7 @@ public sealed class MainForm : Form
             NormalFore = Color.White,
             Font = UiTheme.CreateFont(8.5f, FontStyle.Bold)
         };
-        btnEdit.Click += (_, _) => EditGroup(g);
+        btnEdit.Click += (_, _) => EditGroup(g, initialTab: 0);
 
         var btnCopy = new PillButton
         {
@@ -1730,8 +1854,8 @@ public sealed class MainForm : Form
         };
         btnDelete.Click += (_, _) => DeleteGroup(g);
 
-        actions.Controls.AddRange(new Control[] { sw, btnPickApps, btnPause, btnEdit, btnCopy, btnDelete });
-        actions.Location = new Point(Math.Max(22, card.Width - 440), 14);
+        actions.Controls.AddRange(new Control[] { sw, btnPickApps, btnWebUi, btnPause, btnEdit, btnCopy, btnDelete });
+        actions.Location = new Point(Math.Max(22, card.Width - 520), 14);
         card.SizeChanged += (_, _) =>
         {
             actions.Location = new Point(Math.Max(22, card.Width - actions.Width - 18), 14);
@@ -1774,7 +1898,11 @@ public sealed class MainForm : Form
                 isInsideGroupEditor: false,
                 onBeforeToggle: (spec, newVal) =>
                 {
-                    if (!newVal && !FrictionDialog.ConfirmSensitiveChange(this, group, $"Tắt “{spec.Title}” ở nhóm “{group.Name}”"))
+                    if (!newVal && !FrictionDialog.ConfirmSensitiveChange(
+                            this,
+                            group,
+                            $"Tắt “{spec.Title}” ở nhóm “{group.Name}”",
+                            new[] { $"Tắt mục ẩn/chặn giao diện: {spec.Title}" }))
                     {
                         return false;
                     }
@@ -1787,7 +1915,11 @@ public sealed class MainForm : Form
                 },
                 onBulkToggle: (sec, enable) =>
                 {
-                    if (!enable && !FrictionDialog.ConfirmSensitiveChange(this, group, $"Tắt tất cả mục ẩn giao diện {sec.BadgeText} ở nhóm “{group.Name}”"))
+                    if (!enable && !FrictionDialog.ConfirmSensitiveChange(
+                            this,
+                            group,
+                            $"Tắt tất cả mục {sec.BadgeText} ở nhóm “{group.Name}”",
+                            new[] { $"Bỏ ẩn toàn bộ {sec.Items.Count} mục giao diện của {sec.BadgeText}" }))
                     {
                         return;
                     }
@@ -1801,6 +1933,7 @@ public sealed class MainForm : Form
                     );
                 }
             );
+            card.Name = "plat_" + section.Key;
             _webTogglesFlow.Controls.Add(card);
         }
 
@@ -1811,10 +1944,40 @@ public sealed class MainForm : Form
 
         foreach (var rule in group.BlockedWebRules) _lbWebRules.Items.Add(rule);
         _webTogglesFlow.ResumeLayout();
+        ApplyWebPlatformFilter();
         if (savedScroll.X != 0 || savedScroll.Y != 0)
         {
             _tabWeb.AutoScrollPosition = new Point(-savedScroll.X, -savedScroll.Y);
         }
+    }
+
+    private void UpdateWebFilterPillStyles()
+    {
+        foreach (var btn in _webFilterButtons)
+        {
+            var active = string.Equals(btn.Tag as string, _selectedWebPlatformFilter, StringComparison.OrdinalIgnoreCase);
+            btn.NormalBack = active ? UiTheme.Accent : Color.White;
+            btn.HoverBack = active ? UiTheme.AccentHover : UiTheme.SlateSoft;
+            btn.PressedBack = active ? UiTheme.AccentDark : UiTheme.DividerSoft;
+            btn.NormalFore = active ? Color.White : UiTheme.TextMuted;
+            btn.Invalidate();
+        }
+    }
+
+    private void ApplyWebPlatformFilter()
+    {
+        UpdateWebFilterPillStyles();
+        var filter = _selectedWebPlatformFilter;
+        foreach (Control card in _webTogglesFlow.Controls)
+        {
+            if (card.Name.StartsWith("plat_", StringComparison.OrdinalIgnoreCase))
+            {
+                var key = card.Name["plat_".Length..];
+                card.Visible = filter == "all" || string.Equals(key, filter, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        _webTogglesFlow.Visible = filter != "custom";
+        _webCustomCard.Visible = filter == "all" || filter == "custom";
     }
 
     private void SaveWebActionIfChanged()
@@ -1995,10 +2158,10 @@ public sealed class MainForm : Form
         SaveAllAndRefresh();
     }
 
-    private void EditGroup(AppGroup group)
+    private void EditGroup(AppGroup group, int initialTab = 0)
     {
         _appsMap.TryGetValue(group.Id, out var currentExes);
-        using var dlg = new GroupEditorDialog(group, currentExes);
+        using var dlg = new GroupEditorDialog(group, currentExes, isCopy: false, initialTab: initialTab);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
         var idx = _state.Groups.FindIndex(g => g.Id == group.Id);
@@ -2020,7 +2183,18 @@ public sealed class MainForm : Form
 
     private void DeleteGroup(AppGroup group)
     {
-        if (!FrictionDialog.ConfirmSensitiveChange(this, group, $"Xóa nhóm “{group.Name}”")) return;
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (group.Enabled || ScheduleEngine.IsDetoxActiveNow(group, nowMs))
+        {
+            if (!FrictionDialog.ConfirmSensitiveChange(
+                    this,
+                    group,
+                    $"Xóa nhóm “{group.Name}”",
+                    new[] { $"Xóa toàn bộ quy tắc bảo vệ của nhóm “{group.Name}”" }))
+            {
+                return;
+            }
+        }
         if (MessageBox.Show(this, $"Xác nhận xóa vĩnh viễn nhóm “{group.Name}”?", "Xóa nhóm", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         _state.Groups.RemoveAll(g => g.Id == group.Id);
         _appsMap.Remove(group.Id);
@@ -2037,7 +2211,11 @@ public sealed class MainForm : Form
         var removed = (existing ?? new List<string>())
             .Where(old => !updated.Any(n => string.Equals(n, old, StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        if (removed.Count > 0 && !FrictionDialog.ConfirmSensitiveChange(this, group, $"Gỡ {removed.Count} app khỏi nhóm “{group.Name}”"))
+        if (removed.Count > 0 && !FrictionDialog.ConfirmSensitiveChange(
+                this,
+                group,
+                $"Gỡ {removed.Count} app khỏi nhóm “{group.Name}”",
+                new[] { $"Gỡ {removed.Count} ứng dụng: {string.Join(", ", removed.Take(3))}{(removed.Count > 3 ? $" +{removed.Count - 3}" : "")}" }))
         {
             return;
         }

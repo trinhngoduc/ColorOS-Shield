@@ -102,6 +102,8 @@ public sealed class UiHideRules
     [JsonPropertyName("ytHideMixes")] public bool YtHideMixes { get; set; }
     [JsonPropertyName("ytHideExplore")] public bool YtHideExplore { get; set; }
     [JsonPropertyName("ytHideSubscriptions")] public bool YtHideSubscriptions { get; set; }
+    [JsonPropertyName("ytHideYouSection")] public bool YtHideYouSection { get; set; }
+    [JsonPropertyName("ytHideMoreSection")] public bool YtHideMoreSection { get; set; }
 
     // Facebook
     [JsonPropertyName("fbHideNewsFeed")] public bool FbHideNewsFeed { get; set; }
@@ -137,6 +139,8 @@ public sealed class UiHideRules
         if (YtHideMixes) count++;
         if (YtHideExplore) count++;
         if (YtHideSubscriptions) count++;
+        if (YtHideYouSection) count++;
+        if (YtHideMoreSection) count++;
         if (FbHideNewsFeed) count++;
         if (FbHideStories) count++;
         if (FbHideWatch) count++;
@@ -167,6 +171,8 @@ public sealed class UiHideRules
         YtHideMixes = YtHideMixes,
         YtHideExplore = YtHideExplore,
         YtHideSubscriptions = YtHideSubscriptions,
+        YtHideYouSection = YtHideYouSection,
+        YtHideMoreSection = YtHideMoreSection,
         FbHideNewsFeed = FbHideNewsFeed,
         FbHideStories = FbHideStories,
         FbHideWatch = FbHideWatch,
@@ -183,32 +189,40 @@ public sealed class UiHideRules
         TtHideLive = TtHideLive
     };
 
-    public bool AnyRelaxedComparedTo(UiHideRules other) =>
-        (other.YtHideHomeFeed && !YtHideHomeFeed) ||
-        (other.YtHideSidebar && !YtHideSidebar) ||
-        (other.YtHideRecommended && !YtHideRecommended) ||
-        (other.YtHideLiveChat && !YtHideLiveChat) ||
-        (other.YtHidePlaylists && !YtHidePlaylists) ||
-        (other.YtHideEndScreenFeed && !YtHideEndScreenFeed) ||
-        (other.YtHideEndScreenCards && !YtHideEndScreenCards) ||
-        (other.YtHideComments && !YtHideComments) ||
-        (other.YtHideMixes && !YtHideMixes) ||
-        (other.YtHideExplore && !YtHideExplore) ||
-        (other.YtHideSubscriptions && !YtHideSubscriptions) ||
-        (other.FbHideNewsFeed && !FbHideNewsFeed) ||
-        (other.FbHideStories && !FbHideStories) ||
-        (other.FbHideWatch && !FbHideWatch) ||
-        (other.FbHideMarketplace && !FbHideMarketplace) ||
-        (other.FbHideRightSidebar && !FbHideRightSidebar) ||
-        (other.FbHideSuggested && !FbHideSuggested) ||
-        (other.IgHideFeed && !IgHideFeed) ||
-        (other.IgHideStories && !IgHideStories) ||
-        (other.IgHideExplore && !IgHideExplore) ||
-        (other.IgHideSuggested && !IgHideSuggested) ||
-        (other.TtHideForYou && !TtHideForYou) ||
-        (other.TtHideSidebar && !TtHideSidebar) ||
-        (other.TtHideComments && !TtHideComments) ||
-        (other.TtHideLive && !TtHideLive);
+    public List<string> GetDisabledLabelsComparedTo(UiHideRules other)
+    {
+        var list = new List<string>();
+        if (other.YtHideHomeFeed && !YtHideHomeFeed) list.Add("YT Trang chủ");
+        if (other.YtHideSidebar && !YtHideSidebar) list.Add("YT Cột phải");
+        if (other.YtHideRecommended && !YtHideRecommended) list.Add("YT Đề xuất");
+        if (other.YtHideLiveChat && !YtHideLiveChat) list.Add("YT Live Chat");
+        if (other.YtHidePlaylists && !YtHidePlaylists) list.Add("YT Playlist");
+        if (other.YtHideEndScreenFeed && !YtHideEndScreenFeed) list.Add("YT Lưới cuối video");
+        if (other.YtHideEndScreenCards && !YtHideEndScreenCards) list.Add("YT Thẻ nổi");
+        if (other.YtHideComments && !YtHideComments) list.Add("YT Bình luận");
+        if (other.YtHideMixes && !YtHideMixes) list.Add("YT Mixes");
+        if (other.YtHideExplore && !YtHideExplore) list.Add("YT Khám phá");
+        if (other.YtHideSubscriptions && !YtHideSubscriptions) list.Add("YT Kênh đăng ký");
+        if (other.YtHideYouSection && !YtHideYouSection) list.Add("YT Mục Bạn");
+        if (other.YtHideMoreSection && !YtHideMoreSection) list.Add("YT Mục Khác");
+        if (other.FbHideNewsFeed && !FbHideNewsFeed) list.Add("FB Bảng tin");
+        if (other.FbHideStories && !FbHideStories) list.Add("FB Tin");
+        if (other.FbHideWatch && !FbHideWatch) list.Add("FB Watch");
+        if (other.FbHideMarketplace && !FbHideMarketplace) list.Add("FB Marketplace");
+        if (other.FbHideRightSidebar && !FbHideRightSidebar) list.Add("FB Cột phải");
+        if (other.FbHideSuggested && !FbHideSuggested) list.Add("FB Gợi ý");
+        if (other.IgHideFeed && !IgHideFeed) list.Add("IG Feed");
+        if (other.IgHideStories && !IgHideStories) list.Add("IG Stories");
+        if (other.IgHideExplore && !IgHideExplore) list.Add("IG Explore");
+        if (other.IgHideSuggested && !IgHideSuggested) list.Add("IG Gợi ý");
+        if (other.TtHideForYou && !TtHideForYou) list.Add("TT For You");
+        if (other.TtHideSidebar && !TtHideSidebar) list.Add("TT Thanh trái");
+        if (other.TtHideComments && !TtHideComments) list.Add("TT Bình luận");
+        if (other.TtHideLive && !TtHideLive) list.Add("TT LIVE");
+        return list;
+    }
+
+    public bool AnyRelaxedComparedTo(UiHideRules other) => GetDisabledLabelsComparedTo(other).Count > 0;
 }
 
 public sealed class GroupContentRules
