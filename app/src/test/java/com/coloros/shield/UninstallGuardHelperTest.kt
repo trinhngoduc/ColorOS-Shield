@@ -143,6 +143,126 @@ class UninstallGuardHelperTest {
     }
 
     @Test
+    fun selfGuard_detectsForceStopAndAccessibilityDisableDialogs() {
+        // ColorOS Force Stop confirmation dialog -> FORCE_STOP_CONFIRM
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.FORCE_STOP_CONFIRM,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.appdetail",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "Buộc dừng ColorOS Shield?",
+                    "Nếu bạn buộc dừng ứng dụng này, ứng dụng có thể hoạt động không bình thường.",
+                    "Hủy",
+                    "Buộc dừng"
+                ),
+                detoxActive = false
+            )
+        )
+
+        // Force Stop dialog for another app -> null
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.appdetail",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "Buộc dừng Facebook?",
+                    "Nếu bạn buộc dừng ứng dụng này, ứng dụng có thể hoạt động không bình thường.",
+                    "Hủy",
+                    "Buộc dừng"
+                ),
+                detoxActive = false
+            )
+        )
+
+        // Accessibility disable dialog for ColorOS Shield -> ACCESSIBILITY_DISABLE_CONFIRM
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.android.settings",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "Dừng ColorOS Shield?",
+                    "Nhấn OK để dừng dịch vụ Trợ năng.",
+                    "Hủy",
+                    "OK"
+                ),
+                detoxActive = false
+            )
+        )
+    }
+
+    @Test
+    fun selfGuard_locksAppInfoAndAccessibilityOnlyDuringDetox() {
+        val appInfoTexts = listOf(
+            "Thông tin ứng dụng",
+            "ColorOS Shield",
+            "Mở",
+            "Buộc dừng",
+            "Gỡ cài đặt",
+            "Quản lý thông báo",
+            "Mức sử dụng pin"
+        )
+
+        // Normal mode (Detox OFF) -> allow App Info for permissions
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.appdetail",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = appInfoTexts,
+                detoxActive = false
+            )
+        )
+
+        // Detox ON -> block ColorOS Shield App Info
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.DETOX_APP_INFO_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.appdetail",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = appInfoTexts,
+                detoxActive = true
+            )
+        )
+
+        // Detox ON -> block ColorOS Shield Accessibility detail page
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.DETOX_APP_INFO_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.android.settings",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "Trợ năng",
+                    "ColorOS Shield",
+                    "Sử dụng dịch vụ",
+                    "Phím tắt"
+                ),
+                detoxActive = true
+            )
+        )
+
+        // Detox ON -> NEVER block general Settings (Wi-Fi / Bluetooth / Sound)
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.android.settings",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("Cài đặt", "Wi-Fi", "Bluetooth", "Chế độ máy bay", "ColorOS Shield"),
+                detoxActive = true
+            )
+        )
+    }
+
+    @Test
     fun formatRemainingVietnamese_formatsMinutesAndSeconds() {
         assertEquals("14 phút 30 giây", UninstallGuardHelper.formatRemainingVietnamese((14 * 60 + 30) * 1000L))
         assertEquals("5 phút", UninstallGuardHelper.formatRemainingVietnamese(5 * 60 * 1000L))

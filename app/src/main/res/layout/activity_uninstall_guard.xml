@@ -34,6 +34,7 @@
                 android:src="@drawable/img_focus_orb_1797935349171" />
 
             <TextView
+                android:id="@+id/tvUninstallGuardBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"

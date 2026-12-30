@@ -106,31 +106,55 @@ class BlockerActivity : AppCompatActivity() {
             }
             applyContentLayout(R.layout.activity_uninstall_guard)
 
-            val attemptCount = intent.getIntExtra(EXTRA_UNINSTALL_ATTEMPTS, 1)
-                .coerceIn(1, UninstallGuardHelper.REQUIRED_ATTEMPTS)
-            val requiredCount = intent.getIntExtra(
-                EXTRA_UNINSTALL_REQUIRED,
-                UninstallGuardHelper.REQUIRED_ATTEMPTS
-            ).coerceAtLeast(1)
-            val remainingWindowMs = intent.getLongExtra(EXTRA_UNINSTALL_WINDOW_MS, 0L)
-                .coerceAtLeast(0L)
-            val leftAttempts = (requiredCount - attemptCount).coerceAtLeast(0)
+            val guardType = intent.getStringExtra(EXTRA_GUARD_TYPE) ?: UninstallGuardHelper.SelfGuardAction.UNINSTALL_CONFIRM.guardType
+            val detoxRemainingMs = intent.getLongExtra(EXTRA_DETOX_REMAINING_MS, 0L).coerceAtLeast(0L)
+            val tvBadge = findViewById<TextView>(R.id.tvUninstallGuardBadge)
+            val tvTitle = findViewById<TextView>(R.id.tvUninstallGuardTitle)
+            val tvSubtitle = findViewById<TextView>(R.id.tvUninstallGuardSubtitle)
+            val progressBar = findViewById<ProgressBar>(R.id.progressUninstallAttempts)
+            val tvWindow = findViewById<TextView>(R.id.tvUninstallWindowRemaining)
+            val tvHint = findViewById<TextView>(R.id.tvUninstallRemainingHint)
 
-            findViewById<TextView>(R.id.tvUninstallGuardTitle).text =
-                getString(R.string.uninstall_guard_screen_title, attemptCount, requiredCount)
-            findViewById<TextView>(R.id.tvUninstallGuardSubtitle).text =
-                getString(R.string.uninstall_guard_screen_subtitle)
-            findViewById<ProgressBar>(R.id.progressUninstallAttempts).apply {
-                max = requiredCount
-                progress = attemptCount
-            }
-            findViewById<TextView>(R.id.tvUninstallWindowRemaining).text =
-                getString(
+            if (guardType == UninstallGuardHelper.SelfGuardAction.DETOX_APP_INFO_LOCK.guardType) {
+                val remText = UninstallGuardHelper.formatRemainingVietnamese(detoxRemainingMs)
+                tvBadge.text = getString(R.string.detox_settings_guard_badge)
+                tvTitle.text = getString(R.string.detox_settings_guard_screen_title, remText)
+                tvSubtitle.text = getString(R.string.detox_settings_guard_screen_subtitle)
+                progressBar.max = 100
+                progressBar.progress = 100
+                tvWindow.text = getString(R.string.detox_settings_guard_window_remaining, remText)
+                tvHint.text = getString(R.string.detox_settings_guard_hint)
+            } else {
+                val attemptCount = intent.getIntExtra(EXTRA_UNINSTALL_ATTEMPTS, 1)
+                    .coerceIn(1, UninstallGuardHelper.REQUIRED_ATTEMPTS)
+                val requiredCount = intent.getIntExtra(
+                    EXTRA_UNINSTALL_REQUIRED,
+                    UninstallGuardHelper.REQUIRED_ATTEMPTS
+                ).coerceAtLeast(1)
+                val remainingWindowMs = intent.getLongExtra(EXTRA_UNINSTALL_WINDOW_MS, 0L)
+                    .coerceAtLeast(0L)
+                val leftAttempts = (requiredCount - attemptCount).coerceAtLeast(0)
+
+                val (badgeRes, subtitleRes) = when (guardType) {
+                    UninstallGuardHelper.SelfGuardAction.FORCE_STOP_CONFIRM.guardType ->
+                        R.string.force_stop_guard_badge to R.string.force_stop_guard_screen_subtitle
+                    UninstallGuardHelper.SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM.guardType ->
+                        R.string.accessibility_guard_badge to R.string.accessibility_guard_screen_subtitle
+                    else ->
+                        R.string.uninstall_guard_badge to R.string.uninstall_guard_screen_subtitle
+                }
+                tvBadge.text = getString(badgeRes)
+                tvTitle.text = getString(R.string.uninstall_guard_screen_title, attemptCount, requiredCount)
+                tvSubtitle.text = getString(subtitleRes)
+                progressBar.max = requiredCount
+                progressBar.progress = attemptCount
+                tvWindow.text = getString(
                     R.string.uninstall_guard_window_remaining,
                     UninstallGuardHelper.formatRemainingVietnamese(remainingWindowMs)
                 )
-            findViewById<TextView>(R.id.tvUninstallRemainingHint).text =
-                getString(R.string.uninstall_guard_remaining_hint, leftAttempts)
+                tvHint.text = getString(R.string.uninstall_guard_remaining_hint, leftAttempts)
+            }
+
             findViewById<MaterialButton>(R.id.btnUninstallGuardClose).setOnClickListener {
                 closeUninstallGuardToHome()
             }
@@ -213,6 +237,8 @@ class BlockerActivity : AppCompatActivity() {
         private const val EXTRA_UNINSTALL_ATTEMPTS = "extra_uninstall_attempts"
         private const val EXTRA_UNINSTALL_REQUIRED = "extra_uninstall_required"
         private const val EXTRA_UNINSTALL_WINDOW_MS = "extra_uninstall_window_ms"
+        private const val EXTRA_GUARD_TYPE = "extra_guard_type"
+        private const val EXTRA_DETOX_REMAINING_MS = "extra_detox_remaining_ms"
         private const val LAUNCH_PENDING_INTENT_CODE = 4091
         private const val UNINSTALL_GUARD_PENDING_INTENT_CODE = 4092
 
@@ -239,13 +265,17 @@ class BlockerActivity : AppCompatActivity() {
             context: Context,
             attemptCount: Int,
             requiredCount: Int,
-            remainingWindowMs: Long
+            remainingWindowMs: Long,
+            guardType: String = UninstallGuardHelper.SelfGuardAction.UNINSTALL_CONFIRM.guardType,
+            detoxRemainingMs: Long = 0L
         ): Intent {
             return Intent(context, BlockerActivity::class.java).apply {
                 putExtra(EXTRA_IS_UNINSTALL_GUARD, true)
                 putExtra(EXTRA_UNINSTALL_ATTEMPTS, attemptCount)
                 putExtra(EXTRA_UNINSTALL_REQUIRED, requiredCount)
                 putExtra(EXTRA_UNINSTALL_WINDOW_MS, remainingWindowMs)
+                putExtra(EXTRA_GUARD_TYPE, guardType)
+                putExtra(EXTRA_DETOX_REMAINING_MS, detoxRemainingMs)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -266,13 +296,22 @@ class BlockerActivity : AppCompatActivity() {
             context: Context,
             attemptCount: Int,
             requiredCount: Int,
-            remainingWindowMs: Long
+            remainingWindowMs: Long,
+            guardType: String = UninstallGuardHelper.SelfGuardAction.UNINSTALL_CONFIRM.guardType,
+            detoxRemainingMs: Long = 0L
         ): Boolean {
             return launchInternal(
                 context = context,
-                intent = buildUninstallGuardIntent(context, attemptCount, requiredCount, remainingWindowMs),
+                intent = buildUninstallGuardIntent(
+                    context = context,
+                    attemptCount = attemptCount,
+                    requiredCount = requiredCount,
+                    remainingWindowMs = remainingWindowMs,
+                    guardType = guardType,
+                    detoxRemainingMs = detoxRemainingMs
+                ),
                 requestCode = UNINSTALL_GUARD_PENDING_INTENT_CODE,
-                logTag = "uninstall_guard_$attemptCount/$requiredCount"
+                logTag = "self_guard_${guardType}_$attemptCount/$requiredCount"
             )
         }
 

@@ -83,6 +83,84 @@ object UninstallGuardHelper {
         "tien ich"
     )
 
+    private val APP_INFO_MARKERS = listOf(
+        "buoc dung",
+        "force stop",
+        "go cai dat",
+        "uninstall",
+        "quan ly thong bao",
+        "notifications",
+        "muc su dung pin",
+        "battery usage",
+        "battery",
+        "su dung du lieu",
+        "mobile data",
+        "luu tru",
+        "storage",
+        "mo theo mac dinh",
+        "open by default",
+        "thong tin ung dung",
+        "app info",
+        "quyen",
+        "permissions"
+    )
+
+    private val FORCE_STOP_CONFIRM_PHRASES = listOf(
+        "neu ban buoc dung",
+        "co the gay ra hanh vi",
+        "co the gay loi",
+        "gay ra loi",
+        "hoat dong khong binh thuong",
+        "khong hoat dong binh thuong",
+        "ung dung se ngung hoat dong",
+        "if you force stop",
+        "may cause it to misbehave",
+        "misbehave",
+        "force stop?"
+    )
+
+    private val ACCESSIBILITY_CONTEXT_KEYWORDS = listOf(
+        "tro nang",
+        "accessibility",
+        "su dung dich vu",
+        "use service",
+        "dung dich vu",
+        "stop service",
+        "quyen truy cap"
+    )
+
+    private val ACCESSIBILITY_DISABLE_PHRASES = listOf(
+        "nhan ok de dung",
+        "tap ok to stop",
+        "ban co muon dung",
+        "ban co muon tat",
+        "ngung su dung",
+        "stop using",
+        "turn off",
+        "dung dich vu",
+        "stop service",
+        "tat dich vu",
+        "khong cho phep",
+        "se ngung hoat dong"
+    )
+
+    private val GENERAL_SETTINGS_EXCLUSIONS = listOf(
+        "wi-fi",
+        "wifi",
+        "bluetooth",
+        "che do may bay",
+        "airplane mode",
+        "man hinh va do sang",
+        "am thanh va rung"
+    )
+
+    enum class SelfGuardAction(val guardType: String) {
+        UNINSTALL_CONFIRM("uninstall"),
+        FORCE_STOP_CONFIRM("force_stop"),
+        ACCESSIBILITY_DISABLE_CONFIRM("accessibility"),
+        DETOX_APP_INFO_LOCK("detox_settings")
+    }
+
     data class AttemptEvaluation(
         val attemptTimestamps: List<Long>,
         val lastEventMs: Long,
@@ -232,6 +310,121 @@ object UninstallGuardHelper {
             }
             else -> false
         }
+    }
+
+    /**
+     * Cách 1a: Phát hiện hộp thoại xác nhận "Buộc dừng" của chính ColorOS Shield.
+     * Bỏ qua trang Thông tin ứng dụng bình thường để không khóa oan khi cấp quyền ngoài Detox.
+     */
+    fun isForceStopPromptForSelf(
+        packageName: String?,
+        ownPackageName: String,
+        appName: String,
+        windowTexts: Collection<String>
+    ): Boolean {
+        if (packageName !in SETTINGS_DETAIL_PACKAGES || windowTexts.isEmpty()) return false
+        val normalizedItems = windowTexts.map { normalize(it) }.filter { it.isNotBlank() }
+        if (normalizedItems.isEmpty()) return false
+        val combined = normalizedItems.joinToString(" | ")
+        if (!mentionsSelf(combined, ownPackageName, appName)) return false
+
+        val hasForceStopWord = combined.contains("buoc dung") || combined.contains("force stop")
+        if (!hasForceStopWord) return false
+
+        val hasExplicitPhrase = FORCE_STOP_CONFIRM_PHRASES.any { combined.contains(it) }
+        val hasCancelWord = normalizedItems.any { it == "huy" || it == "cancel" }
+        val appInfoMarkerCount = APP_INFO_MARKERS.count { marker ->
+            marker != "buoc dung" && marker != "force stop" && combined.contains(marker)
+        }
+        val looksLikeFullAppInfoPage = appInfoMarkerCount >= 2
+
+        return hasExplicitPhrase || (hasCancelWord && !looksLikeFullAppInfoPage)
+    }
+
+    /**
+     * Cách 1b: Phát hiện hộp thoại xác nhận tắt dịch vụ Trợ năng của chính ColorOS Shield.
+     */
+    fun isAccessibilityDisablePromptForSelf(
+        packageName: String?,
+        ownPackageName: String,
+        appName: String,
+        windowTexts: Collection<String>
+    ): Boolean {
+        if (packageName !in SETTINGS_DETAIL_PACKAGES || windowTexts.isEmpty()) return false
+        val normalizedItems = windowTexts.map { normalize(it) }.filter { it.isNotBlank() }
+        if (normalizedItems.isEmpty()) return false
+        val combined = normalizedItems.joinToString(" | ")
+        if (!mentionsSelf(combined, ownPackageName, appName)) return false
+
+        val hasDisablePhrase = ACCESSIBILITY_DISABLE_PHRASES.any { combined.contains(it) }
+        if (!hasDisablePhrase) return false
+
+        val hasAccessibilityContext = ACCESSIBILITY_CONTEXT_KEYWORDS.any { combined.contains(it) }
+        val hasDialogButton = normalizedItems.any {
+            it == "huy" || it == "cancel" || it == "dung" || it == "stop" || it == "tat" || it == "ok"
+        }
+        return hasAccessibilityContext && hasDialogButton
+    }
+
+    /**
+     * Cách 2: Khi đang bật Detox (khóa cứng có thời hạn), nhận diện đúng trang Thông tin ứng dụng
+     * hoặc trang cài đặt Trợ năng của riêng ColorOS Shield.
+     * Tuyệt đối KHÔNG chặn Wi-Fi, Bluetooth, Pin hay cài đặt của các app khác.
+     */
+    fun isSelfAppInfoOrAccessibilityScreen(
+        packageName: String?,
+        ownPackageName: String,
+        appName: String,
+        windowTexts: Collection<String>
+    ): Boolean {
+        if (packageName !in SETTINGS_DETAIL_PACKAGES || windowTexts.isEmpty()) return false
+        val normalizedItems = windowTexts.map { normalize(it) }.filter { it.isNotBlank() }
+        if (normalizedItems.isEmpty()) return false
+        val combined = normalizedItems.joinToString(" | ")
+        if (!mentionsSelf(combined, ownPackageName, appName)) return false
+        if (GENERAL_SETTINGS_EXCLUSIONS.count { combined.contains(it) } >= 2) return false
+
+        val appInfoMarkerCount = APP_INFO_MARKERS.count { combined.contains(it) }
+        val isAppInfoPage = appInfoMarkerCount >= 2
+
+        val isAccessibilityDetail = (combined.contains("tro nang") || combined.contains("accessibility")) &&
+            (combined.contains("su dung dich vu") || combined.contains("use service") ||
+                combined.contains("phim tat") || combined.contains("shortcut") ||
+                combined.contains("mo ta") || combined.contains("description") ||
+                combined.contains("dich vu") || combined.contains("service")) &&
+            !combined.contains("ung dung da tai") // tránh chặn danh sách chung chứa nhiều app khác
+
+        return isAppInfoPage || isAccessibilityDetail
+    }
+
+    fun detectSelfGuardAction(
+        packageName: String?,
+        ownPackageName: String,
+        appName: String,
+        windowTexts: Collection<String>,
+        detoxActive: Boolean
+    ): SelfGuardAction? {
+        if (isUninstallPromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
+            return SelfGuardAction.UNINSTALL_CONFIRM
+        }
+        if (isForceStopPromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
+            return SelfGuardAction.FORCE_STOP_CONFIRM
+        }
+        if (isAccessibilityDisablePromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
+            return SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM
+        }
+        if (detoxActive && isSelfAppInfoOrAccessibilityScreen(packageName, ownPackageName, appName, windowTexts)) {
+            return SelfGuardAction.DETOX_APP_INFO_LOCK
+        }
+        return null
+    }
+
+    private fun mentionsSelf(combined: String, ownPackageName: String, appName: String): Boolean {
+        val normalizedAppName = normalize(appName)
+        val normalizedOwnPkg = normalize(ownPackageName)
+        return (normalizedAppName.length >= 4 && combined.contains(normalizedAppName)) ||
+            combined.contains("coloros shield") ||
+            (normalizedOwnPkg.isNotBlank() && combined.contains(normalizedOwnPkg))
     }
 
     fun formatRemainingVietnamese(ms: Long): String {

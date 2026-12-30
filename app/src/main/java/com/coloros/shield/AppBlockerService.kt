@@ -939,6 +939,17 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
+    private fun getActiveDetoxRemainingMs(nowMs: Long): Long {
+        var maxRemaining = 0L
+        for (group in prefs.getAppGroups()) {
+            if (GroupTimerHelper.isDetoxActiveNow(group, nowMs)) {
+                val rem = (group.detoxUntilMs - nowMs).coerceAtLeast(0L)
+                if (rem > maxRemaining) maxRemaining = rem
+            }
+        }
+        return maxRemaining
+    }
+
     private fun checkSelfUninstallGuardIfNeeded(
         event: AccessibilityEvent,
         eventType: Int,
@@ -950,15 +961,18 @@ class AppBlockerService : AccessibilityService() {
         ) {
             return false
         }
-        if (!prefs.isUninstallGuardEnabled() || BlockerActivity.isActive) return false
+        if (BlockerActivity.isActive) return false
+
+        val nowMs = System.currentTimeMillis()
+        val guardEnabled = prefs.isUninstallGuardEnabled()
+        val detoxRemainingMs = getActiveDetoxRemainingMs(nowMs)
+        val detoxActive = detoxRemainingMs > 0L
+        if (!guardEnabled && !detoxActive) return false
 
         val isEventCandidate = UninstallGuardHelper.isUninstallGuardCandidate(eventPkg)
         if (!isEventCandidate && eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             return false
         }
-
-        val nowMs = System.currentTimeMillis()
-        if (prefs.isUninstallUnlockedNow(nowMs)) return false
 
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             nowMs - lastUninstallGuardCheckMs < UNINSTALL_GUARD_CONTENT_THROTTLE_MS
@@ -968,7 +982,7 @@ class AppBlockerService : AccessibilityService() {
         lastUninstallGuardCheckMs = nowMs
 
         val appName = getString(R.string.app_name)
-        var matchedUninstallPrompt = false
+        var matchedAction: UninstallGuardHelper.SelfGuardAction? = null
 
         val currentWindows = try {
             windows ?: emptyList()
@@ -994,8 +1008,15 @@ class AppBlockerService : AccessibilityService() {
                     val desc = event.contentDescription?.toString()?.trim()
                     if (!desc.isNullOrEmpty()) collected.add(desc)
                 }
-                if (UninstallGuardHelper.isUninstallPromptForSelf(winPkg, packageName, appName, collected)) {
-                    matchedUninstallPrompt = true
+                val detected = UninstallGuardHelper.detectSelfGuardAction(
+                    packageName = winPkg,
+                    ownPackageName = packageName,
+                    appName = appName,
+                    windowTexts = collected,
+                    detoxActive = detoxActive
+                )
+                if (detected != null) {
+                    matchedAction = detected
                     break
                 }
             } catch (_: Throwable) {
@@ -1005,7 +1026,7 @@ class AppBlockerService : AccessibilityService() {
             }
         }
 
-        if (!matchedUninstallPrompt && isEventCandidate) {
+        if (matchedAction == null && isEventCandidate) {
             val eventTexts = ArrayList<String>(8)
             event.text?.forEach { cs ->
                 val t = cs?.toString()?.trim()
@@ -1013,12 +1034,49 @@ class AppBlockerService : AccessibilityService() {
             }
             val desc = event.contentDescription?.toString()?.trim()
             if (!desc.isNullOrEmpty()) eventTexts.add(desc)
-            if (UninstallGuardHelper.isUninstallPromptForSelf(eventPkg, packageName, appName, eventTexts)) {
-                matchedUninstallPrompt = true
-            }
+            matchedAction = UninstallGuardHelper.detectSelfGuardAction(
+                packageName = eventPkg,
+                ownPackageName = packageName,
+                appName = appName,
+                windowTexts = eventTexts,
+                detoxActive = detoxActive
+            )
         }
 
-        if (!matchedUninstallPrompt) return false
+        val action = matchedAction ?: return false
+
+        // Cách 2: Đang Detox khóa cứng -> luôn đá khỏi App Info / Trợ năng của chính app (không mở bằng 7 lần thử).
+        if (action == UninstallGuardHelper.SelfGuardAction.DETOX_APP_INFO_LOCK) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            if (nowMs - lastUninstallGuardUiMs >= UNINSTALL_GUARD_UI_COOLDOWN_MS) {
+                lastUninstallGuardUiMs = nowMs
+                prefs.recordLogEvent(
+                    type = "FRICTION",
+                    packageName = packageName,
+                    label = "Detox khóa cài đặt ColorOS Shield",
+                    minutes = 0,
+                    nowMs = nowMs
+                )
+                BlockerActivity.launchUninstallGuard(
+                    context = this,
+                    attemptCount = UninstallGuardHelper.REQUIRED_ATTEMPTS,
+                    requiredCount = UninstallGuardHelper.REQUIRED_ATTEMPTS,
+                    remainingWindowMs = detoxRemainingMs,
+                    guardType = action.guardType,
+                    detoxRemainingMs = detoxRemainingMs
+                )
+            }
+            return true
+        }
+
+        // Cách 1 (Gỡ cài đặt / Buộc dừng / Tắt Trợ năng): theo công tắc khóa 7 lần / 15 phút.
+        if (!guardEnabled || prefs.isUninstallUnlockedNow(nowMs)) return false
+
+        val actionLabel = when (action) {
+            UninstallGuardHelper.SelfGuardAction.FORCE_STOP_CONFIRM -> "Chặn buộc dừng"
+            UninstallGuardHelper.SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM -> "Chặn tắt Trợ năng"
+            else -> "Chặn gỡ cài đặt"
+        }
 
         val eval = prefs.recordUninstallAttempt(nowMs)
         if (eval.unlockedNow) {
@@ -1026,7 +1084,7 @@ class AppBlockerService : AccessibilityService() {
                 prefs.recordLogEvent(
                     type = "FRICTION",
                     packageName = packageName,
-                    label = "Mở khóa gỡ cài đặt (${UninstallGuardHelper.REQUIRED_ATTEMPTS}/${UninstallGuardHelper.REQUIRED_ATTEMPTS})",
+                    label = "Mở khóa bảo vệ hệ thống (${UninstallGuardHelper.REQUIRED_ATTEMPTS}/${UninstallGuardHelper.REQUIRED_ATTEMPTS})",
                     minutes = 5,
                     nowMs = nowMs
                 )
@@ -1036,7 +1094,6 @@ class AppBlockerService : AccessibilityService() {
                     Toast.LENGTH_LONG
                 ).show()
             }
-            // Cho phép hộp thoại gỡ cài đặt tiếp tục hoạt động trong 5 phút mở khóa.
             return false
         }
 
@@ -1045,7 +1102,7 @@ class AppBlockerService : AccessibilityService() {
             prefs.recordLogEvent(
                 type = "FRICTION",
                 packageName = packageName,
-                label = "Chặn gỡ cài đặt (${eval.attemptCount}/${UninstallGuardHelper.REQUIRED_ATTEMPTS})",
+                label = "$actionLabel (${eval.attemptCount}/${UninstallGuardHelper.REQUIRED_ATTEMPTS})",
                 minutes = 0,
                 nowMs = nowMs
             )
@@ -1056,7 +1113,8 @@ class AppBlockerService : AccessibilityService() {
                 context = this,
                 attemptCount = eval.attemptCount.coerceAtLeast(1),
                 requiredCount = UninstallGuardHelper.REQUIRED_ATTEMPTS,
-                remainingWindowMs = eval.remainingWindowMs
+                remainingWindowMs = eval.remainingWindowMs,
+                guardType = action.guardType
             )
         }
         return true
