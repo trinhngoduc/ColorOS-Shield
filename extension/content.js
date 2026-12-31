@@ -55,6 +55,65 @@
     return p === "" || p === "/";
   }
 
+  function isFacebookHomeUrl(pathname, search) {
+    const p = (pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+    if (p === "/home.php") return true;
+    if (p !== "/") return false;
+    try {
+      const sk = (new URLSearchParams(search || "").get("sk") || "").toLowerCase();
+      return sk === "" || sk === "h_chr" || sk === "h_nor" || sk === "welcome";
+    } catch (_e) {
+      return true;
+    }
+  }
+
+  function getHrefPath(href) {
+    if (!href) return "";
+    let s = String(href).trim();
+    if (!s || s.startsWith("#") || s.startsWith("javascript:")) return "";
+    try {
+      const u = new URL(s, location.origin);
+      if (!isFacebookHost(u.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, ""))) {
+        return "";
+      }
+      return (u.pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+    } catch (_e) {
+      s = s.split("#")[0].split("?")[0].toLowerCase().replace(/\/+$/, "");
+      return s || "";
+    }
+  }
+
+  function getHrefSearchSk(href) {
+    if (!href) return "";
+    try {
+      const u = new URL(String(href).trim(), location.origin);
+      return (u.searchParams.get("sk") || "").toLowerCase();
+    } catch (_e) {
+      return "";
+    }
+  }
+
+  function updateFacebookPageAttr(host) {
+    const root = document.documentElement;
+    if (!root) return;
+    if (!isFacebookHost(host)) {
+      if (root.hasAttribute("data-shield-fb-page")) {
+        root.removeAttribute("data-shield-fb-page");
+      }
+      return;
+    }
+    const p = (location.pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+    let page = "other";
+    if (isFacebookHomeUrl(location.pathname, location.search)) {
+      page = "home";
+    } else if (p === "/stories" || p.startsWith("/stories/")) {
+      page = "stories";
+    }
+    if (root.getAttribute("data-shield-fb-page") !== page) {
+      root.setAttribute("data-shield-fb-page", page);
+    }
+  }
+
   function markHidden(el, shouldHide, reasonKey) {
     if (!el || el.nodeType !== 1) return;
     if (shouldHide) {
@@ -248,20 +307,34 @@
       }
     }
 
-    // Facebook — Modern Comet DOM selectors (CSS + JS tagger hybrid)
+    // Facebook — Modern Comet DOM selectors (CSS + JS tagger hybrid, page-scoped)
     if (isFacebookHost(host)) {
       if (rules.blockFacebookReels) {
         chunks.push(`
+          a[href="/reel"],
           a[href="/reel/"],
           a[href^="/reel/"],
+          a[href^="/reel?"],
+          a[href="/reels"],
           a[href="/reels/"],
           a[href^="/reels/"],
-          a[aria-label="Reels"],
-          a[aria-label="Thước phim"],
-          div[role="link"][aria-label="Reels"],
-          div[role="link"][aria-label="Thước phim"],
-          li:has(> div > a[href*="/reel"]),
-          li:has(> span > div > a[href*="/reel"]) {
+          a[href^="/reels?"],
+          a[href*="facebook.com/reel/"],
+          a[href*="facebook.com/reels"],
+          a[href*="/reel/?"],
+          a[href*="/reels/?"],
+          a[aria-label="Reels" i],
+          a[aria-label="Thước phim" i],
+          div[role="link"][aria-label="Reels" i],
+          div[role="link"][aria-label="Thước phim" i],
+          [role="banner"] li:has(a[href*="/reel"]),
+          [role="navigation"] li:has(a[href*="/reel"]),
+          [role="banner"] li:has([aria-label="Reels" i]),
+          [role="banner"] li:has([aria-label="Thước phim" i]),
+          [role="navigation"] li:has([aria-label="Reels" i]),
+          [role="navigation"] li:has([aria-label="Thước phim" i]),
+          div[role="listitem"]:has(a[href^="/reel"]),
+          div[role="listitem"]:has(a[href*="facebook.com/reel"]) {
             display: none !important;
           }
         `);
@@ -269,9 +342,13 @@
 
       if (ui.fbHideNewsFeed) {
         chunks.push(`
-          div[role="feed"],
-          div[data-pagelet^="FeedUnit_"],
-          div[data-pagelet*="MainFeed"] {
+          html[data-shield-fb-page="home"] [role="main"] div[role="feed"],
+          html[data-shield-fb-page="home"] [role="main"] div[data-pagelet^="FeedUnit_"],
+          html[data-shield-fb-page="home"] [role="main"] div[data-pagelet*="MainFeed"],
+          html[data-shield-fb-page="home"] [role="main"] div[data-pagelet*="NewsFeed"],
+          html[data-shield-fb-page="home"] [role="main"] [aria-posinset],
+          html[data-shield-fb-page="home"] #m_newsfeed_stream,
+          html[data-shield-fb-page="home"] div[data-sigil*="feed"] {
             display: none !important;
           }
         `);
@@ -279,12 +356,12 @@
 
       if (ui.fbHideStories) {
         chunks.push(`
-          div[data-pagelet*="Stories"],
-          div[aria-label="Stories"],
-          div[aria-label="Tin"],
-          div[aria-label="Khay tin"],
-          div[role="region"][aria-label*="Stories"],
-          div[role="region"][aria-label*="Tin"] {
+          html:not([data-shield-fb-page="stories"]) div[data-pagelet*="Stories"],
+          html:not([data-shield-fb-page="stories"]) [role="main"] div[aria-label="Stories" i],
+          html:not([data-shield-fb-page="stories"]) [role="main"] div[aria-label="Tin" i],
+          html:not([data-shield-fb-page="stories"]) [role="main"] div[aria-label="Khay tin" i],
+          html:not([data-shield-fb-page="stories"]) [role="main"] div[role="region"][aria-label*="stories" i],
+          html:not([data-shield-fb-page="stories"]) [role="main"] div[role="region"][aria-label*="khay tin" i] {
             display: none !important;
           }
         `);
@@ -292,15 +369,46 @@
 
       if (ui.fbHideWatch) {
         chunks.push(`
-          [role="banner"] a[href^="/watch"],
-          [role="navigation"] a[href^="/watch"],
+          [role="banner"] a[href="/watch"],
+          [role="banner"] a[href^="/watch/"],
+          [role="banner"] a[href^="/watch?"],
           [role="banner"] a[href*="facebook.com/watch"],
+          [role="banner"] a[href="/video"],
+          [role="banner"] a[href="/video/"],
+          [role="banner"] a[href^="/video?"],
+          [role="banner"] a[href="/videos"],
+          [role="banner"] a[href="/videos/"],
+          [role="banner"] a[href^="/videos?"],
+          [role="banner"] a[aria-label="Video" i],
+          [role="banner"] a[aria-label="Watch" i],
+          [role="banner"] li:has(a[href*="/watch"]),
+          [role="banner"] li:has(a[href="/video"]),
+          [role="banner"] li:has(a[href="/video/"]),
+          [role="banner"] li:has(a[href="/videos"]),
+          [role="banner"] li:has(a[href="/videos/"]),
+          [role="banner"] li:has(a[aria-label="Video" i]),
+          [role="banner"] li:has(a[aria-label="Watch" i]),
+          [role="navigation"] a[href="/watch"],
+          [role="navigation"] a[href^="/watch/"],
+          [role="navigation"] a[href^="/watch?"],
           [role="navigation"] a[href*="facebook.com/watch"],
-          [role="banner"] a[aria-label="Video"],
-          [role="navigation"] a[aria-label="Video"],
-          [role="banner"] a[aria-label="Watch"],
-          [role="navigation"] a[aria-label="Watch"],
-          div[data-pagelet="WatchFeed"] {
+          [role="navigation"] a[href="/video"],
+          [role="navigation"] a[href="/video/"],
+          [role="navigation"] a[href^="/video?"],
+          [role="navigation"] a[href="/videos"],
+          [role="navigation"] a[href="/videos/"],
+          [role="navigation"] a[href^="/videos?"],
+          [role="navigation"] a[aria-label="Video" i],
+          [role="navigation"] a[aria-label="Watch" i],
+          [role="navigation"] li:has(a[href*="/watch"]),
+          [role="navigation"] li:has(a[href="/video"]),
+          [role="navigation"] li:has(a[href="/video/"]),
+          [role="navigation"] li:has(a[href="/videos"]),
+          [role="navigation"] li:has(a[href="/videos/"]),
+          [role="navigation"] li:has(a[aria-label="Video" i]),
+          [role="navigation"] li:has(a[aria-label="Watch" i]),
+          div[data-pagelet="WatchFeed"],
+          div[data-pagelet*="WatchFeed"] {
             display: none !important;
           }
         `);
@@ -308,12 +416,20 @@
 
       if (ui.fbHideMarketplace) {
         chunks.push(`
-          [role="banner"] a[href^="/marketplace"],
-          [role="navigation"] a[href^="/marketplace"],
+          [role="banner"] a[href="/marketplace"],
+          [role="banner"] a[href^="/marketplace/"],
+          [role="banner"] a[href^="/marketplace?"],
           [role="banner"] a[href*="facebook.com/marketplace"],
+          [role="banner"] a[aria-label="Marketplace" i],
+          [role="banner"] li:has(a[href*="/marketplace"]),
+          [role="banner"] li:has(a[aria-label="Marketplace" i]),
+          [role="navigation"] a[href="/marketplace"],
+          [role="navigation"] a[href^="/marketplace/"],
+          [role="navigation"] a[href^="/marketplace?"],
           [role="navigation"] a[href*="facebook.com/marketplace"],
-          [role="banner"] a[aria-label="Marketplace"],
-          [role="navigation"] a[aria-label="Marketplace"] {
+          [role="navigation"] a[aria-label="Marketplace" i],
+          [role="navigation"] li:has(a[href*="/marketplace"]),
+          [role="navigation"] li:has(a[aria-label="Marketplace" i]) {
             display: none !important;
           }
         `);
@@ -322,7 +438,7 @@
       if (ui.fbHideRightSidebar) {
         chunks.push(`
           div[role="complementary"],
-          div[data-pagelet="RightRail"] {
+          div[data-pagelet*="RightRail"] {
             display: none !important;
           }
         `);
@@ -557,129 +673,523 @@
     }
   }
 
-  function findFacebookCardContainer(node, mainEl) {
-    let cur = node;
-    while (cur && cur !== mainEl && cur.parentElement && cur.parentElement !== mainEl) {
-      if (cur.getAttribute("role") === "article" ||
-          cur.getAttribute("role") === "region" ||
-          (cur.getAttribute("data-pagelet") || "").startsWith("FeedUnit_")) {
-        return cur;
-      }
-      if (cur.parentElement.getAttribute("role") === "feed") {
-        return cur;
-      }
-      cur = cur.parentElement;
-    }
-    return cur;
+  function clearRuleTags(ruleName) {
+    const prev = document.querySelectorAll(`[data-shield-rule="${ruleName}"]`);
+    for (let i = 0; i < prev.length; i++) markHidden(prev[i], false);
   }
 
-  function tagFacebookDom(ui, rules) {
-    const main = document.querySelector('[role="main"]') || document.body;
-    if (!main) return;
-    const onHome = isHomePath(location.pathname);
+  function isInsideProtectedFacebookChrome(el) {
+    if (!el || !el.closest) return false;
+    return Boolean(
+      el.closest('[role="banner"], [role="navigation"], [role="dialog"], [role="menu"], [role="listbox"], [data-pagelet="ChatTab"], [data-pagelet="MessengerDock"], [aria-label="Chats" i], [aria-label="Đoạn chat" i]')
+    );
+  }
 
-    // 1. News Feed on home page (modern Comet sometimes drops role="feed" and renders articles directly under main)
-    if (ui.fbHideNewsFeed && onHome) {
-      const feeds = main.querySelectorAll('[role="feed"], [data-pagelet*="MainFeed"]');
-      for (let i = 0; i < feeds.length; i++) markHidden(feeds[i], true, "fbNewsFeed");
+  function isFacebookComposerNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.querySelector && el.querySelector('a[href*="/composer"], [aria-label*="create a post" i], [aria-label*="tao bai viet" i], [aria-label*="tạo bài viết" i], [aria-label*="what\'s on your mind" i], [aria-label*="bạn đang nghĩ gì" i]')) {
+      return true;
+    }
+    const raw = (el.textContent || "").trim();
+    if (!raw || raw.length > 260) return false;
+    const txt = normText(raw);
+    return (
+      txt.includes("ban dang nghi gi") ||
+      txt.includes("what's on your mind") ||
+      txt.includes("whats on your mind") ||
+      txt.includes("tao bai viet") ||
+      txt.includes("create a post")
+    );
+  }
 
-      const articles = main.querySelectorAll('[role="article"]');
-      for (let i = 0; i < articles.length; i++) {
-        markHidden(articles[i], true, "fbNewsFeed");
+  function isFacebookStoriesNode(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.matches && el.matches('[data-pagelet*="Stories"], [aria-label="Stories" i], [aria-label="Tin" i], [aria-label="Khay tin" i], [role="region"][aria-label*="stories" i], [role="region"][aria-label*="khay tin" i]')) {
+      return true;
+    }
+    if (el.querySelector && el.querySelector('[data-pagelet*="Stories"], a[href*="/stories/create"], [aria-label="Stories" i], [aria-label="Tin" i], [aria-label="Khay tin" i], [aria-label="Create story" i], [aria-label="Tạo tin" i]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function hasFacebookPostMarker(el) {
+    if (!el || el.nodeType !== 1 || !el.querySelector) return false;
+    return Boolean(
+      el.matches('[role="feed"], [role="article"], [aria-posinset], [data-pagelet^="FeedUnit_"], [data-pagelet*="MainFeed"], [data-ad-rendering-role="story_message"], [data-ad-rendering-role="like_button"], [data-ad-comet-preview="message"], [data-ad-preview="message"]') ||
+      el.querySelector('[role="article"], [aria-posinset], [data-pagelet^="FeedUnit_"], [data-ad-rendering-role="story_message"], [data-ad-rendering-role="like_button"], [data-ad-comet-preview="message"], [data-ad-preview="message"], a[href*="/posts/"], a[href*="/permalink"], a[href*="/share/"]')
+    );
+  }
+
+  function countDirectPostChildren(parent) {
+    if (!parent || !parent.children) return 0;
+    let count = 0;
+    for (let i = 0; i < parent.children.length; i++) {
+      const ch = parent.children[i];
+      if (hasFacebookPostMarker(ch) || (ch.querySelector && ch.querySelector('a[href*="/reel/"]'))) {
+        count++;
+        if (count >= 2) return count;
       }
-    } else {
-      const prev = document.querySelectorAll('[data-shield-rule="fbNewsFeed"]');
-      for (let i = 0; i < prev.length; i++) markHidden(prev[i], false);
+    }
+    return count;
+  }
+
+  function findFacebookCardContainer(node, mainEl) {
+    let cur = node;
+    let best = node;
+    while (cur && cur !== mainEl && cur.parentElement && cur.parentElement !== mainEl) {
+      const parent = cur.parentElement;
+      if (isInsideProtectedFacebookChrome(parent)) break;
+      if (cur.getAttribute("data-pagelet") && cur.getAttribute("data-pagelet").startsWith("FeedUnit_")) {
+        return cur;
+      }
+      if (cur.hasAttribute && cur.hasAttribute("aria-posinset")) {
+        return cur;
+      }
+      if (cur.getAttribute("role") === "article") {
+        best = cur;
+        if (parent.getAttribute("role") === "feed") return cur;
+        cur = parent;
+        continue;
+      }
+      if (parent.getAttribute("role") === "feed") {
+        return cur;
+      }
+      // Never climb into a wrapper that mixes Composer/Stories with a feed card.
+      if (isFacebookComposerNode(parent) || isFacebookStoriesNode(parent)) {
+        return best;
+      }
+      // If parent already contains multiple distinct post/card children, cur is the single card wrapper.
+      if (countDirectPostChildren(parent) >= 2) {
+        return cur;
+      }
+      if (cur.getAttribute("role") === "region") {
+        best = cur;
+      }
+      // Stop if parent holds chrome columns alongside content.
+      if (parent.children.length >= 2 && parent.querySelector &&
+          (parent.querySelector('[role="complementary"]') || parent.querySelector('[role="navigation"]'))) {
+        return best;
+      }
+      best = cur;
+      cur = parent;
+    }
+    if (best && (best === mainEl || isFacebookComposerNode(best) || isFacebookStoriesNode(best))) {
+      return null;
+    }
+    return best;
+  }
+
+  function getFacebookFeedPostUnits(main) {
+    const units = new Set();
+    const direct = main.querySelectorAll('[role="feed"] > div, [data-pagelet^="FeedUnit_"], [aria-posinset], [role="article"]');
+    for (let i = 0; i < direct.length; i++) {
+      const el = direct[i];
+      if (isInsideProtectedFacebookChrome(el)) continue;
+      if (el.getAttribute("role") === "article" && el.parentElement && el.parentElement.closest('[role="article"]')) {
+        continue; // Skip comment articles nested inside a post.
+      }
+      units.add(el);
+    }
+    const markers = main.querySelectorAll(
+      '[data-ad-rendering-role="story_message"], [data-ad-rendering-role="like_button"], [data-ad-rendering-role="profile_name"], [data-ad-comet-preview="message"], [data-ad-preview="message"]'
+    );
+    for (let i = 0; i < markers.length; i++) {
+      if (isInsideProtectedFacebookChrome(markers[i])) continue;
+      const card = findFacebookCardContainer(markers[i], main);
+      if (card && card !== main && !isFacebookComposerNode(card) && !isFacebookStoriesNode(card)) {
+        units.add(card);
+      }
+    }
+    return Array.from(units);
+  }
+
+  function isElementProtectedColumn(el) {
+    if (!el || el.nodeType !== 1) return true;
+    if (el.matches && el.matches('[role="banner"], [role="navigation"], [role="complementary"], [role="dialog"]')) {
+      return true;
+    }
+    if (el.querySelector && el.querySelector('[role="banner"], [role="navigation"], [role="complementary"]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function hideFacebookNewsFeed(main) {
+    const feedRoots = main.querySelectorAll(
+      '[role="feed"], [data-pagelet*="MainFeed"], [data-pagelet*="NewsFeed"], [data-pagelet^="FeedUnit_"], [aria-posinset], #m_newsfeed_stream'
+    );
+    for (let i = 0; i < feedRoots.length; i++) {
+      if (!isInsideProtectedFacebookChrome(feedRoots[i]) && !isFacebookComposerNode(feedRoots[i]) && !isFacebookStoriesNode(feedRoots[i])) {
+        markHidden(feedRoots[i], true, "fbNewsFeed");
+      }
     }
 
-    // 2. Stories tray (Vietnamese "Tin" / "Tạo tin" / English "Stories" / "Create story")
-    if (ui.fbHideStories) {
-      const storyTriggers = main.querySelectorAll('a[href*="/stories/create"], a[href^="/stories/"]');
-      for (let i = 0; i < storyTriggers.length; i++) {
-        const tray = storyTriggers[i].closest('[role="region"], [data-pagelet*="Stories"]') ||
-          storyTriggers[i].closest("div[aria-label]") ||
-          findFacebookCardContainer(storyTriggers[i], main);
-        if (tray && tray !== main) {
-          markHidden(tray, true, "fbStories");
+    // Strategy 1: Modern Comet accessibility heading ("Feed posts" / "Bài viết trên Bảng tin" / ...)
+    const feedHeadingLabels = new Set([
+      "feed posts",
+      "news feed posts",
+      "news feed",
+      "home feed",
+      "most recent",
+      "bai viet tren bang tin",
+      "bai viet tren bang feed",
+      "bai viet moi",
+      "bang tin",
+      "bang feed"
+    ]);
+    const headings = main.querySelectorAll("h1, h2, h3, h4");
+    for (let i = 0; i < headings.length; i++) {
+      const h = headings[i];
+      if (isInsideProtectedFacebookChrome(h)) continue;
+      if (h.closest('[role="complementary"]')) continue;
+      const txt = normText(h.textContent);
+      if (!feedHeadingLabels.has(txt)) continue;
+
+      let anchor = h;
+      while (anchor && anchor !== main && anchor.parentElement && anchor.parentElement !== main) {
+        if (anchor.nextElementSibling && !isElementProtectedColumn(anchor.nextElementSibling)) {
+          break;
         }
+        anchor = anchor.parentElement;
       }
-    } else {
-      const prev = document.querySelectorAll('[data-shield-rule="fbStories"]');
-      for (let i = 0; i < prev.length; i++) markHidden(prev[i], false);
+      let sib = anchor ? anchor.nextElementSibling : null;
+      while (sib) {
+        if (!isElementProtectedColumn(sib) && !isFacebookComposerNode(sib) && !isFacebookStoriesNode(sib)) {
+          markHidden(sib, true, "fbNewsFeed");
+        }
+        sib = sib.nextElementSibling;
+      }
+      if (anchor && anchor !== main && !isFacebookComposerNode(anchor) && !isFacebookStoriesNode(anchor) && !isElementProtectedColumn(anchor)) {
+        markHidden(anchor, true, "fbNewsFeed");
+      }
     }
 
-    // 3. Reels shelves inside home feed
-    if (rules.blockFacebookReels && onHome) {
-      const reelLinks = main.querySelectorAll('a[href*="/reel/"], a[href^="/reels/"]');
+    // Strategy 2: Hide post cards found via modern Comet data-ad-* / aria-posinset / article markers
+    const postUnits = getFacebookFeedPostUnits(main);
+    for (let i = 0; i < postUnits.length; i++) {
+      const card = postUnits[i];
+      if (!isFacebookComposerNode(card) && !isFacebookStoriesNode(card) && !isElementProtectedColumn(card)) {
+        markHidden(card, true, "fbNewsFeed");
+      }
+    }
+
+    // Strategy 3: Hide feed siblings after Composer/Stories inside the center column (survives obfuscated DOMs)
+    const anchors = main.querySelectorAll('a[href*="/composer"], a[href*="/stories/create"], [aria-label*="create a post" i], [aria-label*="tạo bài viết" i]');
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      if (isInsideProtectedFacebookChrome(a)) continue;
+      let node = a;
+      while (node && node !== main && node.parentElement && node.parentElement !== main) {
+        const parent = node.parentElement;
+        if (isElementProtectedColumn(parent)) break;
+        const sibs = parent.children;
+        let sawFeedAfter = false;
+        let afterAnchor = false;
+        if (sibs.length >= 2) {
+          for (let j = 0; j < sibs.length; j++) {
+            const sib = sibs[j];
+            if (sib === node || sib.contains(node)) {
+              afterAnchor = true;
+              continue;
+            }
+            if (!afterAnchor) continue;
+            if (isElementProtectedColumn(sib) || isFacebookComposerNode(sib) || isFacebookStoriesNode(sib)) continue;
+            if (hasFacebookPostMarker(sib) ||
+                sib.querySelector('[role="progressbar"], [data-visualcompletion="loading-state"]')) {
+              sawFeedAfter = true;
+              break;
+            }
+          }
+        }
+        if (sawFeedAfter) {
+          let afterNode = false;
+          for (let j = 0; j < sibs.length; j++) {
+            const sib = sibs[j];
+            if (sib === node || sib.contains(node)) {
+              afterNode = true;
+              continue;
+            }
+            if (!afterNode) continue;
+            if (isElementProtectedColumn(sib) || isFacebookComposerNode(sib) || isFacebookStoriesNode(sib)) continue;
+            if (hasFacebookPostMarker(sib) ||
+                sib.querySelector('[role="progressbar"], [data-visualcompletion="loading-state"]') ||
+                (sib.textContent || "").trim().length > 160) {
+              markHidden(sib, true, "fbNewsFeed");
+            }
+          }
+        }
+        node = parent;
+      }
+    }
+
+    // Strategy 4: Hide infinite-scroll loading indicators on Home so no blank spinner stays
+    const loaders = main.querySelectorAll('[role="progressbar"], [data-visualcompletion="loading-state"]');
+    for (let i = 0; i < loaders.length; i++) {
+      const ld = loaders[i];
+      if (isInsideProtectedFacebookChrome(ld) || isFacebookComposerNode(ld) || isFacebookStoriesNode(ld)) continue;
+      markHidden(ld, true, "fbNewsFeed");
+    }
+  }
+
+  function hideFacebookStories(main) {
+    const triggers = main.querySelectorAll(
+      'a[href*="/stories/create"], [aria-label="Stories" i], [aria-label="Tin" i], [aria-label="Khay tin" i], [aria-label="Create story" i], [aria-label="Create a story" i], [aria-label="Tạo tin" i], [data-pagelet*="Stories"]'
+    );
+    for (let i = 0; i < triggers.length; i++) {
+      const el = triggers[i];
+      if (isInsideProtectedFacebookChrome(el)) continue;
+      if (el.closest('[role="complementary"]')) continue;
+      if (el.closest('[data-ad-rendering-role="story_message"], [data-ad-comet-preview="message"], [data-ad-preview="message"]')) continue;
+
+      let tray = el.closest('[data-pagelet*="Stories"], [role="region"][aria-label*="stories" i], [role="region"][aria-label*="khay tin" i], div[aria-label="Stories" i], div[aria-label="Tin" i]');
+      if (!tray || tray === main) {
+        let cur = el;
+        let best = el;
+        while (cur && cur !== main && cur.parentElement && cur.parentElement !== main) {
+          const parent = cur.parentElement;
+          if (isElementProtectedColumn(parent) || isFacebookComposerNode(parent)) break;
+          if (parent.querySelector && parent.querySelector('[aria-posinset], [data-pagelet^="FeedUnit_"], [data-ad-rendering-role="like_button"]')) {
+            break;
+          }
+          if (parent.offsetHeight && parent.offsetHeight > 460) break;
+          best = cur;
+          cur = parent;
+        }
+        tray = best;
+      }
+      if (tray && tray !== main && !isFacebookComposerNode(tray) && !isElementProtectedColumn(tray)) {
+        markHidden(tray, true, "fbStories");
+      }
+    }
+  }
+
+  function hideFacebookReelsInContent(main, onHome) {
+    const reelShelfLabels = new Set([
+      "reels",
+      "thuoc phim",
+      "reels va video ngan",
+      "reels and short videos",
+      "reels and short video"
+    ]);
+    const headings = main.querySelectorAll("h2, h3, h4, span");
+    for (let i = 0; i < headings.length; i++) {
+      const el = headings[i];
+      if (el.children.length > 0 || isInsideProtectedFacebookChrome(el)) continue;
+      if (el.closest('[role="complementary"], [data-ad-rendering-role="story_message"], [data-ad-comet-preview="message"], [data-ad-preview="message"]')) continue;
+      const txt = normText(el.textContent);
+      if (!reelShelfLabels.has(txt)) continue;
+      const card = findFacebookCardContainer(el, main);
+      if (card && card !== main && !isFacebookComposerNode(card) && !isFacebookStoriesNode(card) &&
+          (!card.offsetHeight || card.offsetHeight < 950)) {
+        markHidden(card, true, "fbReels");
+      }
+    }
+
+    if (onHome) {
+      const reelLinks = main.querySelectorAll('a[href*="/reel/"], a[href^="/reels"], a[href*="facebook.com/reel"]');
       for (let i = 0; i < reelLinks.length; i++) {
+        if (isInsideProtectedFacebookChrome(reelLinks[i])) continue;
         const card = findFacebookCardContainer(reelLinks[i], main);
-        if (card && card !== main) {
+        if (card && card !== main && !isFacebookComposerNode(card) && !isFacebookStoriesNode(card)) {
           markHidden(card, true, "fbReels");
         }
       }
-      const headings = main.querySelectorAll("h2, h3, span");
-      for (let i = 0; i < headings.length; i++) {
-        const el = headings[i];
-        if (el.children.length > 0) continue;
-        const txt = normText(el.textContent);
-        if (txt === "reels" || txt === "thuoc phim" || txt === "reels va video ngan" || txt === "reels and short videos") {
-          const card = findFacebookCardContainer(el, main);
-          if (card && card !== main && card.offsetHeight < 900) {
-            markHidden(card, true, "fbReels");
+    }
+  }
+
+  function hideFacebookSuggested(main) {
+    const exactSuggestedLabels = new Set([
+      "goi y cho ban",
+      "suggested for you",
+      "bai viet goi y",
+      "suggested post",
+      "suggested posts",
+      "nhom goi y",
+      "suggested group",
+      "suggested groups",
+      "co the ban cung thich",
+      "you might also like",
+      "nhung nguoi ban co the biet",
+      "people you may know",
+      "duoc tai tro",
+      "sponsored"
+    ]);
+
+    const leaves = main.querySelectorAll("span, h2, h3, h4, a");
+    for (let i = 0; i < leaves.length; i++) {
+      const el = leaves[i];
+      if (isInsideProtectedFacebookChrome(el) ||
+          el.closest('[role="complementary"], [data-ad-rendering-role="story_message"], [data-ad-comet-preview="message"], [data-ad-preview="message"]')) {
+        continue;
+      }
+      const art = el.closest && el.closest('[role="article"]');
+      if (art && art.parentElement && art.parentElement.closest('[role="article"]')) continue;
+      if (el.children.length > 1) continue;
+      const raw = (el.textContent || "").trim();
+      if (!raw || raw.length > 48) continue;
+      const txt = normText(raw);
+      if (!exactSuggestedLabels.has(txt)) continue;
+      const card = findFacebookCardContainer(el, main);
+      if (card && card !== main && !isFacebookComposerNode(card) && !isFacebookStoriesNode(card) && !isElementProtectedColumn(card)) {
+        markHidden(card, true, "fbSuggested");
+      }
+    }
+  }
+
+  function hideFacebookRightSidebarFallback() {
+    const labels = new Set([
+      "contacts",
+      "nguoi lien he",
+      "birthdays",
+      "sinh nhat",
+      "group conversations",
+      "cuoc tro chuyen nhom"
+    ]);
+    const vw = window.innerWidth || 0;
+    const comps = document.querySelectorAll('[role="complementary"], [data-pagelet*="RightRail"]');
+    for (let i = 0; i < comps.length; i++) {
+      markHidden(comps[i], true, "fbRightSidebar");
+    }
+    if (vw < 900) return;
+
+    const headings = document.querySelectorAll("h2, h3, h4, span");
+    for (let i = 0; i < headings.length; i++) {
+      const el = headings[i];
+      if (el.children.length > 0 || isInsideProtectedFacebookChrome(el)) continue;
+      if (el.closest('[role="main"]')) continue;
+      const txt = normText(el.textContent);
+      if (!labels.has(txt)) continue;
+      let cur = el;
+      while (cur && cur.parentElement && cur.parentElement !== document.body) {
+        const rect = cur.getBoundingClientRect ? cur.getBoundingClientRect() : null;
+        if (rect && rect.left > vw * 0.62 && rect.width >= 180 && rect.width <= 460 &&
+            !cur.querySelector('[role="main"], [role="banner"], [role="navigation"], [role="dialog"]')) {
+          const parentRect = cur.parentElement.getBoundingClientRect ? cur.parentElement.getBoundingClientRect() : null;
+          if (!parentRect || parentRect.width > 500 || parentRect.left <= vw * 0.55) {
+            markHidden(cur, true, "fbRightSidebar");
+            break;
           }
         }
+        cur = cur.parentElement;
       }
-    } else {
-      const prev = document.querySelectorAll('[data-shield-rule="fbReels"]');
-      for (let i = 0; i < prev.length; i++) markHidden(prev[i], false);
     }
+  }
 
-    // 4. Suggested / Sponsored posts inside feed (works in Vietnamese & English!)
-    if (ui.fbHideSuggested && !ui.fbHideNewsFeed) {
-      const candidates = main.querySelectorAll('[role="feed"] > div, [role="article"]');
-      const markers = [
-        "goi y cho ban",
-        "suggested for you",
-        "duoc tai tro",
-        "sponsored",
-        "co the ban cung thich",
-        "bai viet goi y",
-        "nhom goi y"
-      ];
-      for (let i = 0; i < candidates.length; i++) {
-        const card = candidates[i];
-        const sample = normText((card.textContent || "").slice(0, 600));
-        if (!sample) continue;
-        if (markers.some((m) => sample.includes(m))) {
-          markHidden(card, true, "fbSuggested");
-        }
-      }
-    } else {
-      const prev = document.querySelectorAll('[data-shield-rule="fbSuggested"]');
-      for (let i = 0; i < prev.length; i++) markHidden(prev[i], false);
-    }
+  function hideFacebookNavItems(ui, rules) {
+    const navItems = document.querySelectorAll(
+      '[role="banner"] a[href], [role="navigation"] a[href], nav a[href], [data-pagelet*="LeftRail"] a[href], [role="banner"] div[role="link"], [role="navigation"] div[role="link"], [role="banner"] [role="button"], [role="navigation"] [role="button"]'
+    );
+    const seenTargets = new Set();
 
-    // 5. Top/Left nav links for Watch, Marketplace & Reels (scoped to banner/nav so feed posts aren't touched)
-    const navAnchors = document.querySelectorAll('[role="banner"] a[href], [role="navigation"] a[href], nav a[href], [role="banner"] div[role="link"], [role="navigation"] div[role="link"]');
-    for (let i = 0; i < navAnchors.length; i++) {
-      const a = navAnchors[i];
-      const href = (a.getAttribute("href") || "").toLowerCase();
-      const aria = normText(a.getAttribute("aria-label") || "");
+    const processNode = (el, inNavOrRail) => {
+      const href = el.getAttribute("href") || "";
+      const p = getHrefPath(href);
+      const sk = getHrefSearchSk(href);
+      const aria = normText(el.getAttribute("aria-label") || "");
+      const rawTxt = (el.textContent || "").trim();
+      const label = rawTxt.length <= 32 ? normText(rawTxt) : "";
+
       let hideNav = false;
-      if (ui.fbHideWatch && (href.startsWith("/watch") || href.includes("/watch/") || aria === "video" || aria === "watch")) {
+      if (ui.fbHideWatch && (
+        p === "/watch" || p.startsWith("/watch/") || sk === "watch" ||
+        p === "/video" || p === "/videos" ||
+        aria === "video" || aria === "watch" ||
+        (inNavOrRail && (label === "video" || label === "watch"))
+      )) {
         hideNav = true;
-      } else if (ui.fbHideMarketplace && (href.startsWith("/marketplace") || aria === "marketplace")) {
+      } else if (ui.fbHideMarketplace && (
+        p === "/marketplace" || p.startsWith("/marketplace/") || sk === "marketplace" ||
+        aria === "marketplace" ||
+        (inNavOrRail && label === "marketplace")
+      )) {
         hideNav = true;
-      } else if (rules.blockFacebookReels && (href.startsWith("/reel") || aria === "reels" || aria === "thuoc phim")) {
+      } else if (rules.blockFacebookReels && (
+        p === "/reel" || p.startsWith("/reel/") || p === "/reels" || p.startsWith("/reels/") || sk === "reels" ||
+        aria === "reels" || aria === "thuoc phim" ||
+        (inNavOrRail && (label === "reels" || label === "thuoc phim"))
+      )) {
         hideNav = true;
       }
-      const target = a.closest("li") || a;
+
+      let target = el.closest("li") || el.closest('[role="listitem"]') || el;
+      if (target && target !== el && target.querySelectorAll && target.querySelectorAll("a[href]").length > 3) {
+        target = el;
+      }
+      if (!target || seenTargets.has(target)) return;
       if (hideNav) {
+        seenTargets.add(target);
         markHidden(target, true, "fbNav");
       } else if (target.getAttribute("data-shield-rule") === "fbNav") {
         markHidden(target, false);
       }
+    };
+
+    for (let i = 0; i < navItems.length; i++) {
+      processNode(navItems[i], true);
     }
+
+    // Fallback for left-rail shortcuts rendered outside [role="navigation"]
+    if (ui.fbHideWatch || ui.fbHideMarketplace || rules.blockFacebookReels) {
+      const vw = window.innerWidth || 0;
+      const sideLinks = document.querySelectorAll('ul a[href], div[role="list"] a[href]');
+      for (let i = 0; i < sideLinks.length; i++) {
+        const a = sideLinks[i];
+        if (a.closest('[role="main"], [role="dialog"], [role="complementary"], [role="banner"], [role="navigation"]')) {
+          continue;
+        }
+        const rect = a.getBoundingClientRect ? a.getBoundingClientRect() : null;
+        if (vw > 900 && rect && rect.left > 360) continue;
+        processNode(a, true);
+      }
+    }
+  }
+
+  function tagFacebookDom(ui, rules) {
+    updateFacebookPageAttr(hostname());
+    const main = document.querySelector('[role="main"]') || document.body;
+    if (!main) return;
+    const onHome = isFacebookHomeUrl(location.pathname, location.search);
+    const p = (location.pathname || "/").toLowerCase().replace(/\/+$/, "") || "/";
+    const onStoriesViewer = p === "/stories" || p.startsWith("/stories/");
+
+    // 1. News Feed (home only — keeps Groups, Profiles, Pages, Messenger intact!)
+    if (ui.fbHideNewsFeed && onHome) {
+      hideFacebookNewsFeed(main);
+    } else {
+      clearRuleTags("fbNewsFeed");
+    }
+
+    // 2. Stories tray
+    if (ui.fbHideStories && !onStoriesViewer) {
+      hideFacebookStories(main);
+    } else {
+      clearRuleTags("fbStories");
+    }
+
+    // 3. Reels shelves inside feed
+    if (rules.blockFacebookReels) {
+      hideFacebookReelsInContent(main, onHome);
+    } else {
+      clearRuleTags("fbReels");
+    }
+
+    // 4. Suggested / Sponsored posts
+    if (ui.fbHideSuggested && !ui.fbHideNewsFeed) {
+      hideFacebookSuggested(main);
+    } else {
+      clearRuleTags("fbSuggested");
+    }
+
+    // 5. Right sidebar fallback
+    if (ui.fbHideRightSidebar) {
+      hideFacebookRightSidebarFallback();
+    } else {
+      clearRuleTags("fbRightSidebar");
+    }
+
+    // 6. Top bar & left rail links (Watch/Video, Marketplace, Reels)
+    hideFacebookNavItems(ui, rules);
   }
 
   function tagInstagramDom(ui, rules) {
@@ -749,13 +1259,14 @@
     tagTimer = setTimeout(() => {
       tagTimer = null;
       applyDomTagger();
-    }, 220);
+    }, 180);
   }
 
   function ensureObserver() {
     if (observer || !document.documentElement) return;
     if (typeof MutationObserver !== "function") return;
     observer = new MutationObserver(() => {
+      onLocationMaybeChanged();
       if (hasAnyUiRule(currentRules)) {
         scheduleDomTagger();
       }
@@ -764,7 +1275,9 @@
   }
 
   function applyStyle() {
-    const css = buildHideCss(hostname(), currentRules).trim();
+    const host = hostname();
+    updateFacebookPageAttr(host);
+    const css = buildHideCss(host, currentRules).trim();
     let styleEl = document.getElementById(STYLE_ID);
     if (!css) {
       if (styleEl) styleEl.remove();
@@ -785,7 +1298,14 @@
 
   function enforceCurrentUrl() {
     const host = hostname();
-    const path = (location.pathname || "").toLowerCase();
+    const path = (location.pathname || "").toLowerCase().replace(/\/+$/, "") || "/";
+    const sk = (() => {
+      try {
+        return (new URLSearchParams(location.search || "").get("sk") || "").toLowerCase();
+      } catch (_e) {
+        return "";
+      }
+    })();
     const ui = currentRules.uiHide || {};
     const now = Date.now();
     if (now - lastRedirectAt < 800) return;
@@ -805,17 +1325,17 @@
       homeUrl = "https://www.youtube.com/";
     } else if (isFacebookHost(host) &&
         currentRules.blockFacebookReels &&
-        (path === "/reel" || path.startsWith("/reel/") || path === "/reels" || path.startsWith("/reels/"))) {
+        (path === "/reel" || path.startsWith("/reel/") || path === "/reels" || path.startsWith("/reels/") || sk === "reels")) {
       hitAction = currentRules.fbAction;
       homeUrl = "https://www.facebook.com/";
     } else if (isFacebookHost(host) &&
         ui.fbHideWatch &&
-        (path === "/watch" || path.startsWith("/watch/"))) {
+        (path === "/watch" || path.startsWith("/watch/") || path === "/video" || path === "/videos" || sk === "watch")) {
       hitAction = currentRules.fbAction;
       homeUrl = "https://www.facebook.com/";
     } else if (isFacebookHost(host) &&
         ui.fbHideMarketplace &&
-        (path === "/marketplace" || path.startsWith("/marketplace/"))) {
+        (path === "/marketplace" || path.startsWith("/marketplace/") || sk === "marketplace")) {
       hitAction = currentRules.fbAction;
       homeUrl = "https://www.facebook.com/";
     } else if (isInstagramHost(host) &&
@@ -850,10 +1370,20 @@
     location.replace(homeUrl);
   }
 
+  let refreshRetryTimer = null;
+
   function refreshRules() {
     try {
       chrome.runtime.sendMessage({ type: "GET_SHORT_RULES" }, (resp) => {
-        if (chrome.runtime.lastError || !resp || !resp.ok || !resp.shortRules) return;
+        if (chrome.runtime.lastError || !resp || !resp.ok || !resp.shortRules) {
+          if (refreshRetryTimer === null) {
+            refreshRetryTimer = setTimeout(() => {
+              refreshRetryTimer = null;
+              refreshRules();
+            }, 500);
+          }
+          return;
+        }
         currentRules = resp.shortRules;
         applyStyle();
         enforceCurrentUrl();
@@ -866,15 +1396,28 @@
   function onLocationMaybeChanged() {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
+      updateFacebookPageAttr(hostname());
       enforceCurrentUrl();
       applyStyle();
       scheduleDomTagger();
     }
   }
 
+  if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
+    try {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === "local" && changes && changes.shield_state_v2) {
+          refreshRules();
+        }
+      });
+    } catch (_e) {
+      // Ignore unavailable storage event.
+    }
+  }
+
   window.addEventListener("popstate", onLocationMaybeChanged, true);
   window.addEventListener("yt-navigate-finish", onLocationMaybeChanged, true);
-  setInterval(onLocationMaybeChanged, 450);
+  setInterval(onLocationMaybeChanged, 250);
   setInterval(refreshRules, 15000);
 
   if (document.readyState === "loading") {
