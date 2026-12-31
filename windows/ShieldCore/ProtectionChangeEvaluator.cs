@@ -111,9 +111,11 @@ public static class ProtectionChangeEvaluator
         {
             reasons.Add($"Giảm thời gian chờ ma sát ({oldGroup.Friction.WaitSeconds}s → {newGroup.Friction.WaitSeconds}s)");
         }
-        if (newGroup.Friction.MinReasonLength < oldGroup.Friction.MinReasonLength)
+        var oldWords = Math.Clamp(oldGroup.Friction.ChallengeWordCount > 0 ? oldGroup.Friction.ChallengeWordCount : 4, 3, 20);
+        var newWords = Math.Clamp(newGroup.Friction.ChallengeWordCount > 0 ? newGroup.Friction.ChallengeWordCount : 4, 3, 20);
+        if (newWords < oldWords)
         {
-            reasons.Add($"Giảm độ dài lý do tối thiểu ({oldGroup.Friction.MinReasonLength} → {newGroup.Friction.MinReasonLength} ký tự)");
+            reasons.Add($"Giảm số từ tiếng Anh xác nhận ma sát ({oldWords} → {newWords} từ)");
         }
 
         return new GroupChangeEvaluation(reasons);

@@ -83,6 +83,7 @@ public sealed class GroupFrictionConfig
     [JsonPropertyName("phrase")] public bool RequirePhrase { get; set; } = true;
     [JsonPropertyName("reason")] public bool RequireReason { get; set; } = true;
     [JsonPropertyName("minReasonLen")] public int MinReasonLength { get; set; } = 15;
+    [JsonPropertyName("wordCount")] public int ChallengeWordCount { get; set; } = 4;
     [JsonPropertyName("confirm")] public bool RequireFinalConfirm { get; set; } = true;
     [JsonPropertyName("confirmWaitSec")] public int FinalConfirmWaitSeconds { get; set; } = 5;
     [JsonPropertyName("lockStrict")] public bool LockDuringStrictSchedule { get; set; } = true;

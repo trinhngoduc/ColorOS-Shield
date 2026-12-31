@@ -38,8 +38,16 @@ public sealed class FrictionDialog : Form
         _promptFont = new Font("Consolas", 13f, FontStyle.Bold);
         _inputFont = new Font("Consolas", 11.2f, FontStyle.Regular);
 
+        var promptHeight = _targetWords.Length <= 5
+            ? 52
+            : _targetWords.Length <= 10
+                ? 76
+                : _targetWords.Length <= 15
+                    ? 100
+                    : 124;
+        var extraPromptH = promptHeight - 52;
         var hasDetails = !string.IsNullOrWhiteSpace(detailText);
-        var extraH = hasDetails ? 78 : 0;
+        var extraH = (hasDetails ? 78 : 0) + extraPromptH;
 
         Text = "Xác nhận ma sát — ColorOS Shield";
         Size = new Size(510, 358 + extraH);
@@ -114,9 +122,10 @@ public sealed class FrictionDialog : Form
             BorderStyle = BorderStyle.FixedSingle,
             TextAlign = ContentAlignment.MiddleCenter,
             Location = new Point(20, y),
-            Size = new Size(430, 52)
+            Size = new Size(430, promptHeight),
+            Padding = new Padding(10, 6, 10, 6)
         };
-        y += 62;
+        y += promptHeight + 10;
 
         _txtPhrase.Location = new Point(20, y);
         _txtPhrase.Size = new Size(430, 32);
@@ -204,7 +213,7 @@ public sealed class FrictionDialog : Form
 
     private static string GenerateWordSequence(int wordCount)
     {
-        var count = Math.Clamp(wordCount, 3, Math.Min(8, EnglishWords.Length));
+        var count = Math.Clamp(wordCount, 3, Math.Min(20, EnglishWords.Length));
         var pool = (string[])EnglishWords.Clone();
         for (var i = 0; i < count; i++)
         {
@@ -295,15 +304,11 @@ public sealed class FrictionDialog : Form
         var waitSec = isStrict
             ? Math.Max(15, group.Friction.WaitSeconds)
             : Math.Max(5, Math.Min(12, group.Friction.WaitSeconds));
-        var wordCount = isStrict
-            ? 6
-            : (group.Friction.Level ?? "medium").ToLowerInvariant() switch
-            {
-                "gentle" => 3,
-                "hard" => 5,
-                "extreme" => 6,
-                _ => 4
-            };
+        var wordCount = Math.Clamp(
+            group.Friction.ChallengeWordCount > 0 ? group.Friction.ChallengeWordCount : 4,
+            3,
+            20
+        );
 
         using var dlg = new FrictionDialog(actionTitle, bulletList, waitSec, wordCount);
         return dlg.ShowDialog(owner) == DialogResult.OK;

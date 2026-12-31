@@ -47,7 +47,7 @@ public sealed class GroupEditorDialog : Form
     private readonly RoundedNumericBox _numBasePause = new();
     private readonly RoundedNumericBox _numMaxSessionMin = new();
     private readonly RoundedNumericBox _numFrictionWait = new();
-    private readonly RoundedNumericBox _numMinReasonLen = new();
+    private readonly RoundedNumericBox _numChallengeWords = new();
 
     // Schedule controls
     private readonly ToggleSwitch _swSchedEnabled = new();
@@ -481,7 +481,7 @@ public sealed class GroupEditorDialog : Form
         rulesGrid.Controls.Add(MakeNumField("Nhắc nhở: Chờ suy nghĩ (giây)", _numBasePause, 0, 60), 0, 0);
         rulesGrid.Controls.Add(MakeNumField("Nhắc nhở: Mở tạm mỗi lần (phút)", _numMaxSessionMin, 1, 120), 1, 0);
         rulesGrid.Controls.Add(MakeNumField("Ma sát: Chờ khi tắt/nới nhóm (giây)", _numFrictionWait, 3, 120), 0, 1);
-        rulesGrid.Controls.Add(MakeNumField("Ma sát: Lý do tối thiểu (ký tự)", _numMinReasonLen, 5, 100), 1, 1);
+        rulesGrid.Controls.Add(MakeNumField("Ma sát: Số từ tiếng Anh cần gõ", _numChallengeWords, 3, 20), 1, 1);
 
         cardRules.Controls.AddRange(new Control[] { lblRulesTitle, lblRulesDesc, rulesGrid });
 
@@ -1033,7 +1033,7 @@ public sealed class GroupEditorDialog : Form
         _numBasePause.Value = Math.Clamp(ResultGroup.Rules.BasePauseSeconds, 0, 60);
         _numMaxSessionMin.Value = Math.Clamp(ResultGroup.Rules.MaxSessionMinutes, 1, 120);
         _numFrictionWait.Value = Math.Clamp(ResultGroup.Friction.WaitSeconds, 3, 120);
-        _numMinReasonLen.Value = Math.Clamp(ResultGroup.Friction.MinReasonLength, 5, 100);
+        _numChallengeWords.Value = Math.Clamp(ResultGroup.Friction.ChallengeWordCount > 0 ? ResultGroup.Friction.ChallengeWordCount : 4, 3, 20);
 
         var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (ScheduleEngine.IsDetoxActiveNow(ResultGroup, nowMs))
@@ -1217,7 +1217,7 @@ public sealed class GroupEditorDialog : Form
         ResultGroup.Rules.BasePauseSeconds = (int)_numBasePause.Value;
         ResultGroup.Rules.MaxSessionMinutes = (int)_numMaxSessionMin.Value;
         ResultGroup.Friction.WaitSeconds = (int)_numFrictionWait.Value;
-        ResultGroup.Friction.MinReasonLength = (int)_numMinReasonLen.Value;
+        ResultGroup.Friction.ChallengeWordCount = (int)_numChallengeWords.Value;
         ResultGroup.Enabled = _swEnabled.Checked;
 
         ResultGroup.Schedule.Enabled = _swSchedEnabled.Checked;
@@ -1335,6 +1335,7 @@ public sealed class GroupEditorDialog : Form
             RequirePhrase = src.Friction.RequirePhrase,
             RequireReason = src.Friction.RequireReason,
             MinReasonLength = src.Friction.MinReasonLength,
+            ChallengeWordCount = Math.Clamp(src.Friction.ChallengeWordCount > 0 ? src.Friction.ChallengeWordCount : 4, 3, 20),
             RequireFinalConfirm = src.Friction.RequireFinalConfirm,
             FinalConfirmWaitSeconds = src.Friction.FinalConfirmWaitSeconds,
             LockDuringStrictSchedule = src.Friction.LockDuringStrictSchedule
