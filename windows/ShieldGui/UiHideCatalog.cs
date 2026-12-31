@@ -63,7 +63,7 @@ internal static class UiHideCatalog
                     cr => cr.UiHide.YtHideExplore, (cr, v) => cr.UiHide.YtHideExplore = v),
                 new("Ẩn toàn bộ Kênh đăng ký (danh sách + feed)", "Ẩn nút Kênh đăng ký, cả danh sách kênh bên trái và trang /feed/subscriptions.",
                     cr => cr.UiHide.YtHideSubscriptions, (cr, v) => cr.UiHide.YtHideSubscriptions = v),
-                new("Ẩn mục Bạn (Lịch sử, Xem sau, Danh sách phát)", "Thu gọn toàn bộ khối Bạn ở thanh menu trái YouTube.",
+                new("Ẩn mục Bạn (giữ lại Danh sách phát)", "Ẩn Lịch sử, Xem sau, Video đã thích... ở thanh menu trái nhưng giữ lại Danh sách phát.",
                     cr => cr.UiHide.YtHideYouSection, (cr, v) => cr.UiHide.YtHideYouSection = v),
                 new("Ẩn mục Khác (Dịch vụ khác của YouTube)", "Ẩn khối Khác / Khám phá mở rộng ở cuối thanh menu trái.",
                     cr => cr.UiHide.YtHideMoreSection, (cr, v) => cr.UiHide.YtHideMoreSection = v)

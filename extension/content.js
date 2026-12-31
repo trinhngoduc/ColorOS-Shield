@@ -148,7 +148,9 @@
           ytd-reel-shelf-renderer,
           ytd-rich-shelf-renderer[is-shorts],
           ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
-          ytd-rich-section-renderer:has(a[href^="/shorts/"]),
+          ytd-rich-section-renderer:has(ytd-reel-shelf-renderer),
+          ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model),
+          ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2),
           ytd-guide-entry-renderer:has(a[href^="/shorts"]),
           ytd-guide-entry-renderer:has(a[title="Shorts"]),
           ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
@@ -156,10 +158,15 @@
           ytm-pivot-bar-item-renderer .pivot-shorts,
           ytm-shorts-lockup-view-model,
           ytm-shorts-lockup-view-model-v2,
-          ytd-video-renderer:has(a[href^="/shorts/"]),
-          ytd-grid-video-renderer:has(a[href^="/shorts/"]),
-          ytd-compact-video-renderer:has(a[href^="/shorts/"]),
-          ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+          ytd-video-renderer:has(a#thumbnail[href^="/shorts/"]),
+          ytd-video-renderer:has(a#video-title[href^="/shorts/"]),
+          ytd-grid-video-renderer:has(a#thumbnail[href^="/shorts/"]),
+          ytd-compact-video-renderer:has(a#thumbnail[href^="/shorts/"]),
+          ytd-rich-item-renderer:has(a#thumbnail[href^="/shorts/"]),
+          ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model),
+          ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model-v2),
+          grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
+          grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2),
           grid-shelf-view-model:has(a[href^="/shorts/"]),
           tp-yt-paper-tab:has(a[href*="/shorts"]),
           yt-tab-shape[tab-title="Shorts"] {
@@ -276,7 +283,7 @@
         chunks.push(`
           ytd-guide-entry-renderer:has(a[href^="/feed/subscriptions"]),
           ytd-mini-guide-entry-renderer:has(a[href^="/feed/subscriptions"]),
-          ytd-guide-section-renderer:has(a[href^="/feed/subscriptions"]),
+          ytd-guide-section-renderer:has(a[href^="/feed/subscriptions"]):not(:has(a[href^="/feed/playlists"])),
           ytd-browse[page-subtype="subscriptions"] #contents,
           ytd-browse[page-subtype="subscriptions"] #primary {
             display: none !important;
@@ -288,8 +295,13 @@
         chunks.push(`
           ytd-guide-entry-renderer:has(a[href^="/feed/you"]),
           ytd-mini-guide-entry-renderer:has(a[href^="/feed/you"]),
-          ytd-guide-section-renderer:has(a[href^="/feed/history"]),
-          ytd-guide-section-renderer:has(a[href^="/playlist?list=WL"]) {
+          ytd-guide-entry-renderer:has(a[href^="/feed/history"]),
+          ytd-guide-entry-renderer:has(a[href^="/playlist?list=WL"]),
+          ytd-guide-entry-renderer:has(a[href^="/playlist?list=LL"]),
+          ytd-guide-entry-renderer:has(a[href^="/feed/downloads"]),
+          ytd-guide-entry-renderer:has(a[href^="/feed/courses"]),
+          ytd-guide-entry-renderer:has(a[href^="/feed/clips"]),
+          ytd-guide-entry-renderer:has(a[href*="studio.youtube.com"]) {
             display: none !important;
           }
         `);
@@ -557,6 +569,85 @@
     return Object.keys(ui).some((k) => Boolean(ui[k]));
   }
 
+  function isYtPlaylistHref(href) {
+    const h = (href || "").toLowerCase();
+    if (!h) return false;
+    if (h.startsWith("/feed/playlists")) return true;
+    if (h.includes("/playlist?list=")) {
+      try {
+        const list = (new URL(href, location.origin).searchParams.get("list") || "").toUpperCase();
+        return Boolean(list) && list !== "WL" && list !== "LL";
+      } catch (_e) {
+        return !/[?&]list=(wl|ll)(&|$)/i.test(h);
+      }
+    }
+    return false;
+  }
+
+  function isYtPlaylistsEntry(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const link = el.querySelector && el.querySelector("a");
+    const href = (link && link.getAttribute("href")) || "";
+    if (isYtPlaylistHref(href)) return true;
+    const txt = normText(el.textContent);
+    return txt === "danh sach phat" || txt === "playlists";
+  }
+
+  function isYtHomeEntry(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const link = el.querySelector && el.querySelector("a");
+    const href = (link && link.getAttribute("href")) || "";
+    if (href === "/" || /^\/\?/.test(href)) return true;
+    const txt = normText(el.textContent);
+    return txt === "trang chu" || txt === "home";
+  }
+
+  function sectionHasPlaylists(sec) {
+    if (!sec || !sec.querySelectorAll) return false;
+    const links = sec.querySelectorAll('a[href^="/feed/playlists"], a[href*="/playlist?list="]');
+    for (let i = 0; i < links.length; i++) {
+      if (isYtPlaylistHref(links[i].getAttribute("href"))) return true;
+    }
+    const entries = sec.querySelectorAll("ytd-guide-entry-renderer");
+    for (let i = 0; i < entries.length; i++) {
+      if (isYtPlaylistsEntry(entries[i])) return true;
+    }
+    return false;
+  }
+
+  function isYtYouUnwantedEntry(href, txt) {
+    const h = (href || "").toLowerCase();
+    if (
+      h.startsWith("/feed/you") ||
+      h.startsWith("/feed/history") ||
+      h.startsWith("/feed/downloads") ||
+      h.startsWith("/feed/courses") ||
+      h.startsWith("/feed/clips") ||
+      h.includes("studio.youtube.com") ||
+      /[?&]list=(wl|ll)(&|$)/i.test(h)
+    ) {
+      return true;
+    }
+    return (
+      txt === "ban" ||
+      txt === "you" ||
+      txt === "video da xem" ||
+      txt === "history" ||
+      txt === "video cua ban" ||
+      txt === "your videos" ||
+      txt === "xem sau" ||
+      txt === "watch later" ||
+      txt === "video da thich" ||
+      txt === "liked videos" ||
+      txt === "noi dung tai xuong" ||
+      txt === "downloads" ||
+      txt === "khoa hoc cua ban" ||
+      txt === "your courses" ||
+      txt === "doan video cua ban" ||
+      txt === "your clips"
+    );
+  }
+
   function tagYoutubeDom(ui, rules) {
     const sections = document.querySelectorAll("ytd-guide-section-renderer");
     for (let i = 0; i < sections.length; i++) {
@@ -568,9 +659,10 @@
       const hasHistoryOrWl = Boolean(sec.querySelector('a[href^="/feed/history"], a[href^="/playlist?list=WL"], a[href^="/feed/you"]'));
       const hasExploreLink = Boolean(sec.querySelector('a[href^="/feed/trending"], a[href^="/feed/explore"], a[href^="/gaming"], a[href^="/podcasts"]'));
       const hasMoreLink = Boolean(sec.querySelector('a[href^="/premium"], a[href*="music.youtube.com"], a[href*="tv.youtube.com"], a[href*="youtubekids.com"]'));
+      const keepForPlaylists = sectionHasPlaylists(sec);
 
       let hideRule = null;
-      if (ui.ytHideSubscriptions) {
+      if (ui.ytHideSubscriptions && !keepForPlaylists) {
         if (hasSubFeedLink ||
             titleNorm === "kenh dang ky" ||
             titleNorm === "subscriptions" ||
@@ -579,16 +671,21 @@
         }
       }
       if (!hideRule && ui.ytHideYouSection) {
-        if (hasHistoryOrWl || titleNorm === "ban" || titleNorm === "you") {
+        const isYouSection = hasHistoryOrWl || titleNorm === "ban" || titleNorm === "you";
+        if (isYouSection && !keepForPlaylists) {
           hideRule = "ytHideYouSection";
+        } else if (titleEl && (titleNorm === "ban" || titleNorm === "you")) {
+          markHidden(titleEl, true, "ytYouTitle");
         }
+      } else if (titleEl && titleEl.getAttribute("data-shield-rule") === "ytYouTitle") {
+        markHidden(titleEl, false);
       }
-      if (!hideRule && ui.ytHideExplore) {
+      if (!hideRule && ui.ytHideExplore && !keepForPlaylists) {
         if (hasExploreLink || titleNorm === "kham pha" || titleNorm === "explore") {
           hideRule = "ytHideExplore";
         }
       }
-      if (!hideRule && ui.ytHideMoreSection) {
+      if (!hideRule && ui.ytHideMoreSection && !keepForPlaylists) {
         if (hasMoreLink ||
             titleNorm === "khac" ||
             titleNorm === "dich vu khac cua youtube" ||
@@ -604,7 +701,7 @@
       }
     }
 
-    // Handle collapsible YouTube guide entries (Shorts / Bạn / Khác / Kênh đăng ký)
+    // Handle YouTube guide entries (Shorts / Bạn — keep Danh sách phát / Khác / Kênh đăng ký)
     const entries = document.querySelectorAll("ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer");
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
@@ -617,7 +714,7 @@
         hideEntry = true;
       } else if (ui.ytHideSubscriptions && (href.startsWith("/feed/subscriptions") || txt === "kenh dang ky" || txt === "subscriptions")) {
         hideEntry = true;
-      } else if (ui.ytHideYouSection && (href.startsWith("/feed/you") || href.startsWith("/feed/history") || href.startsWith("/playlist?list=WL") || txt === "ban" || txt === "you")) {
+      } else if (ui.ytHideYouSection && !isYtPlaylistsEntry(entry) && !isYtHomeEntry(entry) && isYtYouUnwantedEntry(href, txt)) {
         hideEntry = true;
       } else if (ui.ytHideMoreSection && (txt === "khac" || txt === "more from youtube")) {
         hideEntry = true;
@@ -632,20 +729,29 @@
       }
     }
 
-    // Also hide standalone collapsible sections (YouTube sometimes nests "Khác" / "Bạn" / "Kênh đăng ký" inside ytd-guide-collapsible-section-entry-renderer)
+    // Also hide standalone collapsible sections (keep You collapsible section when it contains Playlists)
     const collapsibles = document.querySelectorAll("ytd-guide-collapsible-section-entry-renderer");
     for (let i = 0; i < collapsibles.length; i++) {
       const col = collapsibles[i];
-      const headerTxt = normText(col.querySelector("#header-entry, #section-header")?.textContent || "");
+      const headerEl = col.querySelector("#header-entry, #section-header");
+      const headerTxt = normText(headerEl?.textContent || "");
       const hasSubChannels = col.querySelectorAll('a[href^="/@"], a[href^="/channel/"]').length >= 1;
       const hasHistory = Boolean(col.querySelector('a[href^="/feed/history"], a[href^="/playlist?list=WL"], a[href^="/feed/you"]'));
+      const keepForPlaylists = sectionHasPlaylists(col);
       let hideCol = false;
 
-      if (ui.ytHideSubscriptions && (headerTxt.includes("kenh dang ky") || headerTxt.includes("subscriptions") || (!hasHistory && hasSubChannels))) {
+      if (ui.ytHideSubscriptions && !keepForPlaylists && (headerTxt.includes("kenh dang ky") || headerTxt.includes("subscriptions") || (!hasHistory && hasSubChannels))) {
         hideCol = true;
       } else if (ui.ytHideYouSection && (hasHistory || headerTxt === "ban" || headerTxt === "you")) {
-        hideCol = true;
-      } else if (ui.ytHideMoreSection && (headerTxt.startsWith("khac") || headerTxt.startsWith("more from"))) {
+        if (!keepForPlaylists) {
+          hideCol = true;
+        } else if (headerEl) {
+          markHidden(headerEl, true, "ytYouHeader");
+        }
+      } else if (headerEl && headerEl.getAttribute("data-shield-rule") === "ytYouHeader") {
+        markHidden(headerEl, false);
+      }
+      if (!hideCol && ui.ytHideMoreSection && !keepForPlaylists && (headerTxt.startsWith("khac") || headerTxt.startsWith("more from"))) {
         hideCol = true;
       }
 
@@ -656,17 +762,23 @@
       }
     }
 
-    // Shorts lockup shelves on search / home / watch
+    // Shorts lockup shelves on search / home / watch (never hide ytd-item-section-renderer because
+    // YouTube Search wraps all 20 normal video results + a Shorts shelf inside the same section!)
     if (rules.blockYoutubeShorts) {
-      const shelves = document.querySelectorAll("ytd-rich-section-renderer, ytd-item-section-renderer, ytd-reel-shelf-renderer, grid-shelf-view-model");
+      const shelves = document.querySelectorAll("ytd-rich-section-renderer, ytd-reel-shelf-renderer, grid-shelf-view-model");
       for (let i = 0; i < shelves.length; i++) {
         const sh = shelves[i];
         const isShorts = sh.tagName === "YTD-REEL-SHELF-RENDERER" ||
-          Boolean(sh.querySelector('ytd-rich-shelf-renderer[is-shorts], ytm-shorts-lockup-view-model, ytd-reel-item-renderer'));
+          Boolean(sh.querySelector('ytd-rich-shelf-renderer[is-shorts], ytd-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-item-renderer'));
         if (isShorts) {
           markHidden(sh, true, "ytShortsShelf");
+        } else if (sh.getAttribute("data-shield-rule") === "ytShortsShelf") {
+          markHidden(sh, false);
         }
       }
+      // Clear any legacy tags on ytd-item-section-renderer if recycled during SPA navigation
+      const recycled = document.querySelectorAll('ytd-item-section-renderer[data-shield-rule="ytShortsShelf"]');
+      for (let i = 0; i < recycled.length; i++) markHidden(recycled[i], false);
     } else {
       const prev = document.querySelectorAll('[data-shield-rule="ytShortsShelf"]');
       for (let i = 0; i < prev.length; i++) markHidden(prev[i], false);
