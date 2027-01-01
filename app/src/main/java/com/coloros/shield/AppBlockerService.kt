@@ -1170,16 +1170,17 @@ class AppBlockerService : AccessibilityService() {
         ) {
             return false
         }
-        if (BlockerActivity.isActive) return false
+        if (overlayBlocker.isShowing() || isDismissingOverlay) return false
 
         // Mặc định bật sẵn (true) và không cần bất kỳ nhóm đang hoạt động hay Detox nào.
         if (!prefs.isUninstallGuardEnabled()) return false
 
         val nowMs = System.currentTimeMillis()
         val isEventCandidate = UninstallGuardHelper.isUninstallGuardCandidate(eventPkg)
+        val allowAndroidDialogEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && eventPkg == "android"
         // Bỏ qua ngay khi event đến từ ứng dụng không thuộc diện khóa chống gỡ (Facebook, TikTok, Smart Sidebar...)
         // để tránh gọi Accessibility IPC `windows`/`root` thừa trên luồng chính gây trễ bật màn che cửa sổ nổi.
-        if (!isEventCandidate && !eventPkg.isNullOrBlank()) {
+        if (!isEventCandidate && !eventPkg.isNullOrBlank() && !allowAndroidDialogEvent) {
             return false
         }
         if (!isEventCandidate && eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -1202,6 +1203,11 @@ class AppBlockerService : AccessibilityService() {
 
         val appName = getString(R.string.app_name)
         var matchedAction: UninstallGuardHelper.SelfGuardAction? = null
+        var matchedIsFloating = false
+        val (screenW, screenH) = getScreenSizePx()
+        val winBounds = Rect()
+        val textsByPkg = HashMap<String, MutableList<String>>(2)
+        val floatingByPkg = HashMap<String, Boolean>(2)
 
         val currentWindows = try {
             windows ?: emptyList()
@@ -1214,9 +1220,16 @@ class AppBlockerService : AccessibilityService() {
             try {
                 rootNode = window.root ?: continue
                 val winPkg = rootNode.packageName?.toString()
-                if (winPkg == packageName || !UninstallGuardHelper.isUninstallGuardCandidate(winPkg)) {
+                if (winPkg.isNullOrBlank() || winPkg == packageName || !UninstallGuardHelper.isUninstallGuardCandidate(winPkg)) {
                     continue
                 }
+                window.getBoundsInScreen(winBounds)
+                val isFloatingWin = FloatingWindowCloser.isLikelyFloatingWindowBounds(
+                    winBounds.left, winBounds.top, winBounds.right, winBounds.bottom,
+                    screenW, screenH
+                )
+                floatingByPkg[winPkg] = (floatingByPkg[winPkg] == true) || isFloatingWin
+
                 val collected = ArrayList<String>(24)
                 collectNodeTexts(rootNode, collected, maxNodes = 120, depth = 0, maxDepth = 12)
                 if (winPkg == eventPkg) {
@@ -1227,6 +1240,8 @@ class AppBlockerService : AccessibilityService() {
                     val desc = event.contentDescription?.toString()?.trim()
                     if (!desc.isNullOrEmpty()) collected.add(desc)
                 }
+                textsByPkg.getOrPut(winPkg) { ArrayList(32) }.addAll(collected)
+
                 val detected = UninstallGuardHelper.detectSelfGuardAction(
                     packageName = winPkg,
                     ownPackageName = packageName,
@@ -1235,12 +1250,31 @@ class AppBlockerService : AccessibilityService() {
                 )
                 if (detected != null) {
                     matchedAction = detected
+                    matchedIsFloating = isFloatingWin
                     break
                 }
             } catch (_: Throwable) {
                 // Bỏ qua lỗi đọc node tạm thời.
             } finally {
                 recycleNodeSafely(rootNode)
+            }
+        }
+
+        // ColorOS thường tách hộp thoại "Buộc dừng / Gỡ cài đặt" thành cửa sổ riêng không lặp lại tên app:
+        // gộp toàn bộ text của các cửa sổ cùng gói Cài đặt/Installer để bắt trúng hộp thoại.
+        if (matchedAction == null && textsByPkg.isNotEmpty()) {
+            for ((winPkg, mergedTexts) in textsByPkg) {
+                val detected = UninstallGuardHelper.detectSelfGuardAction(
+                    packageName = winPkg,
+                    ownPackageName = packageName,
+                    appName = appName,
+                    windowTexts = mergedTexts
+                )
+                if (detected != null) {
+                    matchedAction = detected
+                    matchedIsFloating = floatingByPkg[winPkg] == true
+                    break
+                }
             }
         }
 
@@ -1258,37 +1292,39 @@ class AppBlockerService : AccessibilityService() {
                 appName = appName,
                 windowTexts = eventTexts
             )
+            if (matchedAction != null && eventPkg != null) {
+                matchedIsFloating = floatingByPkg[eventPkg] == true
+            }
         }
 
         val action = matchedAction ?: return false
 
-        // Dùng thẳng màn hình chặn Cài đặt (BlockerActivity + overlay_blocker) + đẩy về Home.
-        performGlobalAction(GLOBAL_ACTION_HOME)
+        val (titleRes, msgRes, logLabel) = when (action) {
+            UninstallGuardHelper.SelfGuardAction.UNINSTALL_CONFIRM -> Triple(
+                R.string.self_block_title_uninstall,
+                R.string.self_block_message_uninstall,
+                "Chặn gỡ cài đặt ColorOS Shield"
+            )
+            UninstallGuardHelper.SelfGuardAction.FORCE_STOP_CONFIRM -> Triple(
+                R.string.self_block_title_force_stop,
+                R.string.self_block_message_force_stop,
+                "Chặn buộc dừng ColorOS Shield"
+            )
+            UninstallGuardHelper.SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM -> Triple(
+                R.string.self_block_title_accessibility,
+                R.string.self_block_message_accessibility,
+                "Chặn tắt Trợ năng ColorOS Shield"
+            )
+            UninstallGuardHelper.SelfGuardAction.APP_INFO_LOCK -> Triple(
+                R.string.self_block_title_app_info,
+                R.string.self_block_message_app_info,
+                "Chặn Thông tin ứng dụng ColorOS Shield"
+            )
+        }
 
-        if (nowMs - lastUninstallGuardUiMs >= UNINSTALL_GUARD_UI_COOLDOWN_MS) {
+        val shouldLog = nowMs - lastUninstallGuardUiMs >= UNINSTALL_GUARD_UI_COOLDOWN_MS
+        if (shouldLog) {
             lastUninstallGuardUiMs = nowMs
-            val (titleRes, msgRes, logLabel) = when (action) {
-                UninstallGuardHelper.SelfGuardAction.UNINSTALL_CONFIRM -> Triple(
-                    R.string.self_block_title_uninstall,
-                    R.string.self_block_message_uninstall,
-                    "Chặn gỡ cài đặt ColorOS Shield"
-                )
-                UninstallGuardHelper.SelfGuardAction.FORCE_STOP_CONFIRM -> Triple(
-                    R.string.self_block_title_force_stop,
-                    R.string.self_block_message_force_stop,
-                    "Chặn buộc dừng ColorOS Shield"
-                )
-                UninstallGuardHelper.SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM -> Triple(
-                    R.string.self_block_title_accessibility,
-                    R.string.self_block_message_accessibility,
-                    "Chặn tắt Trợ năng ColorOS Shield"
-                )
-                UninstallGuardHelper.SelfGuardAction.APP_INFO_LOCK -> Triple(
-                    R.string.self_block_title_app_info,
-                    R.string.self_block_message_app_info,
-                    "Chặn Thông tin ứng dụng ColorOS Shield"
-                )
-            }
             prefs.recordLogEvent(
                 type = "BLOCK",
                 packageName = packageName,
@@ -1296,6 +1332,49 @@ class AppBlockerService : AccessibilityService() {
                 minutes = 0,
                 nowMs = nowMs
             )
+        }
+
+        // BẮT BUỘC bọc bằng TYPE_ACCESSIBILITY_OVERLAY trước (đặc biệt khi Thông tin ứng dụng / hộp thoại
+        // Buộc dừng mở ở cửa sổ nổi ColorOS): không bị HIDE_OVERLAY_WINDOWS ẩn và nằm ĐÈ LÊN cửa sổ nổi.
+        // BlockerActivity chỉ chạy phía sau cửa sổ nổi nên không thể che được.
+        val selfLaunchData = OverlayLaunchData(
+            packageName = packageName,
+            appLabel = getString(titleRes),
+            pauseSeconds = 0,
+            opensToday = 0,
+            maxDailyOpens = 0,
+            minutesUsedToday = 0,
+            maxDailyMinutes = 0,
+            maxGrantableMinutes = 0,
+            unlockAllowed = false,
+            statusMessage = getString(msgRes),
+            promptText = "",
+            turnBacksToday = prefs.getTodayTurnBacks(),
+            isPreviewMode = false,
+            groupName = "",
+            showDailyQuota = false,
+            floatingWindowNote = if (matchedIsFloating) {
+                getString(R.string.overlay_floating_close_manual_note)
+            } else {
+                ""
+            }
+        )
+        val shown = overlayBlocker.show(selfLaunchData)
+        if (shown) {
+            lastOverlayWasFloating = matchedIsFloating
+            overlayDismissUsesBack = false
+            cancelPendingScan()
+            cancelFloatingOpenProbe()
+            mainHandler.removeCallbacks(floatingSecondRecheckRunnable)
+            if (!matchedIsFloating) {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+            return true
+        }
+
+        // Dự phòng nếu WindowManager từ chối lớp phủ
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        if (shouldLog) {
             BlockerActivity.launchSelfSettingsBlock(
                 context = this,
                 targetLabel = getString(titleRes),

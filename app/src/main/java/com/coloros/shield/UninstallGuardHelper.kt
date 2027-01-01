@@ -102,6 +102,10 @@ object UninstallGuardHelper {
 
     private val FORCE_STOP_CONFIRM_PHRASES = listOf(
         "neu ban buoc dung",
+        "bi buoc dung",
+        "buoc dung lai",
+        "co the xay ra loi",
+        "xay ra loi",
         "co the gay ra hanh vi",
         "co the gay loi",
         "gay ra loi",

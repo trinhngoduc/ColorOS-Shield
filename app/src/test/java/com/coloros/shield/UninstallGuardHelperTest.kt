@@ -160,6 +160,23 @@ class UninstallGuardHelperTest {
             )
         )
 
+        // Exact ColorOS floating App Info Force Stop dialog phrasing -> FORCE_STOP_CONFIRM
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.FORCE_STOP_CONFIRM,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.appdetail",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "Thông tin ứng dụng",
+                    "ColorOS Shield",
+                    "Có thể xảy ra lỗi nếu một ứng dụng bị buộc dừng lại.",
+                    "Hủy",
+                    "Buộc dừng"
+                )
+            )
+        )
+
         // Force Stop dialog for another app -> null
         assertEquals(
             null,
