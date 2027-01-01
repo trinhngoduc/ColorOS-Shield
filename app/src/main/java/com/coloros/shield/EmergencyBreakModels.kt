@@ -21,7 +21,7 @@ data class EmergencyBreakConfig(
         )
     }
 
-    fun toJsonString(): String {
+    fun toJsonObject(): JSONObject {
         val safe = normalized()
         return JSONObject().apply {
             put("enabled", safe.enabled)
@@ -32,8 +32,10 @@ data class EmergencyBreakConfig(
             put("requireFriction", safe.requireFriction)
             put("allowDuringStrict", safe.allowDuringStrict)
             put("allowDuringDetox", safe.allowDuringDetox)
-        }.toString()
+        }
     }
+
+    fun toJsonString(): String = toJsonObject().toString()
 
     companion object {
         const val DEFAULT_MAX_DAILY_MINUTES = 5
@@ -46,26 +48,40 @@ data class EmergencyBreakConfig(
         const val MAX_BREAKS_PER_DAY_LIMIT = 50
         const val MAX_COOLDOWN_MINUTES_LIMIT = 240
 
+        fun fromJsonObject(obj: JSONObject?): EmergencyBreakConfig {
+            if (obj == null) return EmergencyBreakConfig()
+            return EmergencyBreakConfig(
+                enabled = obj.optBoolean("enabled", true),
+                maxDailyMinutes = obj.optInt("maxDailyMinutes", DEFAULT_MAX_DAILY_MINUTES),
+                maxPerBreakMinutes = obj.optInt("maxPerBreakMinutes", DEFAULT_MAX_PER_BREAK_MINUTES),
+                maxBreaksPerDay = obj.optInt("maxBreaksPerDay", DEFAULT_MAX_BREAKS_PER_DAY),
+                cooldownMinutes = obj.optInt("cooldownMinutes", DEFAULT_COOLDOWN_MINUTES),
+                requireFriction = obj.optBoolean("requireFriction", false),
+                allowDuringStrict = obj.optBoolean("allowDuringStrict", true),
+                allowDuringDetox = obj.optBoolean("allowDuringDetox", false)
+            ).normalized()
+        }
+
         fun fromJsonString(raw: String?): EmergencyBreakConfig {
             if (raw.isNullOrBlank()) return EmergencyBreakConfig()
             return try {
-                val obj = JSONObject(raw)
-                EmergencyBreakConfig(
-                    enabled = obj.optBoolean("enabled", true),
-                    maxDailyMinutes = obj.optInt("maxDailyMinutes", DEFAULT_MAX_DAILY_MINUTES),
-                    maxPerBreakMinutes = obj.optInt("maxPerBreakMinutes", DEFAULT_MAX_PER_BREAK_MINUTES),
-                    maxBreaksPerDay = obj.optInt("maxBreaksPerDay", DEFAULT_MAX_BREAKS_PER_DAY),
-                    cooldownMinutes = obj.optInt("cooldownMinutes", DEFAULT_COOLDOWN_MINUTES),
-                    requireFriction = obj.optBoolean("requireFriction", false),
-                    allowDuringStrict = obj.optBoolean("allowDuringStrict", true),
-                    allowDuringDetox = obj.optBoolean("allowDuringDetox", false)
-                ).normalized()
+                fromJsonObject(JSONObject(raw))
             } catch (_: Exception) {
                 EmergencyBreakConfig()
             }
         }
     }
 }
+
+data class EmergencyBreakRuntimeState(
+    val dateKey: String = "",
+    val usedCountToday: Int = 0,
+    val usedMinutesToday: Int = 0,
+    val activeUntilMs: Long = 0L,
+    val startedAtMs: Long = 0L,
+    val activeMinutes: Int = 0,
+    val lastEndedMs: Long = 0L
+)
 
 data class EmergencyBreakEligibility(
     val allowed: Boolean,
@@ -75,8 +91,9 @@ data class EmergencyBreakEligibility(
     val remainingDailyMinutes: Int?, // null = unlimited
     val remainingBreaksToday: Int?,  // null = unlimited
     val maxGrantableMinutes: Int,
-    val reason: String = "",
-    val partialScopeNote: String = ""
+    val usedCountToday: Int = 0,
+    val usedMinutesToday: Int = 0,
+    val reason: String = ""
 )
 
 object EmergencyBreakLogic {
@@ -104,6 +121,30 @@ object EmergencyBreakLogic {
         return (cooldownMs - elapsed).coerceAtLeast(0L)
     }
 
+    fun evaluateForGroup(
+        config: EmergencyBreakConfig,
+        state: EmergencyBreakRuntimeState,
+        todayDateKey: String,
+        nowMs: Long,
+        groupEnabled: Boolean = true,
+        isGroupDetoxActive: Boolean = false,
+        isGroupStrictScheduleActive: Boolean = false
+    ): EmergencyBreakEligibility {
+        val usedCount = if (state.dateKey == todayDateKey) state.usedCountToday.coerceAtLeast(0) else 0
+        val usedMinutes = if (state.dateKey == todayDateKey) state.usedMinutesToday.coerceAtLeast(0) else 0
+        return evaluateEligibility(
+            config = config,
+            activeUntilMs = state.activeUntilMs,
+            usedCountToday = usedCount,
+            usedMinutesToday = usedMinutes,
+            storedLastEndedMs = state.lastEndedMs,
+            nowMs = nowMs,
+            groupEnabled = groupEnabled,
+            isGroupDetoxActive = isGroupDetoxActive,
+            isGroupStrictScheduleActive = isGroupStrictScheduleActive
+        )
+    }
+
     fun evaluateEligibility(
         config: EmergencyBreakConfig,
         activeUntilMs: Long,
@@ -111,9 +152,9 @@ object EmergencyBreakLogic {
         usedMinutesToday: Int,
         storedLastEndedMs: Long,
         nowMs: Long,
-        hasActiveDetoxGroup: Boolean = false,
-        hasActiveStrictGroup: Boolean = false,
-        hasActivePausableGroup: Boolean = true
+        groupEnabled: Boolean = true,
+        isGroupDetoxActive: Boolean = false,
+        isGroupStrictScheduleActive: Boolean = false
     ): EmergencyBreakEligibility {
         val safeCfg = config.normalized()
         val safeUsedCount = usedCountToday.coerceAtLeast(0)
@@ -143,7 +184,24 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = remDailyMinutes,
                 remainingBreaksToday = remBreaks,
                 maxGrantableMinutes = 0,
-                reason = "Tính năng Nghỉ khẩn cấp đang tắt."
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Nghỉ khẩn cấp đang tắt cho nhóm này."
+            )
+        }
+
+        if (!groupEnabled && !isGroupDetoxActive) {
+            return EmergencyBreakEligibility(
+                allowed = false,
+                isActiveNow = false,
+                activeRemainingMs = 0L,
+                cooldownRemainingMs = cooldownRemainingMs,
+                remainingDailyMinutes = remDailyMinutes,
+                remainingBreaksToday = remBreaks,
+                maxGrantableMinutes = 0,
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Nhóm này đang tắt — không cần nghỉ khẩn cấp."
             )
         }
 
@@ -156,7 +214,9 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = remDailyMinutes,
                 remainingBreaksToday = remBreaks,
                 maxGrantableMinutes = 0,
-                reason = "Đang trong lượt nghỉ khẩn cấp (còn ${ScreenZenLogic.formatCountdown(activeRemainingMs)})."
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Đang nghỉ khẩn cấp (còn ${ScreenZenLogic.formatCountdown(activeRemainingMs)})."
             )
         }
 
@@ -169,6 +229,8 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = remDailyMinutes,
                 remainingBreaksToday = remBreaks,
                 maxGrantableMinutes = 0,
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
                 reason = "Chờ thêm ${ScreenZenLogic.formatCountdown(cooldownRemainingMs)} để tránh nghỉ liên tiếp."
             )
         }
@@ -182,7 +244,9 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = remDailyMinutes,
                 remainingBreaksToday = 0,
                 maxGrantableMinutes = 0,
-                reason = "Đã dùng hết $safeUsedCount/${safeCfg.maxBreaksPerDay} lần nghỉ khẩn cấp hôm nay."
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Đã dùng hết $safeUsedCount/${safeCfg.maxBreaksPerDay} lần hôm nay."
             )
         }
 
@@ -195,17 +259,13 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = 0,
                 remainingBreaksToday = remBreaks,
                 maxGrantableMinutes = 0,
-                reason = "Đã dùng hết $safeUsedMinutes/${safeCfg.maxDailyMinutes} phút nghỉ khẩn cấp hôm nay."
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Đã dùng hết $safeUsedMinutes/${safeCfg.maxDailyMinutes} phút hôm nay."
             )
         }
 
-        val blockedByDetox = hasActiveDetoxGroup && !safeCfg.allowDuringDetox
-        val blockedByStrict = hasActiveStrictGroup && !safeCfg.allowDuringStrict
-        val canPauseSomething = hasActivePausableGroup ||
-            (hasActiveDetoxGroup && safeCfg.allowDuringDetox) ||
-            (hasActiveStrictGroup && safeCfg.allowDuringStrict)
-
-        if (!canPauseSomething && blockedByDetox) {
+        if (isGroupDetoxActive && !safeCfg.allowDuringDetox) {
             return EmergencyBreakEligibility(
                 allowed = false,
                 isActiveNow = false,
@@ -214,11 +274,13 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = remDailyMinutes,
                 remainingBreaksToday = remBreaks,
                 maxGrantableMinutes = 0,
-                reason = "Đang Detox khóa cứng — tùy chọn vượt Detox đang tắt."
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Nhóm đang Detox khóa cứng — tùy chọn vượt Detox đang tắt."
             )
         }
 
-        if (!canPauseSomething && blockedByStrict) {
+        if (isGroupStrictScheduleActive && !safeCfg.allowDuringStrict) {
             return EmergencyBreakEligibility(
                 allowed = false,
                 isActiveNow = false,
@@ -227,7 +289,9 @@ object EmergencyBreakLogic {
                 remainingDailyMinutes = remDailyMinutes,
                 remainingBreaksToday = remBreaks,
                 maxGrantableMinutes = 0,
-                reason = "Đang trong khung khóa cứng — tùy chọn vượt khóa cứng đang tắt."
+                usedCountToday = safeUsedCount,
+                usedMinutesToday = safeUsedMinutes,
+                reason = "Nhóm đang khóa cứng theo lịch — tùy chọn vượt khóa cứng đang tắt."
             )
         }
 
@@ -237,16 +301,6 @@ object EmergencyBreakLogic {
             safeCfg.maxPerBreakMinutes
         }.coerceAtLeast(1)
 
-        val partialNote = when {
-            blockedByDetox && blockedByStrict ->
-                "Lưu ý: Các nhóm đang Detox hoặc khóa cứng theo lịch vẫn sẽ giữ khóa."
-            blockedByDetox ->
-                "Lưu ý: Các nhóm đang Detox vẫn sẽ giữ khóa."
-            blockedByStrict ->
-                "Lưu ý: Các nhóm đang khóa cứng theo lịch vẫn sẽ giữ khóa."
-            else -> ""
-        }
-
         return EmergencyBreakEligibility(
             allowed = true,
             isActiveNow = false,
@@ -255,7 +309,8 @@ object EmergencyBreakLogic {
             remainingDailyMinutes = remDailyMinutes,
             remainingBreaksToday = remBreaks,
             maxGrantableMinutes = maxGrantable,
-            partialScopeNote = partialNote
+            usedCountToday = safeUsedCount,
+            usedMinutesToday = safeUsedMinutes
         )
     }
 
@@ -316,7 +371,7 @@ object EmergencyBreakLogic {
             reasons.add("Tắt yêu cầu Khóa ma sát trước khi nghỉ")
         }
         if (!o.allowDuringStrict && n.allowDuringStrict) {
-            reasons.add("Cho phép nghỉ khi đang khóa cứng theo lịch")
+            reasons.add("Cho phép nghỉ khi khóa cứng theo lịch")
         }
         if (!o.allowDuringDetox && n.allowDuringDetox) {
             reasons.add("Cho phép nghỉ khi đang Detox")
@@ -331,16 +386,16 @@ object EmergencyBreakLogic {
         if (maxGrantableMinutes !in filtered) {
             filtered.add(maxGrantableMinutes)
         }
-        return filtered.distinct().sorted().take(5)
+        return filtered.distinct().sorted().take(4)
     }
 
     fun summarizeConfig(config: EmergencyBreakConfig): String {
         val safe = config.normalized()
-        if (!safe.enabled) return "Đang tắt tính năng Nghỉ khẩn cấp."
-        val dailyText = if (safe.maxDailyMinutes > 0) "${safe.maxDailyMinutes}p/ngày" else "không giới hạn/ngày"
+        if (!safe.enabled) return "Đang tắt cho nhóm này."
+        val dailyText = if (safe.maxDailyMinutes > 0) "${safe.maxDailyMinutes}p/ngày" else "∞ phút/ngày"
         val perText = "tối đa ${safe.maxPerBreakMinutes}p/lần"
         val countText = if (safe.maxBreaksPerDay > 0) " · ${safe.maxBreaksPerDay} lần/ngày" else ""
-        val cooldownText = if (safe.cooldownMinutes > 0) " · nghỉ ${safe.cooldownMinutes}p giữa 2 lần" else " · không chờ giữa 2 lần"
+        val cooldownText = if (safe.cooldownMinutes > 0) " · chờ ${safe.cooldownMinutes}p" else " · không chờ"
         return "$dailyText · $perText$countText$cooldownText"
     }
 }

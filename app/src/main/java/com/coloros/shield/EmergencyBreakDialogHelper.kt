@@ -1,7 +1,10 @@
 package com.coloros.shield
 
 import android.content.Context
-import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
@@ -18,35 +21,38 @@ object EmergencyBreakDialogHelper {
     fun showStartDialog(
         context: Context,
         prefs: PrefsManager,
+        group: AppGroup,
         onDurationChosen: (minutes: Int, config: EmergencyBreakConfig) -> Unit
     ) {
         val nowMs = System.currentTimeMillis()
-        prefs.clearExpiredEmergencyBreak(nowMs)
-        val cfg = prefs.getEmergencyBreakConfig()
-        val status = prefs.getEmergencyBreakEligibility(nowMs)
+        prefs.clearExpiredEmergencyBreaks(nowMs)
+        val cfg = group.emergencyBreak.normalized()
+        val status = prefs.getGroupEmergencyBreakEligibility(group, nowMs)
         if (!status.allowed) {
             Toast.makeText(context, status.reason, Toast.LENGTH_LONG).show()
             return
         }
 
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_emergency_break_start, null)
+        val tvGroupName = view.findViewById<TextView>(R.id.tvEmergencyStartGroupName)
+        val btnClose = view.findViewById<TextView>(R.id.btnEmergencyStartClose)
         val tvSummary = view.findViewById<TextView>(R.id.tvEmergencyStartSummary)
-        val tvPartialNote = view.findViewById<TextView>(R.id.tvEmergencyStartPartialNote)
         val chipsRow = view.findViewById<LinearLayout>(R.id.emergencyQuickChipsRow)
         val etMinutes = view.findViewById<EditText>(R.id.etEmergencyCustomMinutes)
         val tvError = view.findViewById<TextView>(R.id.tvEmergencyStartError)
         val btnCancel = view.findViewById<MaterialButton>(R.id.btnEmergencyStartCancel)
         val btnConfirm = view.findViewById<MaterialButton>(R.id.btnEmergencyStartConfirm)
 
+        tvGroupName.text = "Chỉ tạm mở nhóm: ${group.name}"
+
         val remDailyText = status.remainingDailyMinutes?.let { "Còn ${it}p hôm nay" } ?: "Không giới hạn phút/ngày"
         val remCountText = status.remainingBreaksToday?.let { " · còn $it lần" } ?: ""
-        val frictionText = if (cfg.requireFriction) "\nSau khi bấm, bạn sẽ qua bước Khóa ma sát trước khi bắt đầu." else ""
-        tvSummary.text = "$remDailyText$remCountText · tối đa ${status.maxGrantableMinutes}p cho lần này.$frictionText"
-
-        if (status.partialScopeNote.isNotBlank()) {
-            tvPartialNote.visibility = View.VISIBLE
-            tvPartialNote.text = status.partialScopeNote
+        val frictionText = if (cfg.requireFriction) {
+            "\nSau khi bấm, bạn sẽ qua bước Khóa ma sát của nhóm trước khi bắt đầu."
+        } else {
+            ""
         }
+        tvSummary.text = "$remDailyText$remCountText · tối đa ${status.maxGrantableMinutes}p cho lần này.$frictionText"
 
         val quickOptions = EmergencyBreakLogic.suggestQuickDurations(status.maxGrantableMinutes)
         val density = context.resources.displayMetrics.density
@@ -54,67 +60,86 @@ object EmergencyBreakDialogHelper {
         etMinutes.setText(selectedMinutes.toString())
         etMinutes.setSelection(etMinutes.text.length)
 
-        val chipButtons = mutableListOf<Pair<Int, MaterialButton>>()
+        val chipViews = mutableListOf<Pair<Int, TextView>>()
         fun styleChips() {
-            for ((value, btn) in chipButtons) {
+            for ((value, chip) in chipViews) {
                 val active = value == selectedMinutes
-                btn.backgroundTintList = ColorStateList.valueOf(
-                    ContextCompat.getColor(
-                        context,
-                        if (active) R.color.status_warning else R.color.card_bg
+                chip.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 12f * density
+                    setColor(
+                        ContextCompat.getColor(
+                            context,
+                            if (active) R.color.status_warning else R.color.card_bg
+                        )
                     )
-                )
-                btn.setTextColor(
+                    setStroke(
+                        (if (active) 0 else 1 * density).toInt().coerceAtLeast(if (active) 0 else 1),
+                        ContextCompat.getColor(
+                            context,
+                            if (active) R.color.status_warning else R.color.divider_color
+                        )
+                    )
+                }
+                chip.setTextColor(
                     ContextCompat.getColor(
                         context,
                         if (active) R.color.card_bg else R.color.text_primary
                     )
                 )
-                btn.strokeColor = ColorStateList.valueOf(
-                    ContextCompat.getColor(
-                        context,
-                        if (active) R.color.status_warning else R.color.divider_soft
-                    )
-                )
             }
         }
 
-        quickOptions.forEachIndexed { idx, mins ->
-            val chip = MaterialButton(
-                context,
-                null,
-                com.google.android.material.R.attr.materialButtonOutlinedStyle
-            ).apply {
-                text = "${mins}p"
-                isAllCaps = false
-                textSize = 12.5f
-                insetTop = 0
-                insetBottom = 0
-                minimumWidth = 0
-                minWidth = 0
-                minimumHeight = 0
-                minHeight = (38 * density).toInt()
-                cornerRadius = (10 * density).toInt()
-                val lp = LinearLayout.LayoutParams(0, (38 * density).toInt(), 1f)
-                if (idx > 0) lp.marginStart = (6 * density).toInt()
-                layoutParams = lp
-                setOnClickListener {
-                    selectedMinutes = mins
-                    etMinutes.setText(mins.toString())
-                    etMinutes.setSelection(etMinutes.text.length)
-                    tvError.visibility = View.GONE
+        if (quickOptions.isEmpty()) {
+            chipsRow.visibility = View.GONE
+        } else {
+            quickOptions.forEachIndexed { idx, mins ->
+                val chip = TextView(context).apply {
+                    text = "${mins}p"
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                    textSize = 13.5f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    isClickable = true
+                    isFocusable = true
+                    val lp = LinearLayout.LayoutParams(0, (42 * density).toInt(), 1f)
+                    if (idx > 0) lp.marginStart = (6 * density).toInt()
+                    layoutParams = lp
+                    setOnClickListener {
+                        selectedMinutes = mins
+                        etMinutes.setText(mins.toString())
+                        etMinutes.setSelection(etMinutes.text.length)
+                        tvError.visibility = View.GONE
+                        styleChips()
+                    }
+                }
+                chipViews.add(mins to chip)
+                chipsRow.addView(chip)
+            }
+            styleChips()
+        }
+
+        etMinutes.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val parsed = s?.toString()?.trim()?.toIntOrNull()
+                if (parsed != selectedMinutes) {
+                    selectedMinutes = parsed ?: -1
                     styleChips()
                 }
+                if (tvError.visibility == View.VISIBLE) {
+                    tvError.visibility = View.GONE
+                }
             }
-            chipButtons.add(mins to chip)
-            chipsRow.addView(chip)
-        }
-        styleChips()
+        })
 
         val dialog = MaterialAlertDialogBuilder(context)
             .setView(view)
             .create()
 
+        btnClose.setOnClickListener { dialog.dismiss() }
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnConfirm.setOnClickListener {
             val raw = etMinutes.text?.toString()?.trim()?.toIntOrNull()
@@ -140,11 +165,14 @@ object EmergencyBreakDialogHelper {
 
     fun showConfigDialog(
         context: Context,
-        prefs: PrefsManager,
+        groupName: String,
+        oldCfg: EmergencyBreakConfig,
         onSaveRequested: (oldCfg: EmergencyBreakConfig, newCfg: EmergencyBreakConfig) -> Unit
     ) {
-        val oldCfg = prefs.getEmergencyBreakConfig()
+        val normalizedOld = oldCfg.normalized()
         val view = LayoutInflater.from(context).inflate(R.layout.dialog_emergency_break_config, null)
+        val tvGroupName = view.findViewById<TextView>(R.id.tvEmergencyConfigGroupName)
+        val btnClose = view.findViewById<TextView>(R.id.btnEmergencyConfigClose)
         val switchEnabled = view.findViewById<MaterialSwitch>(R.id.switchEmergencyEnabled)
         val etDailyMin = view.findViewById<EditText>(R.id.etEmergencyDailyMinutes)
         val etPerBreakMin = view.findViewById<EditText>(R.id.etEmergencyPerBreakMinutes)
@@ -157,19 +185,35 @@ object EmergencyBreakDialogHelper {
         val btnCancel = view.findViewById<MaterialButton>(R.id.btnEmergencyConfigCancel)
         val btnSave = view.findViewById<MaterialButton>(R.id.btnEmergencyConfigSave)
 
-        switchEnabled.isChecked = oldCfg.enabled
-        etDailyMin.setText(oldCfg.maxDailyMinutes.toString())
-        etPerBreakMin.setText(oldCfg.maxPerBreakMinutes.toString())
-        etMaxBreaks.setText(oldCfg.maxBreaksPerDay.toString())
-        etCooldownMin.setText(oldCfg.cooldownMinutes.toString())
-        switchFriction.isChecked = oldCfg.requireFriction
-        switchAllowStrict.isChecked = oldCfg.allowDuringStrict
-        switchAllowDetox.isChecked = oldCfg.allowDuringDetox
+        tvGroupName.text = "Nhóm: $groupName"
+        switchEnabled.isChecked = normalizedOld.enabled
+        etDailyMin.setText(normalizedOld.maxDailyMinutes.toString())
+        etPerBreakMin.setText(normalizedOld.maxPerBreakMinutes.toString())
+        etMaxBreaks.setText(normalizedOld.maxBreaksPerDay.toString())
+        etCooldownMin.setText(normalizedOld.cooldownMinutes.toString())
+        switchFriction.isChecked = normalizedOld.requireFriction
+        switchAllowStrict.isChecked = normalizedOld.allowDuringStrict
+        switchAllowDetox.isChecked = normalizedOld.allowDuringDetox
+
+        val clearErrorWatcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                if (tvError.visibility == View.VISIBLE) {
+                    tvError.visibility = View.GONE
+                }
+            }
+        }
+        etDailyMin.addTextChangedListener(clearErrorWatcher)
+        etPerBreakMin.addTextChangedListener(clearErrorWatcher)
+        etMaxBreaks.addTextChangedListener(clearErrorWatcher)
+        etCooldownMin.addTextChangedListener(clearErrorWatcher)
 
         val dialog = MaterialAlertDialogBuilder(context)
             .setView(view)
             .create()
 
+        btnClose.setOnClickListener { dialog.dismiss() }
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnSave.setOnClickListener {
             val dailyMin = etDailyMin.text?.toString()?.trim()?.toIntOrNull()
@@ -210,7 +254,7 @@ object EmergencyBreakDialogHelper {
             ).normalized()
 
             dialog.dismiss()
-            onSaveRequested(oldCfg, newCfg)
+            onSaveRequested(normalizedOld, newCfg)
         }
 
         dialog.show()

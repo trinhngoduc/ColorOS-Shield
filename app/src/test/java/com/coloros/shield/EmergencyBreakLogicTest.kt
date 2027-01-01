@@ -162,34 +162,48 @@ class EmergencyBreakLogicTest {
     }
 
     @Test
-    fun detoxAndStrictRulesRespectToggles() {
+    fun detoxAndStrictRulesRespectPerGroupToggles() {
         val detoxLockedCfg = EmergencyBreakConfig(allowDuringDetox = false, allowDuringStrict = false)
-        val onlyDetox = EmergencyBreakLogic.evaluateEligibility(
+        val blockedByDetox = EmergencyBreakLogic.evaluateEligibility(
             config = detoxLockedCfg,
             activeUntilMs = 0L,
             usedCountToday = 0,
             usedMinutesToday = 0,
             storedLastEndedMs = 0L,
             nowMs = baseNow,
-            hasActiveDetoxGroup = true,
-            hasActiveStrictGroup = false,
-            hasActivePausableGroup = false
+            groupEnabled = true,
+            isGroupDetoxActive = true,
+            isGroupStrictScheduleActive = false
         )
-        assertFalse(onlyDetox.allowed)
+        assertFalse(blockedByDetox.allowed)
+        assertTrue(blockedByDetox.reason.contains("Detox"))
 
-        val detoxPlusMindful = EmergencyBreakLogic.evaluateEligibility(
+        val blockedByStrict = EmergencyBreakLogic.evaluateEligibility(
             config = detoxLockedCfg,
             activeUntilMs = 0L,
             usedCountToday = 0,
             usedMinutesToday = 0,
             storedLastEndedMs = 0L,
             nowMs = baseNow,
-            hasActiveDetoxGroup = true,
-            hasActiveStrictGroup = false,
-            hasActivePausableGroup = true
+            groupEnabled = true,
+            isGroupDetoxActive = false,
+            isGroupStrictScheduleActive = true
         )
-        assertTrue(detoxPlusMindful.allowed)
-        assertTrue(detoxPlusMindful.partialScopeNote.contains("Detox"))
+        assertFalse(blockedByStrict.allowed)
+        assertTrue(blockedByStrict.reason.contains("khóa cứng"))
+
+        val disabledGroup = EmergencyBreakLogic.evaluateEligibility(
+            config = EmergencyBreakConfig(),
+            activeUntilMs = 0L,
+            usedCountToday = 0,
+            usedMinutesToday = 0,
+            storedLastEndedMs = 0L,
+            nowMs = baseNow,
+            groupEnabled = false,
+            isGroupDetoxActive = false,
+            isGroupStrictScheduleActive = false
+        )
+        assertFalse(disabledGroup.allowed)
 
         assertFalse(EmergencyBreakLogic.isGroupExemptDuringBreak(detoxLockedCfg, isDetoxActive = true, isStrictScheduleActive = false))
         assertFalse(EmergencyBreakLogic.isGroupExemptDuringBreak(detoxLockedCfg, isDetoxActive = false, isStrictScheduleActive = true))
@@ -197,6 +211,32 @@ class EmergencyBreakLogicTest {
 
         val allowAllCfg = EmergencyBreakConfig(allowDuringDetox = true, allowDuringStrict = true)
         assertTrue(EmergencyBreakLogic.isGroupExemptDuringBreak(allowAllCfg, isDetoxActive = true, isStrictScheduleActive = true))
+    }
+
+    @Test
+    fun evaluateForGroupResetsUsageOnNewDayAndCapsQuickChipsAtFour() {
+        val cfg = EmergencyBreakConfig(maxDailyMinutes = 5, maxPerBreakMinutes = 5, cooldownMinutes = 0)
+        val exhaustedYesterday = EmergencyBreakRuntimeState(
+            dateKey = "2026-05-01",
+            usedCountToday = 3,
+            usedMinutesToday = 5,
+            lastEndedMs = baseNow - 3 * 3_600_000L
+        )
+        val todayStatus = EmergencyBreakLogic.evaluateForGroup(
+            config = cfg,
+            state = exhaustedYesterday,
+            todayDateKey = "2026-05-02",
+            nowMs = baseNow,
+            groupEnabled = true
+        )
+        assertTrue(todayStatus.allowed)
+        assertEquals(0, todayStatus.usedCountToday)
+        assertEquals(0, todayStatus.usedMinutesToday)
+        assertEquals(5, todayStatus.maxGrantableMinutes)
+
+        assertTrue(EmergencyBreakLogic.suggestQuickDurations(30).size <= 4)
+        assertTrue(EmergencyBreakLogic.suggestQuickDurations(120).size <= 4)
+        assertEquals(listOf(1, 2, 3, 5), EmergencyBreakLogic.suggestQuickDurations(5))
     }
 
     @Test

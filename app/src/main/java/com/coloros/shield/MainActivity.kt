@@ -131,11 +131,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClearHistory: MaterialButton
     private lateinit var historyContainer: LinearLayout
     private lateinit var tvHistoryEmpty: TextView
-    private lateinit var tvEmergencyBreakBadge: TextView
-    private lateinit var tvEmergencyBreakRules: TextView
-    private lateinit var tvEmergencyBreakStatus: TextView
-    private lateinit var btnEmergencyBreakAction: MaterialButton
-    private lateinit var btnEmergencyBreakConfig: MaterialButton
     private lateinit var btnRequestSnooze15m: MaterialButton
     private lateinit var btnRequestDisableAll: MaterialButton
 
@@ -209,7 +204,6 @@ class MainActivity : AppCompatActivity() {
     private val liveTickerRunnable = object : Runnable {
         override fun run() {
             refreshOverviewStatus()
-            refreshEmergencyBreakCard()
             refreshActiveSessions()
             updateKpiStats()
             uiHandler.postDelayed(this, 1000L)
@@ -393,11 +387,6 @@ class MainActivity : AppCompatActivity() {
         btnClearHistory = findViewById(R.id.btnClearHistory)
         historyContainer = findViewById(R.id.historyContainer)
         tvHistoryEmpty = findViewById(R.id.tvHistoryEmpty)
-        tvEmergencyBreakBadge = findViewById(R.id.tvEmergencyBreakBadge)
-        tvEmergencyBreakRules = findViewById(R.id.tvEmergencyBreakRules)
-        tvEmergencyBreakStatus = findViewById(R.id.tvEmergencyBreakStatus)
-        btnEmergencyBreakAction = findViewById(R.id.btnEmergencyBreakAction)
-        btnEmergencyBreakConfig = findViewById(R.id.btnEmergencyBreakConfig)
         btnRequestSnooze15m = findViewById(R.id.btnRequestSnooze15m)
         btnRequestDisableAll = findViewById(R.id.btnRequestDisableAll)
     }
@@ -425,23 +414,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupOverviewTab() {
         btnQuickEnableProtection.setOnClickListener {
-            if (prefs.isEmergencyBreakActiveNow()) {
-                val refund = prefs.endEmergencyBreakEarly()
-                refreshOverviewStatus()
-                refreshEmergencyBreakCard()
-                refreshHistoryList()
-                val msg = if (refund > 0) {
-                    getString(R.string.emergency_toast_ended_refund, refund)
-                } else {
-                    getString(R.string.emergency_toast_ended)
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-            } else {
-                prefs.setBlockingEnabled(true)
-                prefs.resumeNow()
-                refreshOverviewStatus()
-                Toast.makeText(this, R.string.toast_resumed, Toast.LENGTH_SHORT).show()
-            }
+            prefs.setBlockingEnabled(true)
+            prefs.resumeNow()
+            refreshOverviewStatus()
+            Toast.makeText(this, R.string.toast_resumed, Toast.LENGTH_SHORT).show()
         }
         btnGoToProtectionTab.setOnClickListener {
             bottomNav.selectedItemId = R.id.nav_protection
@@ -492,12 +468,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshOverviewStatus() {
         val now = System.currentTimeMillis()
-        prefs.clearExpiredEmergencyBreak(now)
+        prefs.clearExpiredEmergencyBreaks(now)
         val enabled = prefs.isBlockingEnabled()
         val pausedUntil = prefs.getPausedUntilMs()
-        val emergencyUntil = prefs.getEmergencyBreakUntilMs()
-        val emergencyActive = prefs.isEmergencyBreakActiveNow(now)
-        val emergencyCfg = if (emergencyActive) prefs.getEmergencyBreakConfig() else null
+        val activeEmergencyGroups = prefs.getActiveEmergencyBreakGroups(now)
         val groups = prefs.getAppGroups()
         val activeGroups = groups.count { it.enabled }
         val totalApps = groups.sumOf { it.packages.size }
@@ -511,26 +485,6 @@ class MainActivity : AppCompatActivity() {
                 tvStatusTitle.text = getString(R.string.master_state_off)
                 tvStatusSubtitle.text = getString(R.string.status_subtitle_off)
                 btnQuickEnableProtection.text = getString(R.string.btn_resume_now)
-                btnQuickEnableProtection.visibility = View.VISIBLE
-                btnGoToProtectionTab.visibility = View.GONE
-            }
-            emergencyActive && emergencyCfg != null -> {
-                val left = ScreenZenLogic.formatCountdown((emergencyUntil - now).coerceAtLeast(0L))
-                val hasUnexemptLocked = groups.any { g ->
-                    g.enabled && (
-                        (!emergencyCfg.allowDuringDetox && GroupTimerHelper.isDetoxActiveNow(g, now)) ||
-                            (!emergencyCfg.allowDuringStrict && ScheduleHelper.isGroupStrictEnforcedNow(g, now))
-                        )
-                }
-                cardHeroStatus.setBackgroundResource(R.drawable.bg_hero_paused)
-                tvStatusBadge.text = getString(R.string.status_badge_emergency)
-                tvStatusBadge.setTextColor(Color.WHITE)
-                tvStatusTitle.text = getString(R.string.master_state_emergency, left)
-                tvStatusSubtitle.text = getString(
-                    if (hasUnexemptLocked) R.string.status_subtitle_emergency_partial
-                    else R.string.status_subtitle_emergency
-                )
-                btnQuickEnableProtection.text = getString(R.string.btn_end_emergency_early)
                 btnQuickEnableProtection.visibility = View.VISIBLE
                 btnGoToProtectionTab.visibility = View.GONE
             }
@@ -556,10 +510,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 tvStatusBadge.setTextColor(Color.WHITE)
                 tvStatusTitle.text = getString(R.string.status_title_active, activeGroups, totalApps)
-                tvStatusSubtitle.text = if (strictNow != null) {
-                    getString(R.string.status_subtitle_strict, strictNow.name)
-                } else {
-                    getString(R.string.status_subtitle_friction_hint)
+                tvStatusSubtitle.text = when {
+                    activeEmergencyGroups.isNotEmpty() -> {
+                        val names = activeEmergencyGroups.joinToString(", ") { it.first.name }
+                        getString(R.string.status_subtitle_emergency_groups, names)
+                    }
+                    strictNow != null -> getString(R.string.status_subtitle_strict, strictNow.name)
+                    else -> getString(R.string.status_subtitle_friction_hint)
                 }
                 btnQuickEnableProtection.visibility = View.GONE
                 btnGoToProtectionTab.visibility = View.VISIBLE
@@ -577,14 +534,56 @@ class MainActivity : AppCompatActivity() {
     private fun refreshActiveSessions() {
         val now = System.currentTimeMillis()
         val sessions = prefs.getActiveSessions(now)
+        val activeEmergencyGroups = prefs.getActiveEmergencyBreakGroups(now)
         activeSessionsContainer.removeAllViews()
 
-        if (sessions.isEmpty()) {
+        if (sessions.isEmpty() && activeEmergencyGroups.isEmpty()) {
             cardActiveSessions.visibility = View.GONE
             return
         }
 
         cardActiveSessions.visibility = View.VISIBLE
+        for ((group, untilMs) in activeEmergencyGroups) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, 6, 0, 6)
+            }
+            val label = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = getString(
+                    R.string.active_emergency_row,
+                    group.name,
+                    ScreenZenLogic.formatCountdown((untilMs - now).coerceAtLeast(0L))
+                )
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(getColor(R.color.warning_dark))
+            }
+            val endBtn = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = getString(R.string.btn_end_emergency_early)
+                isAllCaps = false
+                textSize = 12f
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                setTextColor(getColor(R.color.status_missing))
+                setOnClickListener {
+                    val refund = prefs.endGroupEmergencyBreakEarly(group.id)
+                    refreshActiveSessions()
+                    refreshOverviewStatus()
+                    refreshGroupsLists()
+                    refreshHistoryList()
+                    val msg = if (refund > 0) {
+                        getString(R.string.emergency_toast_ended_refund, group.name, refund)
+                    } else {
+                        getString(R.string.emergency_toast_ended, group.name)
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            row.addView(label)
+            row.addView(endBtn)
+            activeSessionsContainer.addView(row)
+        }
         for (session in sessions) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -756,10 +755,16 @@ class MainActivity : AppCompatActivity() {
         tvName.text = group.name
 
         val nowMs = System.currentTimeMillis()
+        val inEmergency = prefs.isGroupEmergencyBreakActiveNow(group, nowMs)
+        val emUntilMs = if (inEmergency) prefs.getGroupEmergencyState(group.id).activeUntilMs else 0L
         val inDetox = GroupTimerHelper.isDetoxActiveNow(group, nowMs)
         val inPause = GroupTimerHelper.isPausedNow(group, nowMs)
         val resolvedAction = ScheduleHelper.resolveActionAt(group, nowCal)
         val statusText = when {
+            inEmergency -> getString(
+                R.string.group_status_emergency,
+                ScreenZenLogic.formatCountdown((emUntilMs - nowMs).coerceAtLeast(0L))
+            )
             inDetox -> getString(R.string.group_status_detox, GroupTimerHelper.formatRemainingDuration(group.detoxUntilMs - nowMs))
             inPause -> getString(R.string.group_status_paused, GroupTimerHelper.formatRemainingDuration(group.pausedUntilMs - nowMs))
             !group.enabled -> getString(R.string.group_status_off)
@@ -768,6 +773,7 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.group_status_mindful)
         }
         val badgeTextColor = when {
+            inEmergency -> getColor(R.color.warning_dark)
             inDetox -> getColor(R.color.group_violet)
             inPause -> getColor(R.color.status_warning)
             group.enabled && resolvedAction != WindowAction.ALLOW -> groupColor
@@ -942,11 +948,17 @@ class MainActivity : AppCompatActivity() {
         val chipGroupGroupWebRules = dialogView.findViewById<ChipGroup>(R.id.chipGroupGroupWebRules)
         val btnDuplicateGroup = dialogView.findViewById<MaterialButton>(R.id.btnDuplicateGroup)
         val btnDeleteGroup = dialogView.findViewById<MaterialButton>(R.id.btnDeleteGroup)
+        val tvGroupEmergencyBadge = dialogView.findViewById<TextView>(R.id.tvGroupEmergencyBadge)
+        val tvGroupEmergencyRules = dialogView.findViewById<TextView>(R.id.tvGroupEmergencyRules)
+        val tvGroupEmergencyStatus = dialogView.findViewById<TextView>(R.id.tvGroupEmergencyStatus)
+        val btnGroupEmergencyAction = dialogView.findViewById<MaterialButton>(R.id.btnGroupEmergencyAction)
+        val btnGroupEmergencyConfig = dialogView.findViewById<MaterialButton>(R.id.btnGroupEmergencyConfig)
 
         var savedGroupSnapshot = initialGroup
         var editEnabled = initialGroup.enabled
         var editPausedUntilMs = initialGroup.pausedUntilMs
         var editDetoxUntilMs = initialGroup.detoxUntilMs
+        var editEmergencyBreakConfig = initialGroup.emergencyBreak
         var editPackages = initialGroup.packages.toMutableSet()
         val editWebRules = initialGroup.blockedWebRules.toMutableSet()
         var editContentAction = initialGroup.contentRules.action
@@ -1863,7 +1875,8 @@ class MainActivity : AppCompatActivity() {
                     lockDuringStrictSchedule = swGroupLockStrict.isChecked
                 ),
                 pausedUntilMs = editPausedUntilMs,
-                detoxUntilMs = editDetoxUntilMs
+                detoxUntilMs = editDetoxUntilMs,
+                emergencyBreak = editEmergencyBreakConfig
             )
         }
 
@@ -2018,10 +2031,12 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val doDelete = {
+                prefs.deleteGroupEmergencyState(groupId)
                 prefs.saveAppGroups(prefs.getAppGroups().filterNot { it.id == groupId })
                 dialog.dismiss()
                 refreshGroupsLists()
                 refreshOverviewStatus()
+                refreshActiveSessions()
                 Toast.makeText(this, R.string.toast_group_deleted, Toast.LENGTH_SHORT).show()
             }
             if (liveGroup.enabled && liveGroup.packages.isNotEmpty()) {
@@ -2040,7 +2055,206 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Per-group Emergency Break card inside Group Editor
+        fun refreshGroupEmergencyCard() {
+            val nowMs = System.currentTimeMillis()
+            prefs.clearExpiredEmergencyBreaks(nowMs)
+            val liveGroup = (prefs.getAppGroups().firstOrNull { it.id == groupId } ?: savedGroupSnapshot)
+                .copy(emergencyBreak = editEmergencyBreakConfig)
+            val cfg = editEmergencyBreakConfig.normalized()
+            val status = prefs.getGroupEmergencyBreakEligibility(liveGroup, nowMs)
+            val extras = buildList {
+                if (cfg.requireFriction) add("có ma sát")
+                if (!cfg.allowDuringStrict) add("chặn khi khóa cứng")
+                if (cfg.allowDuringDetox) add("vượt Detox")
+            }
+            val extraSuffix = if (extras.isNotEmpty()) " · ${extras.joinToString(" · ")}" else ""
+            tvGroupEmergencyRules.text = EmergencyBreakLogic.summarizeConfig(cfg) + extraSuffix
+
+            fun setPill(textRes: Int, colorRes: Int) {
+                val c = getColor(colorRes)
+                tvGroupEmergencyBadge.text = getString(textRes)
+                tvGroupEmergencyBadge.setTextColor(c)
+                tvGroupEmergencyBadge.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 999 * resources.displayMetrics.density
+                    setColor(Color.argb(26, Color.red(c), Color.green(c), Color.blue(c)))
+                }
+            }
+
+            when {
+                !cfg.enabled -> {
+                    setPill(R.string.emergency_badge_off, R.color.text_secondary)
+                    tvGroupEmergencyStatus.text = status.reason
+                    tvGroupEmergencyStatus.setTextColor(getColor(R.color.text_secondary))
+                    btnGroupEmergencyAction.text = getString(R.string.btn_emergency_start)
+                    btnGroupEmergencyAction.isEnabled = false
+                    btnGroupEmergencyAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.divider_color))
+                }
+                status.isActiveNow -> {
+                    val left = ScreenZenLogic.formatCountdown(status.activeRemainingMs)
+                    setPill(R.string.emergency_badge_active, R.color.warning_dark)
+                    tvGroupEmergencyStatus.text = "Đang nghỉ khẩn cấp · còn $left (đã dùng ${status.usedMinutesToday}p / ${status.usedCountToday} lần hôm nay)."
+                    tvGroupEmergencyStatus.setTextColor(getColor(R.color.warning_dark))
+                    btnGroupEmergencyAction.text = getString(R.string.btn_end_emergency_early)
+                    btnGroupEmergencyAction.isEnabled = true
+                    btnGroupEmergencyAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.status_missing))
+                }
+                status.cooldownRemainingMs > 0L -> {
+                    val left = ScreenZenLogic.formatCountdown(status.cooldownRemainingMs)
+                    setPill(R.string.emergency_badge_cooldown, R.color.warning_dark)
+                    tvGroupEmergencyStatus.text = "Đang chờ nghỉ liên tiếp · còn $left."
+                    tvGroupEmergencyStatus.setTextColor(getColor(R.color.warning_dark))
+                    btnGroupEmergencyAction.text = getString(R.string.btn_emergency_start)
+                    btnGroupEmergencyAction.isEnabled = false
+                    btnGroupEmergencyAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.divider_color))
+                }
+                !status.allowed -> {
+                    val isLocked = status.reason.contains("Detox") || status.reason.contains("khóa cứng")
+                    setPill(
+                        if (isLocked) R.string.emergency_badge_locked else R.string.emergency_badge_limit,
+                        R.color.status_missing
+                    )
+                    tvGroupEmergencyStatus.text = status.reason
+                    tvGroupEmergencyStatus.setTextColor(getColor(R.color.status_missing))
+                    btnGroupEmergencyAction.text = getString(R.string.btn_emergency_start)
+                    btnGroupEmergencyAction.isEnabled = false
+                    btnGroupEmergencyAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.divider_color))
+                }
+                else -> {
+                    val remMinText = status.remainingDailyMinutes?.let { "còn ${it}p" } ?: "không giới hạn phút"
+                    val remCntText = status.remainingBreaksToday?.let { " · còn $it lần" } ?: " · đã dùng ${status.usedCountToday} lần"
+                    setPill(R.string.emergency_badge_ready, R.color.accent_dark)
+                    tvGroupEmergencyStatus.text = "Hôm nay $remMinText$remCntText (tối đa ${status.maxGrantableMinutes}p lần này)."
+                    tvGroupEmergencyStatus.setTextColor(getColor(R.color.text_primary))
+                    btnGroupEmergencyAction.text = getString(R.string.btn_emergency_start)
+                    btnGroupEmergencyAction.isEnabled = true
+                    btnGroupEmergencyAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.status_warning))
+                }
+            }
+        }
+
+        val groupEmergencyTicker = object : Runnable {
+            override fun run() {
+                if (dialog.isShowing) {
+                    refreshGroupEmergencyCard()
+                    uiHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+
+        btnGroupEmergencyAction.setOnClickListener {
+            val nowMs = System.currentTimeMillis()
+            prefs.clearExpiredEmergencyBreaks(nowMs)
+            val liveGroup = (prefs.getAppGroups().firstOrNull { it.id == groupId } ?: savedGroupSnapshot)
+                .copy(emergencyBreak = editEmergencyBreakConfig)
+            val status = prefs.getGroupEmergencyBreakEligibility(liveGroup, nowMs)
+            if (status.isActiveNow) {
+                val refund = prefs.endGroupEmergencyBreakEarly(groupId, nowMs)
+                refreshGroupEmergencyCard()
+                refreshGroupsLists()
+                refreshOverviewStatus()
+                refreshActiveSessions()
+                refreshHistoryList()
+                val msg = if (refund > 0) {
+                    getString(R.string.emergency_toast_ended_refund, liveGroup.name, refund)
+                } else {
+                    getString(R.string.emergency_toast_ended, liveGroup.name)
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            EmergencyBreakDialogHelper.showStartDialog(this, prefs, liveGroup) { chosenMinutes, cfg ->
+                val doStart: (String) -> Unit = { reason ->
+                    val started = prefs.startGroupEmergencyBreak(groupId, chosenMinutes, reason = reason)
+                    if (started != null) {
+                        refreshGroupEmergencyCard()
+                        refreshGroupsLists()
+                        refreshOverviewStatus()
+                        refreshActiveSessions()
+                        refreshHistoryList()
+                        Toast.makeText(
+                            this,
+                            getString(R.string.emergency_toast_started, liveGroup.name, started),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        val latest = prefs.getGroupEmergencyBreakEligibility(liveGroup)
+                        Toast.makeText(this, latest.reason.ifBlank { "Không thể bắt đầu nghỉ khẩn cấp lúc này." }, Toast.LENGTH_LONG).show()
+                        refreshGroupEmergencyCard()
+                    }
+                }
+                if (cfg.requireFriction) {
+                    requestSensitiveAction(
+                        title = getString(R.string.emergency_friction_start_title, chosenMinutes, liveGroup.name),
+                        subtitle = getString(R.string.emergency_friction_start_subtitle),
+                        frictionConfig = liveGroup.friction,
+                        scopedGroupId = groupId,
+                        ignoreStrictLock = true
+                    ) { reason ->
+                        doStart(reason)
+                    }
+                } else {
+                    doStart("")
+                }
+            }
+        }
+
+        btnGroupEmergencyConfig.setOnClickListener {
+            val liveGroup = prefs.getAppGroups().firstOrNull { it.id == groupId } ?: savedGroupSnapshot
+            EmergencyBreakDialogHelper.showConfigDialog(this, liveGroup.name, editEmergencyBreakConfig) { oldCfg, newCfg ->
+                val nowMs = System.currentTimeMillis()
+                val liveDetoxUntil = maxOf(editDetoxUntilMs, liveGroup.detoxUntilMs)
+                if (!oldCfg.allowDuringDetox && newCfg.allowDuringDetox && liveDetoxUntil > nowMs) {
+                    val rem = GroupTimerHelper.formatRemainingDuration(liveDetoxUntil - nowMs)
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.detox_locked_title)
+                        .setMessage(getString(R.string.emergency_detox_bypass_blocked, liveGroup.name, rem))
+                        .setPositiveButton(R.string.btn_understand, null)
+                        .show()
+                    return@showConfigDialog
+                }
+
+                val applyEmergencyCfg: () -> Unit = {
+                    editEmergencyBreakConfig = newCfg
+                    savedGroupSnapshot = savedGroupSnapshot.copy(emergencyBreak = newCfg)
+                    val updatedGroups = prefs.getAppGroups().map { g ->
+                        if (g.id == groupId) g.copy(emergencyBreak = newCfg) else g
+                    }
+                    prefs.saveAppGroups(updatedGroups)
+                    refreshGroupEmergencyCard()
+                    refreshGroupsLists()
+                    refreshOverviewStatus()
+                    refreshActiveSessions()
+                    Toast.makeText(this, R.string.emergency_toast_config_saved, Toast.LENGTH_SHORT).show()
+                }
+
+                val weakening = EmergencyBreakLogic.detectWeakeningReasons(oldCfg, newCfg)
+                if (weakening.isNotEmpty() && liveGroup.enabled) {
+                    val bulletText = weakening.joinToString("\n") { "• $it" }
+                    requestSensitiveAction(
+                        title = getString(R.string.emergency_friction_config_title, liveGroup.name),
+                        subtitle = bulletText,
+                        frictionConfig = liveGroup.friction,
+                        scopedGroupId = groupId
+                    ) { reason ->
+                        applyEmergencyCfg()
+                        prefs.recordLogEvent("FRICTION", groupId, "Nới lỏng Nghỉ khẩn cấp · ${liveGroup.name}", 0, reason = reason)
+                        refreshHistoryList()
+                    }
+                } else {
+                    applyEmergencyCfg()
+                }
+            }
+        }
+
+        dialog.setOnDismissListener {
+            uiHandler.removeCallbacks(groupEmergencyTicker)
+        }
+
+        refreshGroupEmergencyCard()
         dialog.show()
+        uiHandler.postDelayed(groupEmergencyTicker, 1000L)
         ViewCompat.requestApplyInsets(dialogView)
     }
 
@@ -2230,100 +2444,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.toast_history_cleared, Toast.LENGTH_SHORT).show()
         }
 
-        refreshEmergencyBreakCard()
-        btnEmergencyBreakAction.setOnClickListener {
-            val nowMs = System.currentTimeMillis()
-            prefs.clearExpiredEmergencyBreak(nowMs)
-            val status = prefs.getEmergencyBreakEligibility(nowMs)
-            if (status.isActiveNow) {
-                val refund = prefs.endEmergencyBreakEarly(nowMs)
-                refreshEmergencyBreakCard()
-                refreshOverviewStatus()
-                refreshHistoryList()
-                val msg = if (refund > 0) {
-                    getString(R.string.emergency_toast_ended_refund, refund)
-                } else {
-                    getString(R.string.emergency_toast_ended)
-                }
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            EmergencyBreakDialogHelper.showStartDialog(this, prefs) { chosenMinutes, cfg ->
-                val doStart: (String) -> Unit = { reason ->
-                    val started = prefs.startEmergencyBreak(chosenMinutes, reason = reason)
-                    if (started != null) {
-                        refreshEmergencyBreakCard()
-                        refreshOverviewStatus()
-                        refreshHistoryList()
-                        Toast.makeText(
-                            this,
-                            getString(R.string.emergency_toast_started, started),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        val latest = prefs.getEmergencyBreakEligibility()
-                        Toast.makeText(this, latest.reason.ifBlank { "Không thể bắt đầu nghỉ khẩn cấp lúc này." }, Toast.LENGTH_LONG).show()
-                        refreshEmergencyBreakCard()
-                    }
-                }
-                if (cfg.requireFriction) {
-                    val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
-                    val sourceHint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
-                    requestSensitiveAction(
-                        title = getString(R.string.emergency_friction_start_title, chosenMinutes),
-                        subtitle = getString(R.string.emergency_friction_start_subtitle) + sourceHint,
-                        frictionConfig = strictestCfg,
-                        ignoreStrictLock = true
-                    ) { reason ->
-                        doStart(reason)
-                    }
-                } else {
-                    doStart("")
-                }
-            }
-        }
-
-        btnEmergencyBreakConfig.setOnClickListener {
-            EmergencyBreakDialogHelper.showConfigDialog(this, prefs) { oldCfg, newCfg ->
-                val weakening = EmergencyBreakLogic.detectWeakeningReasons(oldCfg, newCfg)
-                val nowMs = System.currentTimeMillis()
-                val activeDetox = prefs.findActiveDetoxGroup(nowMs)
-                if (!oldCfg.allowDuringDetox && newCfg.allowDuringDetox && activeDetox != null) {
-                    val rem = GroupTimerHelper.formatRemainingDuration(activeDetox.detoxUntilMs - nowMs)
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.detox_locked_title)
-                        .setMessage(getString(R.string.emergency_detox_bypass_blocked, activeDetox.name, rem))
-                        .setPositiveButton(R.string.btn_understand, null)
-                        .show()
-                    return@showConfigDialog
-                }
-
-                val hasActiveGroup = prefs.getAppGroups().any { it.enabled }
-                if (weakening.isNotEmpty() && hasActiveGroup) {
-                    val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
-                    val sourceHint = if (sourceName != null) "\nÁp dụng mức của nhóm $sourceName." else ""
-                    val bulletText = weakening.joinToString("\n") { "• $it" }
-                    requestSensitiveAction(
-                        title = getString(R.string.emergency_friction_config_title),
-                        subtitle = "$bulletText$sourceHint",
-                        frictionConfig = strictestCfg
-                    ) { reason ->
-                        prefs.saveEmergencyBreakConfig(newCfg)
-                        prefs.recordLogEvent("FRICTION", packageName, "Nới lỏng Nghỉ khẩn cấp", 0, reason = reason)
-                        refreshEmergencyBreakCard()
-                        refreshOverviewStatus()
-                        refreshHistoryList()
-                        Toast.makeText(this, R.string.emergency_toast_config_saved, Toast.LENGTH_SHORT).show()
-                    }
-                } else {
-                    prefs.saveEmergencyBreakConfig(newCfg)
-                    refreshEmergencyBreakCard()
-                    refreshOverviewStatus()
-                    Toast.makeText(this, R.string.emergency_toast_config_saved, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
         btnRequestSnooze15m.setOnClickListener {
             val (strictestCfg, sourceName) = FrictionLogic.pickStrictestConfig(prefs.getAppGroups())
             val sourceHint = if (sourceName != null) " (áp dụng mức của nhóm $sourceName)" else ""
@@ -2353,85 +2473,6 @@ class MainActivity : AppCompatActivity() {
                 refreshOverviewStatus()
                 refreshHistoryList()
                 Toast.makeText(this, R.string.toast_protection_disabled, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun refreshEmergencyBreakCard() {
-        if (!::tvEmergencyBreakBadge.isInitialized ||
-            !::tvEmergencyBreakRules.isInitialized ||
-            !::tvEmergencyBreakStatus.isInitialized ||
-            !::btnEmergencyBreakAction.isInitialized
-        ) {
-            return
-        }
-        val nowMs = System.currentTimeMillis()
-        prefs.clearExpiredEmergencyBreak(nowMs)
-        val cfg = prefs.getEmergencyBreakConfig()
-        val status = prefs.getEmergencyBreakEligibility(nowMs)
-        val usedCount = prefs.getEmergencyUsedCountToday(nowMs)
-        val usedMinutes = prefs.getEmergencyUsedMinutesToday(nowMs)
-
-        val extras = buildList {
-            if (cfg.requireFriction) add("có ma sát")
-            if (!cfg.allowDuringStrict) add("chặn khi khóa cứng")
-            if (cfg.allowDuringDetox) add("vượt Detox")
-        }
-        val extraSuffix = if (extras.isNotEmpty()) " · ${extras.joinToString(" · ")}" else ""
-        tvEmergencyBreakRules.text = EmergencyBreakLogic.summarizeConfig(cfg) + extraSuffix
-
-        when {
-            !cfg.enabled -> {
-                tvEmergencyBreakBadge.text = getString(R.string.emergency_badge_off)
-                tvEmergencyBreakBadge.setTextColor(getColor(R.color.text_secondary))
-                tvEmergencyBreakStatus.text = status.reason
-                tvEmergencyBreakStatus.setTextColor(getColor(R.color.text_secondary))
-                btnEmergencyBreakAction.text = getString(R.string.btn_emergency_start)
-                btnEmergencyBreakAction.isEnabled = false
-                btnEmergencyBreakAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.divider_color))
-            }
-            status.isActiveNow -> {
-                val left = ScreenZenLogic.formatCountdown(status.activeRemainingMs)
-                tvEmergencyBreakBadge.text = getString(R.string.emergency_badge_active)
-                tvEmergencyBreakBadge.setTextColor(getColor(R.color.warning_dark))
-                tvEmergencyBreakStatus.text = "Đang nghỉ khẩn cấp · còn $left (đã dùng ${usedMinutes}p / $usedCount lần hôm nay)."
-                tvEmergencyBreakStatus.setTextColor(getColor(R.color.warning_dark))
-                btnEmergencyBreakAction.text = getString(R.string.btn_end_emergency_early)
-                btnEmergencyBreakAction.isEnabled = true
-                btnEmergencyBreakAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.status_missing))
-            }
-            status.cooldownRemainingMs > 0L -> {
-                val left = ScreenZenLogic.formatCountdown(status.cooldownRemainingMs)
-                tvEmergencyBreakBadge.text = getString(R.string.emergency_badge_cooldown)
-                tvEmergencyBreakBadge.setTextColor(getColor(R.color.warning_dark))
-                tvEmergencyBreakStatus.text = "Đang chờ nghỉ liên tiếp · còn $left."
-                tvEmergencyBreakStatus.setTextColor(getColor(R.color.warning_dark))
-                btnEmergencyBreakAction.text = getString(R.string.btn_emergency_start)
-                btnEmergencyBreakAction.isEnabled = false
-                btnEmergencyBreakAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.divider_color))
-            }
-            !status.allowed -> {
-                val isLocked = status.reason.contains("Detox") || status.reason.contains("khóa cứng")
-                tvEmergencyBreakBadge.text = getString(
-                    if (isLocked) R.string.emergency_badge_locked else R.string.emergency_badge_limit
-                )
-                tvEmergencyBreakBadge.setTextColor(getColor(R.color.status_missing))
-                tvEmergencyBreakStatus.text = status.reason
-                tvEmergencyBreakStatus.setTextColor(getColor(R.color.status_missing))
-                btnEmergencyBreakAction.text = getString(R.string.btn_emergency_start)
-                btnEmergencyBreakAction.isEnabled = false
-                btnEmergencyBreakAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.divider_color))
-            }
-            else -> {
-                val remMinText = status.remainingDailyMinutes?.let { "còn ${it}p" } ?: "không giới hạn phút"
-                val remCntText = status.remainingBreaksToday?.let { " · còn $it lần" } ?: " · đã dùng $usedCount lần"
-                tvEmergencyBreakBadge.text = getString(R.string.emergency_badge_ready)
-                tvEmergencyBreakBadge.setTextColor(getColor(R.color.accent_dark))
-                tvEmergencyBreakStatus.text = "Hôm nay $remMinText$remCntText (tối đa ${status.maxGrantableMinutes}p lần này)."
-                tvEmergencyBreakStatus.setTextColor(getColor(R.color.text_primary))
-                btnEmergencyBreakAction.text = getString(R.string.btn_emergency_start)
-                btnEmergencyBreakAction.isEnabled = true
-                btnEmergencyBreakAction.backgroundTintList = ColorStateList.valueOf(getColor(R.color.status_warning))
             }
         }
     }
@@ -2536,7 +2577,6 @@ class MainActivity : AppCompatActivity() {
             switchSmartExcludeSubApps.isChecked = desiredSmartExclude
         }
         refreshUninstallGuardCard()
-        refreshEmergencyBreakCard()
         refreshWidgetPreviews()
         val groups = prefs.getAppGroups()
         protectionGroupsFrictionContainer.removeAllViews()

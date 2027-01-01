@@ -50,6 +50,7 @@
     <string name="group_status_mindful">Nhắc nhở</string>
     <string name="group_status_paused">Tạm dừng · %1$s</string>
     <string name="group_status_detox">Detox · %1$s</string>
+    <string name="group_status_emergency">Khẩn cấp · %1$s</string>
     <string name="group_no_apps_yet">Chạm để chọn ứng dụng vào nhóm</string>
     <string name="free_apps_title">Ứng dụng luôn tự do</string>
     <string name="free_apps_summary_default">Mọi ứng dụng không nằm trong nhóm nào đều mở bình thường.</string>
@@ -526,13 +527,11 @@
     <string name="uninstall_guard_friction_disable_subtitle">Sau khi tắt, bạn có thể mở trang Thông tin ứng dụng, Trợ năng, Gỡ cài đặt hoặc Buộc dừng của ColorOS Shield.</string>
 
     <!-- Nghỉ khẩn cấp (tùy chỉnh theo người dùng) -->
-    <string name="status_badge_emergency">NGHỈ KHẨN CẤP</string>
-    <string name="master_state_emergency">Nghỉ khẩn cấp · còn %1$s</string>
-    <string name="status_subtitle_emergency">Hết thời gian nghỉ khẩn cấp hệ thống sẽ tự khóa lại.</string>
-    <string name="status_subtitle_emergency_partial">Các nhóm Detox / khóa cứng theo lịch không cho phép vẫn tiếp tục được giữ khóa.</string>
-    <string name="btn_end_emergency_early">Kết thúc nghỉ sớm</string>
+    <string name="status_subtitle_emergency_groups">Đang nghỉ khẩn cấp: %1$s. Các nhóm còn lại vẫn được bảo vệ bình thường.</string>
+    <string name="active_emergency_row">Khẩn cấp · %1$s · còn %2$s</string>
+    <string name="btn_end_emergency_early">Kết thúc sớm</string>
 
-    <string name="emergency_section_title">Nghỉ khẩn cấp</string>
+    <string name="emergency_group_card_title">Nghỉ khẩn cấp (riêng nhóm này)</string>
     <string name="emergency_badge_ready">SẴN SÀNG</string>
     <string name="emergency_badge_active">ĐANG NGHỈ</string>
     <string name="emergency_badge_cooldown">ĐANG CHỜ</string>
@@ -547,12 +546,12 @@
     <string name="emergency_pick_minutes_label">Chọn nhanh hoặc nhập số phút</string>
     <string name="emergency_hint_custom_minutes">Ví dụ: 5</string>
     <string name="emergency_error_invalid_minutes">Vui lòng nhập số phút hợp lệ (từ 1 trở lên).</string>
-    <string name="emergency_error_exceed_limit">Lần này tối đa %1$d phút theo cài đặt của bạn.</string>
+    <string name="emergency_error_exceed_limit">Lần này tối đa %1$d phút theo cài đặt của nhóm này.</string>
 
     <string name="emergency_config_dialog_title">Tùy chỉnh Nghỉ khẩn cấp</string>
-    <string name="emergency_config_dialog_desc">Tự cài giới hạn mỗi ngày, tối đa mỗi lần, số lần và thời gian nghỉ giữa 2 lần liên tiếp.</string>
+    <string name="emergency_config_dialog_desc">Chỉ áp dụng riêng cho nhóm này. Tự cài giới hạn mỗi ngày, tối đa mỗi lần, số lần và thời gian chờ giữa 2 lần liên tiếp.</string>
     <string name="emergency_cfg_enable_title">Bật Nghỉ khẩn cấp</string>
-    <string name="emergency_cfg_enable_desc">Cho phép tạm mở khi thật sự có việc đột xuất.</string>
+    <string name="emergency_cfg_enable_desc">Cho phép tạm mở riêng nhóm này khi có việc đột xuất.</string>
     <string name="emergency_cfg_daily_minutes_label">Tối đa phút/ngày</string>
     <string name="emergency_cfg_per_break_minutes_label">Tối đa phút/lần</string>
     <string name="emergency_cfg_max_breaks_label">Số lần/ngày</string>
@@ -561,16 +560,16 @@
     <string name="emergency_cfg_friction_title">Qua Khóa ma sát trước khi nghỉ</string>
     <string name="emergency_cfg_friction_desc">Bắt chờ đếm ngược / giải toán / nhập lý do trước khi kích hoạt.</string>
     <string name="emergency_cfg_strict_title">Cho phép khi khóa cứng theo lịch</string>
-    <string name="emergency_cfg_strict_desc">Tắt nếu muốn khung giờ khóa cứng tuyệt đối không thể nghỉ khẩn cấp.</string>
+    <string name="emergency_cfg_strict_desc">Tắt nếu muốn khung giờ khóa cứng của nhóm không thể nghỉ khẩn cấp.</string>
     <string name="emergency_cfg_detox_title">Cho phép khi đang Detox</string>
-    <string name="emergency_cfg_detox_desc">Mặc định tắt để giữ kỷ luật Detox. Chỉ bật khi thật sự cần.</string>
+    <string name="emergency_cfg_detox_desc">Mặc định tắt để giữ kỷ luật Detox của nhóm. Chỉ bật khi thật sự cần.</string>
 
-    <string name="emergency_friction_start_title">Nghỉ khẩn cấp %1$d phút</string>
-    <string name="emergency_friction_start_subtitle">Xác nhận thật sự có việc gấp trước khi tạm mở bảo vệ.</string>
-    <string name="emergency_friction_config_title">Nới lỏng Nghỉ khẩn cấp</string>
-    <string name="emergency_toast_started">Đã bật nghỉ khẩn cấp trong %1$d phút.</string>
-    <string name="emergency_toast_ended">Đã kết thúc nghỉ khẩn cấp sớm.</string>
-    <string name="emergency_toast_ended_refund">Đã kết thúc sớm · hoàn %1$d phút vào hạn mức hôm nay.</string>
-    <string name="emergency_toast_config_saved">Đã lưu tùy chỉnh Nghỉ khẩn cấp.</string>
-    <string name="emergency_detox_bypass_blocked">Đang có nhóm “%1$s” chạy Detox khóa cứng (còn %2$s) — chưa thể bật quyền vượt Detox lúc này.</string>
+    <string name="emergency_friction_start_title">Nghỉ khẩn cấp %1$d phút · %2$s</string>
+    <string name="emergency_friction_start_subtitle">Xác nhận thật sự có việc gấp trước khi tạm mở riêng nhóm này.</string>
+    <string name="emergency_friction_config_title">Nới lỏng Nghỉ khẩn cấp · %1$s</string>
+    <string name="emergency_toast_started">Đã bật nghỉ khẩn cấp cho “%1$s” trong %2$d phút.</string>
+    <string name="emergency_toast_ended">Đã kết thúc nghỉ khẩn cấp cho “%1$s”.</string>
+    <string name="emergency_toast_ended_refund">Đã kết thúc sớm “%1$s” · hoàn %2$d phút vào hạn mức hôm nay.</string>
+    <string name="emergency_toast_config_saved">Đã lưu tùy chỉnh Nghỉ khẩn cấp cho nhóm này.</string>
+    <string name="emergency_detox_bypass_blocked">Nhóm “%1$s” đang chạy Detox khóa cứng (còn %2$s) — chưa thể bật quyền vượt Detox lúc này.</string>
 </resources>

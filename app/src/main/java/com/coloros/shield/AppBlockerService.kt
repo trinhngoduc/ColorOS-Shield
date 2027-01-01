@@ -169,8 +169,7 @@ class AppBlockerService : AccessibilityService() {
         if (key == PrefsManager.KEY_BLOCKING_ENABLED ||
             key == PrefsManager.KEY_APP_GROUPS_JSON ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
-            key == PrefsManager.KEY_EMERGENCY_UNTIL_MS ||
-            key == PrefsManager.KEY_EMERGENCY_CONFIG_JSON ||
+            key == PrefsManager.KEY_GROUP_EMERGENCY_STATES_JSON ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON ||
             key == PrefsManager.KEY_SMART_EXCLUDE_SUB_APPS ||
             key == PrefsManager.KEY_MONITORING_MODE ||
@@ -259,7 +258,7 @@ class AppBlockerService : AccessibilityService() {
     private fun handleWakeupCheck() {
         if (!::prefs.isInitialized || !::overlayBlocker.isInitialized) return
         prefs.pruneExpiredSessions()
-        prefs.clearExpiredEmergencyBreak()
+        prefs.clearExpiredEmergencyBreaks()
         if (prefs.isBlockingActiveNow() && !overlayBlocker.isShowing() && !isDismissingOverlay) {
             scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
         }

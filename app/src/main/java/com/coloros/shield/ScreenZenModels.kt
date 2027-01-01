@@ -216,7 +216,8 @@ data class AppGroup(
     val pausedUntilMs: Long = 0L,
     val detoxUntilMs: Long = 0L,
     val blockedWebRules: Set<String> = emptySet(),
-    val contentRules: GroupContentRules = GroupContentRules()
+    val contentRules: GroupContentRules = GroupContentRules(),
+    val emergencyBreak: EmergencyBreakConfig = EmergencyBreakConfig()
 )
 
 data class OverlayLaunchData(
@@ -1000,6 +1001,15 @@ object ProtectionChangeEvaluator {
             }
         }
 
+        // 7. Cài đặt Nghỉ khẩn cấp riêng của nhóm
+        val emergencyWeakening = EmergencyBreakLogic.detectWeakeningReasons(
+            oldGroup.emergencyBreak,
+            newGroup.emergencyBreak
+        )
+        for (reason in emergencyWeakening) {
+            reasons.add("Nghỉ khẩn cấp: $reason")
+        }
+
         return GroupChangeEvaluation(reasons)
     }
 
@@ -1505,7 +1515,8 @@ object GroupCopyHelper {
             pausedUntilMs = 0L,
             detoxUntilMs = 0L,
             blockedWebRules = source.blockedWebRules.toSet(),
-            contentRules = source.contentRules.copy()
+            contentRules = source.contentRules.copy(),
+            emergencyBreak = source.emergencyBreak.copy()
         )
     }
 
@@ -1533,6 +1544,7 @@ object GroupCopyHelper {
         if (original.contentRules != draft.contentRules) return true
         if (original.rules != draft.rules) return true
         if (original.friction != draft.friction) return true
+        if (original.emergencyBreak != draft.emergencyBreak) return true
         if (original.schedule.enabled != draft.schedule.enabled) return true
         if (original.schedule.outsideAction != draft.schedule.outsideAction) return true
         val origWins = ScheduleHelper.effectiveWindows(original.schedule)
