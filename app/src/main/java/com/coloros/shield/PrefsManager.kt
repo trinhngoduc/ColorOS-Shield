@@ -84,11 +84,203 @@ class PrefsManager private constructor(context: Context) {
         return findActiveDetoxGroup(nowMs) != null
     }
 
+    // --- Nghỉ khẩn cấp (có giới hạn & tùy chỉnh) ---
+    fun getEmergencyBreakConfig(): EmergencyBreakConfig {
+        return EmergencyBreakConfig.fromJsonString(prefs.getString(KEY_EMERGENCY_CONFIG_JSON, null))
+    }
+
+    fun saveEmergencyBreakConfig(config: EmergencyBreakConfig) {
+        val safe = config.normalized()
+        prefs.edit().putString(KEY_EMERGENCY_CONFIG_JSON, safe.toJsonString()).apply()
+        ShieldTileService.requestTileRefresh(appContext)
+        ShieldWidgetUpdater.requestRefresh(appContext)
+    }
+
+    fun getEmergencyBreakUntilMs(): Long = prefs.getLong(KEY_EMERGENCY_UNTIL_MS, 0L)
+
+    fun isEmergencyBreakActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val cfg = getEmergencyBreakConfig()
+        return cfg.enabled && EmergencyBreakLogic.isActiveNow(getEmergencyBreakUntilMs(), nowMs)
+    }
+
+    fun getEmergencyBreakLastEndedMs(nowMs: Long = System.currentTimeMillis()): Long {
+        return EmergencyBreakLogic.effectiveLastEndedMs(
+            storedLastEndedMs = prefs.getLong(KEY_EMERGENCY_LAST_ENDED_MS, 0L),
+            activeUntilMs = getEmergencyBreakUntilMs(),
+            nowMs = nowMs
+        )
+    }
+
+    fun getEmergencyUsedCountToday(nowMs: Long = System.currentTimeMillis()): Int {
+        return if (prefs.getString(KEY_EMERGENCY_DATE, "") == formatDateKey(nowMs)) {
+            prefs.getInt(KEY_EMERGENCY_USED_COUNT, 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun getEmergencyUsedMinutesToday(nowMs: Long = System.currentTimeMillis()): Int {
+        return if (prefs.getString(KEY_EMERGENCY_DATE, "") == formatDateKey(nowMs)) {
+            prefs.getInt(KEY_EMERGENCY_USED_MINUTES, 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun clearExpiredEmergencyBreak(nowMs: Long = System.currentTimeMillis()) {
+        val untilMs = getEmergencyBreakUntilMs()
+        if (untilMs in 1L..nowMs) {
+            val prevLastEnd = prefs.getLong(KEY_EMERGENCY_LAST_ENDED_MS, 0L)
+            prefs.edit()
+                .putLong(KEY_EMERGENCY_LAST_ENDED_MS, maxOf(prevLastEnd, untilMs))
+                .putLong(KEY_EMERGENCY_UNTIL_MS, 0L)
+                .putLong(KEY_EMERGENCY_STARTED_AT_MS, 0L)
+                .putInt(KEY_EMERGENCY_ACTIVE_MINUTES, 0)
+                .apply()
+            ShieldTileService.requestTileRefresh(appContext)
+            ShieldWidgetUpdater.requestRefresh(appContext)
+        }
+    }
+
+    fun getEmergencyBreakEligibility(nowMs: Long = System.currentTimeMillis()): EmergencyBreakEligibility {
+        val cfg = getEmergencyBreakConfig()
+        val groups = getAppGroups()
+        val hasDetox = groups.any { it.enabled && GroupTimerHelper.isDetoxActiveNow(it, nowMs) }
+        val hasStrict = groups.any {
+            it.enabled &&
+                !GroupTimerHelper.isDetoxActiveNow(it, nowMs) &&
+                ScheduleHelper.isGroupStrictEnforcedNow(it, nowMs)
+        }
+        val hasPausable = groups.any {
+            it.enabled &&
+                !GroupTimerHelper.isDetoxActiveNow(it, nowMs) &&
+                !ScheduleHelper.isGroupStrictEnforcedNow(it, nowMs)
+        } || (groups.isEmpty() && getBlockedPackages().isNotEmpty())
+
+        return EmergencyBreakLogic.evaluateEligibility(
+            config = cfg,
+            activeUntilMs = getEmergencyBreakUntilMs(),
+            usedCountToday = getEmergencyUsedCountToday(nowMs),
+            usedMinutesToday = getEmergencyUsedMinutesToday(nowMs),
+            storedLastEndedMs = prefs.getLong(KEY_EMERGENCY_LAST_ENDED_MS, 0L),
+            nowMs = nowMs,
+            hasActiveDetoxGroup = hasDetox,
+            hasActiveStrictGroup = hasStrict,
+            hasActivePausableGroup = hasPausable
+        )
+    }
+
+    fun startEmergencyBreak(
+        requestedMinutes: Int,
+        reason: String = "",
+        nowMs: Long = System.currentTimeMillis()
+    ): Int? {
+        clearExpiredEmergencyBreak(nowMs)
+        val eligibility = getEmergencyBreakEligibility(nowMs)
+        if (!eligibility.allowed) return null
+        val safeMinutes = EmergencyBreakLogic.clampBreakMinutes(requestedMinutes, eligibility.maxGrantableMinutes) ?: return null
+        val today = formatDateKey(nowMs)
+        val prevCount = getEmergencyUsedCountToday(nowMs)
+        val prevMinutes = getEmergencyUsedMinutesToday(nowMs)
+        val untilMs = nowMs + safeMinutes * 60_000L
+
+        prefs.edit()
+            .putString(KEY_EMERGENCY_DATE, today)
+            .putInt(KEY_EMERGENCY_USED_COUNT, prevCount + 1)
+            .putInt(KEY_EMERGENCY_USED_MINUTES, prevMinutes + safeMinutes)
+            .putLong(KEY_EMERGENCY_STARTED_AT_MS, nowMs)
+            .putInt(KEY_EMERGENCY_ACTIVE_MINUTES, safeMinutes)
+            .putLong(KEY_EMERGENCY_UNTIL_MS, untilMs)
+            .apply()
+
+        recordLogEvent(
+            type = "EMERGENCY",
+            packageName = appContext.packageName,
+            label = "Nghỉ khẩn cấp",
+            minutes = safeMinutes,
+            nowMs = nowMs,
+            reason = reason
+        )
+        ShieldTileService.requestTileRefresh(appContext)
+        ShieldWidgetUpdater.requestRefresh(appContext)
+        return safeMinutes
+    }
+
+    fun endEmergencyBreakEarly(nowMs: Long = System.currentTimeMillis()): Int {
+        val untilMs = getEmergencyBreakUntilMs()
+        if (untilMs <= nowMs) {
+            clearExpiredEmergencyBreak(nowMs)
+            return 0
+        }
+        val startedAtMs = prefs.getLong(KEY_EMERGENCY_STARTED_AT_MS, 0L)
+        val grantedMinutes = prefs.getInt(KEY_EMERGENCY_ACTIVE_MINUTES, 0)
+        val refund = if (startedAtMs > 0L && formatDateKey(startedAtMs) == formatDateKey(nowMs)) {
+            EmergencyBreakLogic.computeEarlyEndRefundMinutes(startedAtMs, grantedMinutes, nowMs)
+        } else {
+            0
+        }
+        val prevLastEnd = prefs.getLong(KEY_EMERGENCY_LAST_ENDED_MS, 0L)
+        val editor = prefs.edit()
+            .putLong(KEY_EMERGENCY_LAST_ENDED_MS, maxOf(prevLastEnd, nowMs))
+            .putLong(KEY_EMERGENCY_UNTIL_MS, 0L)
+            .putLong(KEY_EMERGENCY_STARTED_AT_MS, 0L)
+            .putInt(KEY_EMERGENCY_ACTIVE_MINUTES, 0)
+
+        if (refund > 0 && prefs.getString(KEY_EMERGENCY_DATE, "") == formatDateKey(nowMs)) {
+            val usedMin = prefs.getInt(KEY_EMERGENCY_USED_MINUTES, 0)
+            editor.putInt(KEY_EMERGENCY_USED_MINUTES, (usedMin - refund).coerceAtLeast(0))
+        }
+        editor.apply()
+
+        recordLogEvent(
+            type = "EMERGENCY",
+            packageName = appContext.packageName,
+            label = "Kết thúc nghỉ khẩn cấp sớm",
+            minutes = refund,
+            nowMs = nowMs,
+            reason = if (refund > 0) "Hoàn lại ${refund}p chưa dùng" else ""
+        )
+        ShieldTileService.requestTileRefresh(appContext)
+        ShieldWidgetUpdater.requestRefresh(appContext)
+        return refund
+    }
+
+    fun isGroupExemptByEmergencyBreak(group: AppGroup, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!isEmergencyBreakActiveNow(nowMs)) return false
+        val cfg = getEmergencyBreakConfig()
+        return EmergencyBreakLogic.isGroupExemptDuringBreak(
+            config = cfg,
+            isDetoxActive = GroupTimerHelper.isDetoxActiveNow(group, nowMs),
+            isStrictScheduleActive = ScheduleHelper.isGroupStrictEnforcedNow(group, nowMs)
+        )
+    }
+
+    fun getAppGroupsEnforcedNow(nowMs: Long = System.currentTimeMillis()): List<AppGroup> {
+        val groups = getAppGroups()
+        if (!isEmergencyBreakActiveNow(nowMs)) return groups
+        return groups.filterNot { isGroupExemptByEmergencyBreak(it, nowMs) }
+    }
+
     fun isBlockingActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean {
-        // Bất biến an toàn: khi có nhóm đang Detox khóa cứng, tạm nghỉ toàn cục hoặc tắt chung không bao giờ được vô hiệu hóa Detox.
-        if (hasActiveDetoxGroup(nowMs)) return true
+        val emergencyActive = isEmergencyBreakActiveNow(nowMs)
+        val emergencyCfg = if (emergencyActive) getEmergencyBreakConfig() else null
+        val emergencyCoversDetox = emergencyActive && emergencyCfg?.enabled == true && emergencyCfg.allowDuringDetox
+
+        // Bất biến an toàn: khi có nhóm đang Detox khóa cứng, tạm nghỉ toàn cục hoặc tắt chung không bao giờ được vô hiệu hóa Detox
+        // (trừ khi người dùng chủ động bật "Cho phép khi đang Detox" trong Nghỉ khẩn cấp).
+        if (!emergencyCoversDetox && hasActiveDetoxGroup(nowMs)) return true
         if (!isBlockingEnabled()) return false
         if (isPaused(nowMs)) return false
+        if (emergencyActive && emergencyCfg != null && emergencyCfg.enabled) {
+            val groups = getAppGroups()
+            if (groups.isEmpty()) return false
+            return groups.any { g ->
+                g.enabled && (
+                    (!emergencyCfg.allowDuringDetox && GroupTimerHelper.isDetoxActiveNow(g, nowMs)) ||
+                        (!emergencyCfg.allowDuringStrict && ScheduleHelper.isGroupStrictEnforcedNow(g, nowMs))
+                    )
+            }
+        }
         // Khi đã có cấu hình theo nhóm (v5+), lịch giờ được kiểm soát độc lập bên trong từng nhóm.
         if (getAppGroups().isNotEmpty()) return true
         val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
@@ -668,16 +860,23 @@ class PrefsManager private constructor(context: Context) {
     }
 
     fun findAllActiveGroupsForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): List<AppGroup> {
-        val groups = getAppGroups()
+        val groups = getAppGroupsEnforcedNow(nowMs)
         if (groups.isEmpty()) return emptyList()
         return ScheduleHelper.findAllActiveGroupsForPackage(groups, packageName, nowMs)
     }
 
     fun findActiveGroupForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): AppGroup? {
-        val groups = getAppGroups()
-        if (groups.isNotEmpty()) {
-            return ScheduleHelper.findEffectiveActiveGroup(groups, packageName, nowMs)
+        val rawGroups = getAppGroups()
+        if (rawGroups.isNotEmpty()) {
+            val enforcedGroups = if (isEmergencyBreakActiveNow(nowMs)) {
+                rawGroups.filterNot { isGroupExemptByEmergencyBreak(it, nowMs) }
+            } else {
+                rawGroups
+            }
+            if (enforcedGroups.isEmpty()) return null
+            return ScheduleHelper.findEffectiveActiveGroup(enforcedGroups, packageName, nowMs)
         }
+        if (isEmergencyBreakActiveNow(nowMs)) return null
         return if (getBlockedPackages().contains(packageName)) {
             AppGroup(
                 id = "default",
@@ -714,7 +913,7 @@ class PrefsManager private constructor(context: Context) {
         path: String,
         nowMs: Long = System.currentTimeMillis()
     ): Pair<AppGroup, String>? {
-        val groups = getAppGroups()
+        val groups = getAppGroupsEnforcedNow(nowMs)
         if (groups.isEmpty()) return null
         return ScheduleHelper.findEffectiveActiveGroupForWebRule(groups, host, path, nowMs)
     }
@@ -887,6 +1086,9 @@ class PrefsManager private constructor(context: Context) {
         val globalPause = getPausedUntilMs()
         if (globalPause > nowMs) candidates.add(globalPause)
 
+        val emergencyUntil = getEmergencyBreakUntilMs()
+        if (emergencyUntil > nowMs) candidates.add(emergencyUntil)
+
         val groups = getAppGroups()
         for (g in groups) {
             if (g.pausedUntilMs > nowMs) candidates.add(g.pausedUntilMs)
@@ -925,6 +1127,7 @@ class PrefsManager private constructor(context: Context) {
             put("customPromptsJson", promptsArr.toString())
             put("customPhrasesJson", phrasesArr.toString())
             put("quickLockPresetsJson", JSONArray().apply { getQuickLockPresetsMinutes().forEach { put(it) } }.toString())
+            put("emergencyBreakConfigJson", getEmergencyBreakConfig().toJsonString())
             put("blockHistoryJson", historyJson)
         }.toString(2)
     }
@@ -1015,6 +1218,13 @@ class PrefsManager private constructor(context: Context) {
                 } catch (_: Exception) {
                     // Bỏ qua nếu lỗi JSON.
                 }
+            }
+
+            // Không ghi đè hạn mức đã dùng hoặc thời gian chờ hiện tại của Nghỉ khẩn cấp để chống lách luật bằng file sao lưu cũ.
+            val emergencyCfgRaw = root.optString("emergencyBreakConfigJson", "")
+            if (emergencyCfgRaw.isNotBlank()) {
+                val parsedEmergency = EmergencyBreakConfig.fromJsonString(emergencyCfgRaw)
+                editor.putString(KEY_EMERGENCY_CONFIG_JSON, parsedEmergency.toJsonString())
             }
 
             val backupDate = root.optString("statsDate", "")
@@ -1420,6 +1630,15 @@ class PrefsManager private constructor(context: Context) {
         const val KEY_UNINSTALL_ATTEMPT_TIMESTAMPS_JSON = "uninstall_attempt_timestamps_json"
         const val KEY_UNINSTALL_UNLOCKED_UNTIL_MS = "uninstall_unlocked_until_ms"
         const val KEY_UNINSTALL_LAST_EVENT_MS = "uninstall_last_event_ms"
+
+        const val KEY_EMERGENCY_CONFIG_JSON = "emergency_break_config_json"
+        const val KEY_EMERGENCY_UNTIL_MS = "emergency_break_until_ms"
+        const val KEY_EMERGENCY_STARTED_AT_MS = "emergency_break_started_at_ms"
+        const val KEY_EMERGENCY_ACTIVE_MINUTES = "emergency_break_active_minutes"
+        const val KEY_EMERGENCY_LAST_ENDED_MS = "emergency_break_last_ended_ms"
+        const val KEY_EMERGENCY_DATE = "emergency_break_date"
+        const val KEY_EMERGENCY_USED_COUNT = "emergency_break_used_count"
+        const val KEY_EMERGENCY_USED_MINUTES = "emergency_break_used_minutes"
 
         private const val MAX_HISTORY_ITEMS = 200
 

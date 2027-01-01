@@ -205,7 +205,9 @@ internal enum VectorIconKind
     Apps,
     Zap,
     Lock,
-    Check
+    Check,
+    Clock,
+    Chart
 }
 
 internal static class UiVectorIcons
@@ -348,6 +350,24 @@ internal static class UiVectorIcons
                     new PointF(x + w * 0.42f, y + h * 0.74f),
                     new PointF(x + w * 0.82f, y + h * 0.28f)
                 });
+                break;
+
+            case VectorIconKind.Clock:
+                g.DrawEllipse(pen, x + w * 0.10f, y + h * 0.10f, w * 0.80f, h * 0.80f);
+                g.DrawLine(pen, cx, cy, cx, y + h * 0.28f);
+                g.DrawLine(pen, cx, cy, x + w * 0.68f, cy + h * 0.08f);
+                break;
+
+            case VectorIconKind.Chart:
+                g.DrawLine(pen, x + w * 0.12f, y + h * 0.86f, x + w * 0.88f, y + h * 0.86f);
+                using (var b1 = UiTheme.CreateRoundedRect(new RectangleF(x + w * 0.18f, y + h * 0.50f, w * 0.16f, h * 0.36f), 2f))
+                using (var b2 = UiTheme.CreateRoundedRect(new RectangleF(x + w * 0.42f, y + h * 0.24f, w * 0.16f, h * 0.62f), 2f))
+                using (var b3 = UiTheme.CreateRoundedRect(new RectangleF(x + w * 0.66f, y + h * 0.38f, w * 0.16f, h * 0.48f), 2f))
+                {
+                    g.DrawPath(pen, b1);
+                    g.DrawPath(pen, b2);
+                    g.DrawPath(pen, b3);
+                }
                 break;
         }
         g.SmoothingMode = prev;
@@ -1854,5 +1874,145 @@ internal sealed class RoundedNumericBox : Control
         g.DrawPath(borderPen, path);
     }
 }
+
+internal sealed class FocusBarChart : Control
+{
+    public sealed record ChartPoint(string Label, int PrimaryValue, int SecondaryValue);
+
+    private List<ChartPoint> _points = new();
+
+    public Color PrimaryColor { get; set; } = UiTheme.Accent;
+    public Color SecondaryColor { get; set; } = UiTheme.Rose;
+    public string PrimaryUnit { get; set; } = "p";
+    public string EmptyText { get; set; } = "Chưa có dữ liệu phiên tập trung trong 7 ngày gần đây.";
+
+    public FocusBarChart()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.UserPaint |
+            ControlStyles.ResizeRedraw,
+            true
+        );
+        BackColor = Color.White;
+        Font = UiTheme.CreateFont(8.2f);
+        Size = new Size(560, 176);
+    }
+
+    public void SetPoints(List<ChartPoint> points)
+    {
+        _points = points;
+        Invalidate();
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs pevent) { }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.Clear(Color.White);
+
+        if (_points.Count == 0)
+        {
+            TextRenderer.DrawText(
+                g,
+                EmptyText,
+                Font,
+                ClientRectangle,
+                UiTheme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix
+            );
+            return;
+        }
+
+        const float padLeft = 14f;
+        const float padRight = 14f;
+        const float padTop = 26f;
+        const float padBottom = 30f;
+
+        var plotW = Math.Max(40f, Width - padLeft - padRight);
+        var plotH = Math.Max(40f, Height - padTop - padBottom);
+        var maxVal = Math.Max(1, _points.Max(p => Math.Max(p.PrimaryValue, p.SecondaryValue)));
+
+        // Subtle horizontal baseline & gridlines
+        using var gridPen = new Pen(Color.FromArgb(236, 240, 248), 1f);
+        using var basePen = new Pen(UiTheme.DividerSoft, 1.2f);
+        g.DrawLine(gridPen, padLeft, padTop, padLeft + plotW, padTop);
+        g.DrawLine(gridPen, padLeft, padTop + plotH * 0.5f, padLeft + plotW, padTop + plotH * 0.5f);
+        g.DrawLine(basePen, padLeft, padTop + plotH, padLeft + plotW, padTop + plotH);
+
+        var slotW = plotW / _points.Count;
+        var barW = Math.Min(22f, Math.Max(8f, slotW * 0.28f));
+        const float pairGap = 4f;
+
+        using var primaryBrush = new SolidBrush(PrimaryColor);
+        using var secondaryBrush = new SolidBrush(SecondaryColor);
+        using var trackBrush = new SolidBrush(Color.FromArgb(244, 246, 251));
+        using var valueFont = UiTheme.CreateFont(7.6f, FontStyle.Bold);
+
+        for (var i = 0; i < _points.Count; i++)
+        {
+            var pt = _points[i];
+            var centerX = padLeft + slotW * i + slotW / 2f;
+            var left1 = centerX - barW - pairGap / 2f;
+            var left2 = centerX + pairGap / 2f;
+
+            // Background ghost slots
+            using (var t1 = UiTheme.CreateRoundedRect(new RectangleF(left1, padTop, barW, plotH), 5f))
+            using (var t2 = UiTheme.CreateRoundedRect(new RectangleF(left2, padTop, barW, plotH), 5f))
+            {
+                g.FillPath(trackBrush, t1);
+                g.FillPath(trackBrush, t2);
+            }
+
+            if (pt.PrimaryValue > 0)
+            {
+                var h1 = Math.Max(6f, (pt.PrimaryValue / (float)maxVal) * plotH);
+                var y1 = padTop + plotH - h1;
+                using var b1 = UiTheme.CreateRoundedRect(new RectangleF(left1, y1, barW, h1), 5f);
+                g.FillPath(primaryBrush, b1);
+                TextRenderer.DrawText(
+                    g,
+                    $"{pt.PrimaryValue}{PrimaryUnit}",
+                    valueFont,
+                    new Rectangle((int)(left1 - 10), (int)(y1 - 17), (int)(barW + 20), 16),
+                    UiTheme.AccentDark,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
+                );
+            }
+
+            if (pt.SecondaryValue > 0)
+            {
+                var h2 = Math.Max(6f, (pt.SecondaryValue / (float)maxVal) * plotH);
+                var y2 = padTop + plotH - h2;
+                using var b2 = UiTheme.CreateRoundedRect(new RectangleF(left2, y2, barW, h2), 5f);
+                g.FillPath(secondaryBrush, b2);
+                TextRenderer.DrawText(
+                    g,
+                    pt.SecondaryValue.ToString(),
+                    valueFont,
+                    new Rectangle((int)(left2 - 10), (int)(y2 - 17), (int)(barW + 20), 16),
+                    UiTheme.Rose,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
+                );
+            }
+
+            var isLast = i == _points.Count - 1;
+            using var lblFont = isLast ? UiTheme.CreateFont(8.2f, FontStyle.Bold) : Font;
+            TextRenderer.DrawText(
+                g,
+                pt.Label,
+                lblFont,
+                new Rectangle((int)(centerX - slotW / 2f), (int)(padTop + plotH + 6f), (int)slotW, 20),
+                isLast ? UiTheme.TextMain : UiTheme.TextMuted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix
+            );
+        }
+    }
+}
+
 
 

@@ -135,12 +135,22 @@ static async Task<int> RunDaemonLoopAsync()
             var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var state = BackupStore.LoadState();
             var appsMap = BackupStore.LoadWindowsAppsMap();
+            var dirty = false;
 
             var domains = ScheduleEngine.CollectHostsFileDomains(state, nowMs);
             HostsBlocker.SyncHostsFile(domains);
 
             var blockedExes = ProcessWatcher.CollectBlockedProcessNames(state, appsMap, nowMs);
-            ProcessWatcher.EnforceBlockedProcesses(blockedExes);
+            var closed = ProcessWatcher.EnforceBlockedProcesses(blockedExes);
+            if (closed.Count > 0)
+            {
+                ScheduleEngine.RecordBlockedAttempts(state.FocusStats, closed.Count, nowMs);
+                dirty = true;
+            }
+            if (dirty)
+            {
+                BackupStore.SaveState(state);
+            }
         }
         catch (Exception ex)
         {

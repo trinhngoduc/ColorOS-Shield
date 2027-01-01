@@ -100,6 +100,78 @@ public static class ScheduleEngine
     public static AppGroup? FindActiveStrictGroup(IEnumerable<AppGroup> groups, long nowMs) =>
         groups.FirstOrDefault(g => IsGroupStrictEnforcedNow(g, nowMs));
 
+    public static string LocalDateKey(long nowMs) =>
+        DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.ToString("yyyy-MM-dd");
+
+
+    public static DailyFocusRecord GetOrCreateTodayRecord(FocusStats stats, long nowMs)
+    {
+        var today = LocalDateKey(nowMs);
+        var existing = stats.DailyRecords.FirstOrDefault(r => string.Equals(r.Date, today, StringComparison.Ordinal));
+        if (existing != null) return existing;
+        var created = new DailyFocusRecord { Date = today };
+        stats.DailyRecords.Add(created);
+        return created;
+    }
+
+    public static void RecordCompletedFocusSession(FocusStats stats, int focusMinutes, long nowMs)
+    {
+        var safeMin = Math.Max(1, focusMinutes);
+        var today = LocalDateKey(nowMs);
+        var yesterday = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.Date.AddDays(-1).ToString("yyyy-MM-dd");
+
+        var rec = GetOrCreateTodayRecord(stats, nowMs);
+        rec.FocusMinutes += safeMin;
+        rec.Sessions++;
+
+        stats.TotalFocusMinutes += safeMin;
+        stats.TotalSessions++;
+
+        if (!string.Equals(stats.LastFocusDate, today, StringComparison.Ordinal))
+        {
+            stats.CurrentStreakDays = string.Equals(stats.LastFocusDate, yesterday, StringComparison.Ordinal)
+                ? stats.CurrentStreakDays + 1
+                : 1;
+            stats.LastFocusDate = today;
+        }
+        if (stats.CurrentStreakDays > stats.LongestStreakDays)
+        {
+            stats.LongestStreakDays = stats.CurrentStreakDays;
+        }
+        TrimDailyRecords(stats);
+    }
+
+    public static void RecordBlockedAttempts(FocusStats stats, int count, long nowMs)
+    {
+        if (count <= 0) return;
+        var rec = GetOrCreateTodayRecord(stats, nowMs);
+        rec.BlockedCount += count;
+        stats.TotalBlockedCount += count;
+        TrimDailyRecords(stats);
+    }
+
+    public static int GetEffectiveStreakDays(FocusStats stats, long nowMs)
+    {
+        if (stats.CurrentStreakDays <= 0 || string.IsNullOrWhiteSpace(stats.LastFocusDate)) return 0;
+        var localDate = DateTimeOffset.FromUnixTimeMilliseconds(nowMs).LocalDateTime.Date;
+        var today = localDate.ToString("yyyy-MM-dd");
+        var yesterday = localDate.AddDays(-1).ToString("yyyy-MM-dd");
+        return string.Equals(stats.LastFocusDate, today, StringComparison.Ordinal) ||
+               string.Equals(stats.LastFocusDate, yesterday, StringComparison.Ordinal)
+            ? stats.CurrentStreakDays
+            : 0;
+    }
+
+    private static void TrimDailyRecords(FocusStats stats)
+    {
+        if (stats.DailyRecords.Count <= 30) return;
+        stats.DailyRecords = stats.DailyRecords
+            .OrderByDescending(r => r.Date, StringComparer.Ordinal)
+            .Take(30)
+            .OrderBy(r => r.Date, StringComparer.Ordinal)
+            .ToList();
+    }
+
     /// <summary>
     /// Thu thập danh sách tên miền CẤP ĐỘ HOST để chặn trong file hosts Windows.
     /// Chỉ áp dụng cho nhóm ở chế độ CHẶN CỨNG (strict) hoặc DETOX; nhóm NHẮC NHỞ (mindful)
@@ -114,7 +186,8 @@ public static class ScheduleEngine
 
         foreach (var group in state.Groups)
         {
-            if (!state.BlockingEnabled && !IsDetoxActiveNow(group, nowMs)) continue;
+            var isDetox = IsDetoxActiveNow(group, nowMs);
+            if (!state.BlockingEnabled && !isDetox) continue;
             if (!IsGroupStrictEnforcedNow(group, nowMs)) continue;
 
             if (group.ContentRules.BlockWebFacebook)
@@ -187,4 +260,15 @@ public static class ScheduleEngine
         if (hours > 0) return $"{hours}g";
         return $"{mins}p";
     }
+
+    public static string FormatRemainingSeconds(long remainingMs)
+    {
+        if (remainingMs <= 0) return "00:00";
+        var totalSec = (remainingMs + 999L) / 1000L;
+        var hours = totalSec / 3600L;
+        var mins = (totalSec % 3600L) / 60L;
+        var secs = totalSec % 60L;
+        return hours > 0 ? $"{hours:00}:{mins:00}:{secs:00}" : $"{mins:00}:{secs:00}";
+    }
 }
+

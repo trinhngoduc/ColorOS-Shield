@@ -95,6 +95,7 @@ class UsageStatsBlockerService : Service() {
                 ACTION_WAKEUP_CHECK -> {
                     screenInteractive = powerManager.isInteractive
                     prefs.pruneExpiredSessions()
+                    prefs.clearExpiredEmergencyBreak()
                     if (screenInteractive && !overlayBlocker.isShowing() && !isDismissingOverlay) {
                         checkForegroundAndEnforce()
                         restartPollingIfNeeded(POLL_INTERVAL_MS)
@@ -111,6 +112,8 @@ class UsageStatsBlockerService : Service() {
             key == PrefsManager.KEY_BLOCKING_ENABLED ||
             key == PrefsManager.KEY_APP_GROUPS_JSON ||
             key == PrefsManager.KEY_PAUSED_UNTIL_MS ||
+            key == PrefsManager.KEY_EMERGENCY_UNTIL_MS ||
+            key == PrefsManager.KEY_EMERGENCY_CONFIG_JSON ||
             key == PrefsManager.KEY_UNLOCKED_SESSIONS_JSON
         ) {
             mainHandler.post {

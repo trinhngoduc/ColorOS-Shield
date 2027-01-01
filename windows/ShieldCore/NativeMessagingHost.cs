@@ -19,16 +19,20 @@ public static class NativeMessagingHost
             string responseJson;
             try
             {
+                var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 var state = BackupStore.LoadState();
                 var response = new
                 {
                     ok = true,
                     source = "windows_host",
                     blockingEnabled = state.BlockingEnabled,
-                    nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    nowMs,
                     groups = state.Groups
                 };
-                responseJson = JsonSerializer.Serialize(response);
+                responseJson = JsonSerializer.Serialize(response, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                });
             }
             catch (Exception ex)
             {

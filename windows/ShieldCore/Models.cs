@@ -257,9 +257,30 @@ public sealed class AppGroup
     [JsonPropertyName("contentRules")] public GroupContentRules ContentRules { get; set; } = new();
 }
 
+public sealed class DailyFocusRecord
+{
+    [JsonPropertyName("date")] public string Date { get; set; } = "";
+    [JsonPropertyName("focusMinutes")] public int FocusMinutes { get; set; }
+    [JsonPropertyName("sessions")] public int Sessions { get; set; }
+    [JsonPropertyName("blockedCount")] public int BlockedCount { get; set; }
+}
+
+public sealed class FocusStats
+{
+    [JsonPropertyName("totalFocusMinutes")] public int TotalFocusMinutes { get; set; }
+    [JsonPropertyName("totalSessions")] public int TotalSessions { get; set; }
+    [JsonPropertyName("totalBlockedCount")] public int TotalBlockedCount { get; set; }
+    [JsonPropertyName("currentStreakDays")] public int CurrentStreakDays { get; set; }
+    [JsonPropertyName("longestStreakDays")] public int LongestStreakDays { get; set; }
+    [JsonPropertyName("lastFocusDate")] public string LastFocusDate { get; set; } = "";
+    [JsonPropertyName("dailyRecords")] public List<DailyFocusRecord> DailyRecords { get; set; } = new();
+}
+
 public sealed class ShieldState
 {
     [JsonPropertyName("blockingEnabled")] public bool BlockingEnabled { get; set; } = true;
     [JsonPropertyName("groups")] public List<AppGroup> Groups { get; set; } = new();
     [JsonPropertyName("importedAtMs")] public long ImportedAtMs { get; set; }
+    [JsonPropertyName("focusStats")] public FocusStats FocusStats { get; set; } = new();
 }
+

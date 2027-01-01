@@ -18,10 +18,17 @@ class ShieldTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val prefs = PrefsManager.getInstance(applicationContext)
+        prefs.clearExpiredEmergencyBreak()
         val hasDetox = prefs.hasActiveDetoxGroup()
-        val currentlyActive = hasDetox || (prefs.isBlockingEnabled() && !prefs.isPaused())
+        val emergencyActive = prefs.isEmergencyBreakActiveNow()
+        val emergencyCoversDetox = emergencyActive && prefs.getEmergencyBreakConfig().allowDuringDetox
+        val currentlyActive = (hasDetox && !emergencyCoversDetox) ||
+            (prefs.isBlockingEnabled() && !prefs.isPaused() && !emergencyActive)
         if (!currentlyActive) {
-            // Bật bảo vệ: cho phép 1 chạm ngay lập tức!
+            // Bật bảo vệ (hoặc kết thúc nghỉ khẩn cấp sớm): cho phép 1 chạm ngay lập tức!
+            if (emergencyActive) {
+                prefs.endEmergencyBreakEarly()
+            }
             prefs.setBlockingEnabled(true)
             prefs.resumeNow()
             UsageStatsBlockerService.syncState(applicationContext)
@@ -51,15 +58,19 @@ class ShieldTileService : TileService() {
     private fun updateTileState() {
         val tile = qsTile ?: return
         val prefs = PrefsManager.getInstance(applicationContext)
+        prefs.clearExpiredEmergencyBreak()
         val hasDetox = prefs.hasActiveDetoxGroup()
         val enabled = prefs.isBlockingEnabled()
         val paused = prefs.isPaused()
-        val active = hasDetox || (enabled && !paused)
+        val emergencyActive = prefs.isEmergencyBreakActiveNow()
+        val emergencyCoversDetox = emergencyActive && prefs.getEmergencyBreakConfig().allowDuringDetox
+        val active = (hasDetox && !emergencyCoversDetox) || (enabled && !paused && !emergencyActive)
 
         tile.label = getString(R.string.tile_label)
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
+                emergencyActive -> getString(R.string.tile_subtitle_emergency)
                 hasDetox -> getString(R.string.tile_subtitle_detox)
                 !enabled -> getString(R.string.tile_subtitle_off)
                 paused -> getString(R.string.tile_subtitle_paused)

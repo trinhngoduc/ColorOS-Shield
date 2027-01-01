@@ -103,7 +103,11 @@ public static class BackupStore
         }
         var raw = StripBom(File.ReadAllText(StateFilePath, Encoding.UTF8));
         if (string.IsNullOrWhiteSpace(raw)) return new ShieldState();
-        return JsonSerializer.Deserialize<ShieldState>(raw, JsonOptions) ?? new ShieldState();
+        var loaded = JsonSerializer.Deserialize<ShieldState>(raw, JsonOptions) ?? new ShieldState();
+        loaded.FocusStats ??= new FocusStats();
+        loaded.FocusStats.DailyRecords ??= new List<DailyFocusRecord>();
+        loaded.Groups ??= new List<AppGroup>();
+        return loaded;
     }
 
     public static void SaveState(ShieldState state)
