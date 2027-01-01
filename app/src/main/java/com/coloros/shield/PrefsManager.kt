@@ -21,6 +21,14 @@ class PrefsManager private constructor(context: Context) {
     @Volatile
     private var cachedHistory: List<BlockLogEntry>? = null
 
+    private val appGroupsCacheLock = Any()
+    @Volatile
+    private var cachedAppGroupsRaw: String? = null
+    @Volatile
+    private var cachedAppGroups: List<AppGroup> = emptyList()
+    @Volatile
+    private var cachedAppGroupsAtMs: Long = 0L
+
     fun isBlockingEnabled(): Boolean = prefs.getBoolean(KEY_BLOCKING_ENABLED, true)
 
     fun setBlockingEnabled(enabled: Boolean) {
@@ -292,8 +300,8 @@ class PrefsManager private constructor(context: Context) {
         )
     }
 
-    fun getAppGroupsEnforcedNow(nowMs: Long = System.currentTimeMillis()): List<AppGroup> {
-        val groups = getAppGroups()
+    private fun filterEnforcedGroups(groups: List<AppGroup>, nowMs: Long): List<AppGroup> {
+        if (groups.isEmpty()) return emptyList()
         val statesMap = readGroupEmergencyStatesMap()
         if (statesMap.length() == 0) return groups
         val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
@@ -314,9 +322,13 @@ class PrefsManager private constructor(context: Context) {
         }
     }
 
+    fun getAppGroupsEnforcedNow(nowMs: Long = System.currentTimeMillis()): List<AppGroup> {
+        return filterEnforcedGroups(getAppGroups(), nowMs)
+    }
+
     fun isBlockingActiveNow(nowMs: Long = System.currentTimeMillis()): Boolean {
         val groups = getAppGroups()
-        val enforcedGroups = if (groups.isNotEmpty()) getAppGroupsEnforcedNow(nowMs) else emptyList()
+        val enforcedGroups = if (groups.isNotEmpty()) filterEnforcedGroups(groups, nowMs) else emptyList()
 
         // Bất biến an toàn: khi còn bất kỳ nhóm nào đang Detox và KHÔNG được miễn bởi nghỉ khẩn cấp của chính nhóm đó -> luôn chặn.
         if (enforcedGroups.any { GroupTimerHelper.isDetoxActiveNow(it, nowMs) }) return true
@@ -484,7 +496,20 @@ class PrefsManager private constructor(context: Context) {
     // --- Nhóm ứng dụng độc lập (AppGroup) ---
     fun getAppGroups(): List<AppGroup> {
         val raw = prefs.getString(KEY_APP_GROUPS_JSON, null) ?: return emptyList()
-        return parseAppGroupsJson(raw, selfPackageToStrip = appContext.packageName, nowMs = System.currentTimeMillis())
+        val nowMs = System.currentTimeMillis()
+        if (raw == cachedAppGroupsRaw && (nowMs - cachedAppGroupsAtMs) in 0L..APP_GROUPS_CACHE_TTL_MS) {
+            return cachedAppGroups
+        }
+        synchronized(appGroupsCacheLock) {
+            if (raw == cachedAppGroupsRaw && (nowMs - cachedAppGroupsAtMs) in 0L..APP_GROUPS_CACHE_TTL_MS) {
+                return cachedAppGroups
+            }
+            val parsed = parseAppGroupsJson(raw, selfPackageToStrip = appContext.packageName, nowMs = nowMs)
+            cachedAppGroupsRaw = raw
+            cachedAppGroups = parsed
+            cachedAppGroupsAtMs = nowMs
+            return parsed
+        }
     }
 
     private fun parseAppGroupsJson(
@@ -911,17 +936,18 @@ class PrefsManager private constructor(context: Context) {
     fun findActiveGroupForPackage(packageName: String, nowMs: Long = System.currentTimeMillis()): AppGroup? {
         val rawGroups = getAppGroups()
         if (rawGroups.isNotEmpty()) {
-            val enforcedGroups = getAppGroupsEnforcedNow(nowMs)
+            val enforcedGroups = filterEnforcedGroups(rawGroups, nowMs)
             if (enforcedGroups.isEmpty()) return null
             return ScheduleHelper.findEffectiveActiveGroup(enforcedGroups, packageName, nowMs)
         }
-        return if (getBlockedPackages().contains(packageName)) {
+        val legacyBlocked = getBlockedPackages()
+        return if (legacyBlocked.contains(packageName)) {
             AppGroup(
                 id = "default",
                 name = "Mặc định",
                 colorKey = "teal",
                 enabled = true,
-                packages = getBlockedPackages(),
+                packages = legacyBlocked,
                 rules = getScreenZenRules(),
                 schedule = getScheduleConfig()
             )
@@ -1663,6 +1689,7 @@ class PrefsManager private constructor(context: Context) {
 
         const val KEY_GROUP_EMERGENCY_STATES_JSON = "group_emergency_states_json"
 
+        private const val APP_GROUPS_CACHE_TTL_MS = 60_000L
         private const val MAX_HISTORY_ITEMS = 200
 
         val DEFAULT_ACTIVE_DAYS: Set<Int> = setOf(

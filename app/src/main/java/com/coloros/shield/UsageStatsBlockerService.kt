@@ -682,12 +682,12 @@ class UsageStatsBlockerService : Service() {
         private const val ALARM_REQUEST_CODE = 3048
         private const val HOME_PENDING_INTENT_CODE = 3051
         private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_USAGE_WAKEUP_CHECK"
-        private const val POLL_INTERVAL_MS = 650L
-        private const val HOME_SETTLE_DELAY_MS = 850L
-        private const val HOME_THEN_BLOCKER_DELAY_MS = 160L
+        private const val POLL_INTERVAL_MS = 250L
+        private const val HOME_SETTLE_DELAY_MS = 450L
+        private const val HOME_THEN_BLOCKER_DELAY_MS = 120L
         private const val INITIAL_LOOKBACK_MS = 120_000L
         private const val MAX_LOOKBACK_MS = 120_000L
-        private const val HIDE_AFTER_HOME_DELAY_MS = 450L
+        private const val HIDE_AFTER_HOME_DELAY_MS = 320L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
         private const val BAL_ALERT_COOLDOWN_MS = 8000L

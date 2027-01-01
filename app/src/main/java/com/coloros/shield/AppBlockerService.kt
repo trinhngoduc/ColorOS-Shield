@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -47,6 +48,9 @@ class AppBlockerService : AccessibilityService() {
     private val sharedHostTracker = SharedHostAppFilter.SessionTracker()
 
     private var scanPending = false
+    private var scanDueUptimeMs = 0L
+    private var floatingOpenProbeCount = 0
+    private var floatingOpenProbePkg: String? = null
     private var isDismissingOverlay = false
     private var lastActivityBlockPkg: String? = null
     private var lastActivityBlockLogMs: Long = 0L
@@ -134,9 +138,28 @@ class AppBlockerService : AccessibilityService() {
 
     private val debouncedScanRunnable = Runnable {
         scanPending = false
+        scanDueUptimeMs = 0L
         if (!isDismissingOverlay && !overlayBlocker.isShowing()) {
             scanAndEnforce(eventPackage = lastEventPackage)
         }
+    }
+
+    private val floatingOpenProbeRunnable = Runnable {
+        val probePkg = floatingOpenProbePkg
+        if (probePkg.isNullOrBlank() ||
+            isDismissingOverlay ||
+            !::overlayBlocker.isInitialized ||
+            overlayBlocker.isShowing() ||
+            BlockerActivity.isActive ||
+            !::prefs.isInitialized ||
+            prefs.getMonitoringMode() != MonitoringMode.ACCESSIBILITY ||
+            !prefs.isBlockingActiveNow()
+        ) {
+            floatingOpenProbeCount = 0
+            floatingOpenProbePkg = null
+            return@Runnable
+        }
+        scanAndEnforce(eventPackage = probePkg)
     }
 
     private val floatingSecondRecheckRunnable = Runnable {
@@ -162,13 +185,14 @@ class AppBlockerService : AccessibilityService() {
             lastEventPackage = null
             lastContentBlockedPackage = null
             lastContentBlockedAtMs = 0L
+            cancelFloatingOpenProbe()
             isDismissingOverlay = false
             if (recheckFloating &&
                 ::prefs.isInitialized &&
                 prefs.getMonitoringMode() == MonitoringMode.ACCESSIBILITY &&
                 prefs.isBlockingActiveNow()
             ) {
-                // Kiểm tra 2 nhịp vì cửa sổ nổi ColorOS đôi khi tạm ẩn trong animation Home rồi bật lại.
+                // Kiểm tra 2 nhịp nhanh vì cửa sổ nổi ColorOS đôi khi tạm ẩn trong animation Home rồi bật lại.
                 scheduleDebouncedScan(FLOATING_RECHECK_DELAY_MS)
                 mainHandler.removeCallbacks(floatingSecondRecheckRunnable)
                 mainHandler.postDelayed(floatingSecondRecheckRunnable, FLOATING_SECOND_RECHECK_DELAY_MS)
@@ -340,11 +364,21 @@ class AppBlockerService : AccessibilityService() {
             }
             val nowContentMs = System.currentTimeMillis()
             if (isCandidateBlockedAppPackage(eventPkg)) {
+                val isFirstSightForPkg = eventPkg != SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                    lastContentBlockedPackage != eventPkg
                 if (eventPkg != SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
                     lastContentBlockedPackage = eventPkg
                     lastContentBlockedAtMs = nowContentMs
                 }
-                if (nowContentMs - lastContentAppScanMs >= CONTENT_APP_SCAN_THROTTLE_MS) {
+                if (isFirstSightForPkg) {
+                    // Lần đầu tiên thấy cửa sổ nổi của app bị chặn: quét NGAY không chờ debounce/throttle.
+                    lastContentAppScanMs = nowContentMs
+                    cancelPendingScan()
+                    scanAndEnforce(eventPackage = eventPkg)
+                    if (overlayBlocker.isShowing() || BlockerActivity.isActive) {
+                        return
+                    }
+                } else if (nowContentMs - lastContentAppScanMs >= CONTENT_APP_SCAN_THROTTLE_MS) {
                     lastContentAppScanMs = nowContentMs
                     scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
                 }
@@ -363,6 +397,7 @@ class AppBlockerService : AccessibilityService() {
         }
 
         val nowMs = System.currentTimeMillis()
+        var isBlockedStateEvent = false
         if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val eventCls = event.className?.toString()
             sharedHostTracker.onWindowStateEvent(
@@ -378,6 +413,14 @@ class AppBlockerService : AccessibilityService() {
                 lastEventPackage = eventPkg
                 lastEventAtMs = nowMs
                 lastEventWasWindowState = true
+                if (isCandidateBlockedAppPackage(eventPkg)) {
+                    isBlockedStateEvent = true
+                } else if (!FloatingWindowCloser.isRecentsPackage(eventPkg) &&
+                    !eventPkg.contains("sidebar", ignoreCase = true) &&
+                    !eventPkg.contains("flexible", ignoreCase = true)
+                ) {
+                    cancelFloatingOpenProbe()
+                }
             }
         }
 
@@ -385,6 +428,7 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
+        var isBlockedWindowsEvent = false
         if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
             !eventPkg.isNullOrBlank() &&
             eventPkg != "com.android.systemui" &&
@@ -396,6 +440,19 @@ class AppBlockerService : AccessibilityService() {
             lastEventPackage = eventPkg
             lastEventAtMs = nowMs
             lastEventWasWindowState = false
+            isBlockedWindowsEvent = isCandidateBlockedAppPackage(eventPkg)
+        }
+
+        if (isBlockedStateEvent && !eventPkg.isNullOrBlank()) {
+            // Mở app bị chặn (cả toàn màn hình lẫn cửa sổ nổi): quét NGAY lập tức ở t=0ms.
+            cancelPendingScan()
+            scanAndEnforce(eventPackage = eventPkg)
+            return
+        }
+
+        if (isBlockedWindowsEvent && !eventPkg.isNullOrBlank()) {
+            scheduleDebouncedScan(BLOCKED_WINDOWS_DEBOUNCE_MS)
+            return
         }
 
         scheduleDebouncedScan(EVENT_DEBOUNCE_MS)
@@ -421,14 +478,28 @@ class AppBlockerService : AccessibilityService() {
             return
         }
 
+        val nowMs = System.currentTimeMillis()
         val appGroups = prefs.getAppGroups()
-        val hasAppRules = appGroups.isNotEmpty() || prefs.getBlockedPackages().isNotEmpty()
+        val hasLegacyBlocked = appGroups.isEmpty() && prefs.getBlockedPackages().isNotEmpty()
+        val hasAppRules = appGroups.isNotEmpty() || hasLegacyBlocked
         val hasContentRules = cachedMonitoredInAppPackages.isNotEmpty() || cachedHasGroupWebRules
         if (!hasAppRules && !hasContentRules) {
+            cancelFloatingOpenProbe()
             return
         }
 
-        val nowMs = System.currentTimeMillis()
+        val enforcedGroups = if (appGroups.isNotEmpty()) prefs.getAppGroupsEnforcedNow(nowMs) else emptyList()
+        val resolveActiveGroup: (String) -> AppGroup? = { rulePkg ->
+            if (appGroups.isNotEmpty()) {
+                if (enforcedGroups.isEmpty()) null
+                else ScheduleHelper.findEffectiveActiveGroup(enforcedGroups, rulePkg, nowMs)
+            } else if (hasLegacyBlocked) {
+                prefs.findActiveGroupForPackage(rulePkg, nowMs)
+            } else {
+                null
+            }
+        }
+
         val currentWindows: List<AccessibilityWindowInfo> = try {
             windows ?: emptyList()
         } catch (t: Throwable) {
@@ -439,7 +510,7 @@ class AppBlockerService : AccessibilityService() {
         val (screenW, screenH) = getScreenSizePx()
         val windowBounds = Rect()
         val smartExclude = prefs.isSmartExcludeSubAppsEnabled()
-        val isCompanionBlocked: (String) -> Boolean = { p -> prefs.findActiveGroupForPackage(p, nowMs) != null }
+        val isCompanionBlocked: (String) -> Boolean = { p -> resolveActiveGroup(p) != null }
         val shadeWindows = ArrayList<WindowVisibilityGuard.SystemShadeWindow>(2)
 
         // Thu thập cửa sổ thanh thông báo / trung tâm điều khiển / màn khóa để so sánh layer,
@@ -563,7 +634,7 @@ class AppBlockerService : AccessibilityService() {
                         }
                     }
                     val rulePkg = SystemGuardPackages.resolveEffectiveRulePackage(pkg, isCompanionBlocked)
-                    val candidateGroup = rulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
+                    val candidateGroup = rulePkg?.let { resolveActiveGroup(it) }
                     val strictNow = candidateGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(candidateGroup, nowMs)
                     val unlockedNow = rulePkg != null && prefs.isTemporarilyUnlocked(rulePkg, nowMs)
                     val exemptSharedHost = rulePkg != null &&
@@ -696,7 +767,7 @@ class AppBlockerService : AccessibilityService() {
                     sawGoogleHostWindow = true
                 }
                 val fallbackRulePkg = SystemGuardPackages.resolveEffectiveRulePackage(eventPackage, isCompanionBlocked)
-                val fallbackGroup = fallbackRulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
+                val fallbackGroup = fallbackRulePkg?.let { resolveActiveGroup(it) }
                 val strictNow = fallbackGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(fallbackGroup, nowMs)
                 val unlockedNow = fallbackRulePkg != null && prefs.isTemporarilyUnlocked(fallbackRulePkg, nowMs)
                 if (fallbackRulePkg != null && fallbackGroup != null && (strictNow || !unlockedNow)) {
@@ -731,7 +802,7 @@ class AppBlockerService : AccessibilityService() {
                 contentFallbackAge in 0L..WindowVisibilityGuard.FALLBACK_MAX_EVENT_AGE_MS
             ) {
                 val fallbackRulePkg = SystemGuardPackages.resolveEffectiveRulePackage(contentFallbackPkg, isCompanionBlocked)
-                val fallbackGroup = fallbackRulePkg?.let { prefs.findActiveGroupForPackage(it, nowMs) }
+                val fallbackGroup = fallbackRulePkg?.let { resolveActiveGroup(it) }
                 val strictNow = fallbackGroup != null && ScheduleHelper.isGroupStrictEnforcedNow(fallbackGroup, nowMs)
                 val unlockedNow = fallbackRulePkg != null && prefs.isTemporarilyUnlocked(fallbackRulePkg, nowMs)
                 if (fallbackRulePkg != null && fallbackGroup != null && (strictNow || !unlockedNow)) {
@@ -748,7 +819,8 @@ class AppBlockerService : AccessibilityService() {
         sharedHostTracker.clearIfHostNotVisible(sawGoogleHostWindow, nowMs)
 
         if (matchedRulePackage != null) {
-            val activeGroup = prefs.findActiveGroupForPackage(matchedRulePackage, nowMs)
+            cancelFloatingOpenProbe()
+            val activeGroup = resolveActiveGroup(matchedRulePackage)
             val label = OverlayDataFactory.resolveAppLabel(this, matchedRulePackage)
             val baseLaunchData = OverlayDataFactory.buildLaunchData(prefs, matchedRulePackage, label, nowMs, activeGroup)
             val launchData = if (matchedIsFloating) {
@@ -845,6 +917,27 @@ class AppBlockerService : AccessibilityService() {
                 scheduleDebouncedScan(FLOATING_RECHECK_DELAY_MS)
             }
             return
+        }
+
+        // Khi vừa mở cửa sổ nổi lần đầu trên ColorOS, AccessibilityService.windows đôi khi chưa gắn cửa sổ đó
+        // trong ~50–300ms đầu animation. Chủ động quét lại vài nhịp ngắn để phủ màn chặn ngay khi cửa sổ xuất hiện.
+        val probeCandidate = eventPackage
+            ?.takeIf { it.isNotBlank() && it != packageName && it != SharedHostAppFilter.GOOGLE_HOST_PACKAGE }
+        if (!BlockerActivity.isActive && !overlayBlocker.isShowing() && probeCandidate != null && isCandidateBlockedAppPackage(probeCandidate)) {
+            val probeAgeMs = when {
+                lastEventPackage == probeCandidate && lastEventAtMs > 0L -> (nowMs - lastEventAtMs).coerceAtLeast(0L)
+                lastContentBlockedPackage == probeCandidate && lastContentBlockedAtMs > 0L -> (nowMs - lastContentBlockedAtMs).coerceAtLeast(0L)
+                else -> Long.MAX_VALUE
+            }
+            val probeRulePkg = SystemGuardPackages.resolveEffectiveRulePackage(probeCandidate, isCompanionBlocked)
+            val probeGroup = probeRulePkg?.let { resolveActiveGroup(it) }
+            val probeStillBlocked = probeRulePkg != null && probeGroup != null &&
+                (ScheduleHelper.isGroupStrictEnforcedNow(probeGroup, nowMs) || !prefs.isTemporarilyUnlocked(probeRulePkg, nowMs))
+            if (probeStillBlocked && probeAgeMs in 0L..FLOATING_PROBE_EVENT_WINDOW_MS) {
+                scheduleFloatingOpenProbe(probeCandidate)
+            } else {
+                cancelFloatingOpenProbe()
+            }
         }
 
         val activeShadeBlockingContent = shadeWindows.any { it.isActiveOrFocused }
@@ -1084,12 +1177,24 @@ class AppBlockerService : AccessibilityService() {
 
         val nowMs = System.currentTimeMillis()
         val isEventCandidate = UninstallGuardHelper.isUninstallGuardCandidate(eventPkg)
+        // Bỏ qua ngay khi event đến từ ứng dụng không thuộc diện khóa chống gỡ (Facebook, TikTok, Smart Sidebar...)
+        // để tránh gọi Accessibility IPC `windows`/`root` thừa trên luồng chính gây trễ bật màn che cửa sổ nổi.
+        if (!isEventCandidate && !eventPkg.isNullOrBlank()) {
+            return false
+        }
         if (!isEventCandidate && eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             return false
         }
 
+        val throttleMs = if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            FloatingWindowCloser.isRecentsPackage(eventPkg)
+        ) {
+            UNINSTALL_GUARD_LAUNCHER_CONTENT_THROTTLE_MS
+        } else {
+            UNINSTALL_GUARD_CONTENT_THROTTLE_MS
+        }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            nowMs - lastUninstallGuardCheckMs < UNINSTALL_GUARD_CONTENT_THROTTLE_MS
+            nowMs - lastUninstallGuardCheckMs < throttleMs
         ) {
             return false
         }
@@ -1320,22 +1425,53 @@ class AppBlockerService : AccessibilityService() {
     }
 
     private fun scheduleDebouncedScan(delayMs: Long) {
-        if (scanPending) return
+        val nowUptime = SystemClock.uptimeMillis()
+        val newDueUptime = nowUptime + delayMs.coerceAtLeast(0L)
+        if (scanPending) {
+            // Nếu có yêu cầu quét gấp hơn lịch đang chờ (ví dụ cửa sổ nổi vừa mở khi còn timer 120ms), hủy lịch cũ để chạy sớm.
+            if (newDueUptime + 10L >= scanDueUptimeMs) {
+                return
+            }
+            mainHandler.removeCallbacks(debouncedScanRunnable)
+        }
         scanPending = true
-        mainHandler.postDelayed(debouncedScanRunnable, delayMs)
+        scanDueUptimeMs = newDueUptime
+        mainHandler.postDelayed(debouncedScanRunnable, delayMs.coerceAtLeast(0L))
     }
 
     private fun cancelPendingScan() {
         if (scanPending) {
             mainHandler.removeCallbacks(debouncedScanRunnable)
             scanPending = false
+            scanDueUptimeMs = 0L
         }
+    }
+
+    private fun scheduleFloatingOpenProbe(pkg: String) {
+        if (floatingOpenProbePkg != pkg) {
+            floatingOpenProbePkg = pkg
+            floatingOpenProbeCount = 0
+        }
+        if (floatingOpenProbeCount >= FLOATING_OPEN_PROBE_DELAYS_MS.size) {
+            return
+        }
+        val delayMs = FLOATING_OPEN_PROBE_DELAYS_MS[floatingOpenProbeCount]
+        floatingOpenProbeCount++
+        mainHandler.removeCallbacks(floatingOpenProbeRunnable)
+        mainHandler.postDelayed(floatingOpenProbeRunnable, delayMs)
+    }
+
+    private fun cancelFloatingOpenProbe() {
+        floatingOpenProbeCount = 0
+        floatingOpenProbePkg = null
+        mainHandler.removeCallbacks(floatingOpenProbeRunnable)
     }
 
     private fun cancelPendingHide() {
         mainHandler.removeCallbacks(hideOverlayAfterHomeRunnable)
         mainHandler.removeCallbacks(hideOverlayAfterUnlockRunnable)
         mainHandler.removeCallbacks(floatingSecondRecheckRunnable)
+        cancelFloatingOpenProbe()
     }
 
     private fun wakeupPendingIntent(): PendingIntent {
@@ -1460,20 +1596,24 @@ class AppBlockerService : AccessibilityService() {
         private const val TAG = "AppBlockerService"
         private const val ACTION_WAKEUP_CHECK = "com.coloros.shield.ACTION_WAKEUP_CHECK"
         private const val ALARM_REQUEST_CODE = 2048
-        private const val NOTIFICATION_TIMEOUT_MS = 100L
-        private const val EVENT_DEBOUNCE_MS = 180L
-        private const val HIDE_AFTER_HOME_DELAY_MS = 400L
+        private const val NOTIFICATION_TIMEOUT_MS = 16L
+        private const val EVENT_DEBOUNCE_MS = 35L
+        private const val BLOCKED_WINDOWS_DEBOUNCE_MS = 16L
+        private const val HIDE_AFTER_HOME_DELAY_MS = 320L
         private const val HIDE_AFTER_UNLOCK_DELAY_MS = 120L
         private const val MAX_WAKEUP_DELAY_MS = 6 * 60 * 60_000L
         private const val BLOCK_LOG_DEDUPE_MS = 1500L
-        private const val FLOATING_RECHECK_DELAY_MS = 350L
-        private const val FLOATING_SECOND_RECHECK_DELAY_MS = 950L
-        private const val CONTENT_APP_SCAN_THROTTLE_MS = 320L
+        private const val FLOATING_RECHECK_DELAY_MS = 120L
+        private const val FLOATING_SECOND_RECHECK_DELAY_MS = 450L
+        private const val FLOATING_PROBE_EVENT_WINDOW_MS = 1500L
+        private val FLOATING_OPEN_PROBE_DELAYS_MS = longArrayOf(50L, 100L, 160L, 260L)
+        private const val CONTENT_APP_SCAN_THROTTLE_MS = 90L
         private const val CONTENT_CHECK_THROTTLE_MS = 220L
         private const val CONTENT_ACTION_COOLDOWN_MS = 380L
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
         private const val UNINSTALL_GUARD_CONTENT_THROTTLE_MS = 250L
+        private const val UNINSTALL_GUARD_LAUNCHER_CONTENT_THROTTLE_MS = 650L
         private const val UNINSTALL_GUARD_UI_COOLDOWN_MS = 1500L
 
         @Volatile
