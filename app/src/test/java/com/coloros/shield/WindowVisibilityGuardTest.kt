@@ -289,4 +289,141 @@ class WindowVisibilityGuardTest {
             )
         )
     }
+
+    @Test
+    fun systemShade_ignoresNullAndColorOsFloatingHostWindows() {
+        // Cửa sổ TYPE_SYSTEM có root == null (rất hay gặp trên ColorOS) -> KHÔNG phải thanh thông báo
+        assertFalse(
+            WindowVisibilityGuard.isSystemShadeCoveringScreen(
+                isSystemWindow = true,
+                packageName = null,
+                left = 0, top = 0, right = w, bottom = h,
+                screenWidth = w, screenHeight = h
+            )
+        )
+        // Lớp host / dim / thanh bên thông minh của cửa sổ nổi ColorOS -> KHÔNG được tắt màn che
+        assertFalse(
+            WindowVisibilityGuard.isSystemShadeCoveringScreen(
+                isSystemWindow = true,
+                packageName = "com.oplus.flexiblewindow",
+                left = 0, top = 0, right = w, bottom = h,
+                screenWidth = w, screenHeight = h
+            )
+        )
+        assertFalse(
+            WindowVisibilityGuard.isSystemShadeCoveringScreen(
+                isSystemWindow = true,
+                packageName = "com.coloros.smartsidebar",
+                left = 0, top = 0, right = w, bottom = h,
+                screenWidth = w, screenHeight = h
+            )
+        )
+    }
+
+    @Test
+    fun coveredBySystemShade_onlySkipsWhenShadeActuallyOverlaysCandidate() {
+        // Lớp nền systemui thụ động nằm DƯỚI cửa sổ nổi -> VẪN PHẢI CHẶN cửa sổ nổi
+        assertFalse(
+            WindowVisibilityGuard.isCoveredBySystemShade(
+                candidateLayer = 5,
+                candidateIsFloating = true,
+                candidateIsActiveOrFocused = true,
+                shadeWindows = listOf(
+                    WindowVisibilityGuard.SystemShadeWindow(layer = 2, isActiveOrFocused = false)
+                )
+            )
+        )
+        // Thanh thông báo nằm dưới nhưng có cờ active? Với cửa sổ nổi active ở layer cao hơn -> vẫn chặn
+        assertFalse(
+            WindowVisibilityGuard.isCoveredBySystemShade(
+                candidateLayer = 6,
+                candidateIsFloating = true,
+                candidateIsActiveOrFocused = true,
+                shadeWindows = listOf(
+                    WindowVisibilityGuard.SystemShadeWindow(layer = 3, isActiveOrFocused = true)
+                )
+            )
+        )
+        // Thanh thông báo thực sự kéo xuống đè lên trên cửa sổ nổi -> tạm bỏ qua quét
+        assertTrue(
+            WindowVisibilityGuard.isCoveredBySystemShade(
+                candidateLayer = 5,
+                candidateIsFloating = true,
+                candidateIsActiveOrFocused = true,
+                shadeWindows = listOf(
+                    WindowVisibilityGuard.SystemShadeWindow(layer = 9, isActiveOrFocused = true)
+                )
+            )
+        )
+        // Cửa sổ thường bị shade có layer cao hơn phủ lên -> tạm bỏ qua
+        assertTrue(
+            WindowVisibilityGuard.isCoveredBySystemShade(
+                candidateLayer = 2,
+                candidateIsFloating = false,
+                candidateIsActiveOrFocused = false,
+                shadeWindows = listOf(
+                    WindowVisibilityGuard.SystemShadeWindow(layer = 8, isActiveOrFocused = false)
+                )
+            )
+        )
+    }
+
+    @Test
+    fun fallbackGuard_allowsFreshNonGoogleWhenNullRootFloatingWindowVisibleOverLauncher() {
+        // Facebook mở cửa sổ nổi (root == null) đè lên Launcher toàn màn hình -> vẫn cho phép fallback
+        assertTrue(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = "com.facebook.katana",
+                eventWasWindowState = false,
+                eventAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveOrFocusedFullScreenWindow = true,
+                hasNullRootFloatingWindow = true
+            )
+        )
+        // Không có cửa sổ nổi root == null và đang có cửa sổ toàn màn hình active -> vẫn chặn fallback
+        assertFalse(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = "com.facebook.katana",
+                eventWasWindowState = true,
+                eventAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveOrFocusedFullScreenWindow = true,
+                hasNullRootFloatingWindow = false
+            )
+        )
+        // Event quá cũ -> vẫn chặn fallback kể cả có cửa sổ nổi root == null
+        assertFalse(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = "com.facebook.katana",
+                eventWasWindowState = true,
+                eventAgeMs = 4_000L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveOrFocusedFullScreenWindow = true,
+                hasNullRootFloatingWindow = true
+            )
+        )
+        // Google vẫn bắt buộc TYPE_WINDOW_STATE_CHANGED tươi kể cả khi có cửa sổ nổi root == null
+        assertFalse(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                eventWasWindowState = false,
+                eventAgeMs = 200L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveOrFocusedFullScreenWindow = true,
+                hasNullRootFloatingWindow = true
+            )
+        )
+        assertTrue(
+            WindowVisibilityGuard.shouldAllowFallbackForPackage(
+                fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                eventWasWindowState = true,
+                eventAgeMs = 200L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveOrFocusedFullScreenWindow = true,
+                hasNullRootFloatingWindow = true
+            )
+        )
+    }
 }
+

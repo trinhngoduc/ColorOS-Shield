@@ -39,6 +39,11 @@ object WindowVisibilityGuard {
         val isActiveOrFocused: Boolean
     )
 
+    data class SystemShadeWindow(
+        val layer: Int,
+        val isActiveOrFocused: Boolean
+    )
+
     fun isCameraPackage(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         return packageName in CAMERA_PACKAGES || packageName.lowercase(Locale.ROOT).endsWith(".camera")
@@ -98,12 +103,40 @@ object WindowVisibilityGuard {
     ): Boolean {
         if (screenWidth <= 0 || screenHeight <= 0) return false
         val pkgLower = packageName.orEmpty().lowercase(Locale.ROOT)
-        val isShadeCandidate = isSystemWindow || SYSTEM_OVERLAY_PACKAGE_MARKERS.any { pkgLower.contains(it) }
+        // Bắt buộc phải khớp rõ package thanh thông báo / màn khóa (systemui/keyguard/notification).
+        // KHÔNG coi các cửa sổ TYPE_SYSTEM có root == null hoặc của ColorOS (flexiblewindow,
+        // smartsidebar, exsystemservice, gesture...) là thanh thông báo, tránh tắt nhầm màn che
+        // khi người dùng mở ứng dụng dưới dạng cửa sổ nổi.
+        if (pkgLower.isBlank() || !isSystemWindow && SYSTEM_OVERLAY_PACKAGE_MARKERS.none { pkgLower.contains(it) }) {
+            return false
+        }
+        val isShadeCandidate = SYSTEM_OVERLAY_PACKAGE_MARKERS.any { pkgLower.contains(it) }
         if (!isShadeCandidate) return false
         val vw = clippedWidth(left, right, screenWidth)
         val vh = clippedHeight(top, bottom, screenHeight)
         // Bỏ qua thanh trạng thái mảnh (~4% cao), thanh điều hướng (~3%) và heads-up banner (~12%).
         return vw >= screenWidth * 0.70f && vh >= screenHeight * 0.45f
+    }
+
+    /**
+     * Chỉ tạm bỏ qua việc chặn một cửa sổ nếu thanh thông báo / màn khóa thực sự nằm PHỦ LÊN TRÊN nó
+     * (đang active/focus hoặc có layer cao hơn). Nếu một lớp nền systemui nằm DƯỚI cửa sổ nổi,
+     * vẫn bắt buộc phải chặn cửa sổ nổi.
+     */
+    fun isCoveredBySystemShade(
+        candidateLayer: Int,
+        candidateIsFloating: Boolean,
+        candidateIsActiveOrFocused: Boolean,
+        shadeWindows: List<SystemShadeWindow>
+    ): Boolean {
+        if (shadeWindows.isEmpty()) return false
+        return shadeWindows.any { shade ->
+            if (candidateIsFloating && candidateIsActiveOrFocused) {
+                shade.isActiveOrFocused && shade.layer > candidateLayer
+            } else {
+                shade.isActiveOrFocused || shade.layer > candidateLayer
+            }
+        }
     }
 
     fun shouldSkipCoveredFullScreenWindow(
@@ -185,15 +218,19 @@ object WindowVisibilityGuard {
         eventWasWindowState: Boolean,
         eventAgeMs: Long,
         hasOtherVisibleFullScreenWindow: Boolean,
-        hasActiveOrFocusedFullScreenWindow: Boolean
+        hasActiveOrFocusedFullScreenWindow: Boolean,
+        hasNullRootFloatingWindow: Boolean = false
     ): Boolean {
         if (fallbackPackage.isNullOrBlank()) return false
-        if (hasActiveOrFocusedFullScreenWindow) return false
         if (fallbackPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
+            if (hasActiveOrFocusedFullScreenWindow && !hasNullRootFloatingWindow) return false
             return eventWasWindowState &&
                 eventAgeMs in 0L..GOOGLE_FALLBACK_MAX_EVENT_AGE_MS &&
-                !hasOtherVisibleFullScreenWindow
+                (!hasOtherVisibleFullScreenWindow || hasNullRootFloatingWindow)
         }
+        // Khi thấy rõ một cửa sổ nổi đang hiển thị nhưng root == null (rất hay gặp trên ColorOS
+        // lúc kéo/mở Flexible Window đè lên Launcher), Launcher toàn màn hình ở bên dưới KHÔNG che nó.
+        if (hasActiveOrFocusedFullScreenWindow && !hasNullRootFloatingWindow) return false
         return eventAgeMs in 0L..FALLBACK_MAX_EVENT_AGE_MS
     }
 }

@@ -149,6 +149,11 @@ class UsageStatsBlockerService : Service() {
             },
             onUnlockMinutesRequested = { pkg, label, minutes ->
                 handleOverlayUnlockSession(pkg, label, minutes)
+            },
+            onUnexpectedDetach = {
+                if (isServiceRunning && !isDismissingOverlay) {
+                    restartPollingIfNeeded(250L)
+                }
             }
         )
 

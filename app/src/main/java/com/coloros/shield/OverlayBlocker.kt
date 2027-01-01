@@ -31,7 +31,8 @@ class OverlayBlocker(
     private val context: Context,
     private val onTurnBackHomeRequested: (packageName: String, appLabel: String, countAsTurnBack: Boolean) -> Unit,
     private val onUnlockMinutesRequested: (packageName: String, appLabel: String, minutes: Int) -> Unit,
-    private val useAccessibilityOverlay: Boolean = false
+    private val useAccessibilityOverlay: Boolean = false,
+    private val onUnexpectedDetach: (() -> Unit)? = null
 ) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -42,6 +43,9 @@ class OverlayBlocker(
 
     @Volatile
     private var currentlyShowing = false
+
+    @Volatile
+    private var isRemovingIntentionally = false
 
     private var contentController: OverlayContentController? = null
 
@@ -110,6 +114,20 @@ class OverlayBlocker(
         contentController = controller
         controller.bind(configContext, contentView, data)
 
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+
+            override fun onViewDetachedFromWindow(v: View) {
+                if (isRemovingIntentionally || overlayView !== v) return
+                Log.w(TAG, "Lớp phủ bị hệ thống gỡ ngoài ý muốn — reset trạng thái để quét chặn lại.")
+                contentController?.release()
+                contentController = null
+                overlayView = null
+                currentlyShowing = false
+                mainHandler.post { onUnexpectedDetach?.invoke() }
+            }
+        })
+
         return try {
             windowManager.addView(view, createOverlayLayoutParams())
             view.requestFocus()
@@ -167,6 +185,7 @@ class OverlayBlocker(
             return
         }
 
+        isRemovingIntentionally = true
         try {
             windowManager.removeViewImmediate(view)
             Log.i(TAG, "Đã ẩn lớp phủ chặn.")
@@ -175,6 +194,7 @@ class OverlayBlocker(
         } finally {
             overlayView = null
             currentlyShowing = false
+            isRemovingIntentionally = false
         }
     }
 
