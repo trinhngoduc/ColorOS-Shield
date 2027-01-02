@@ -115,8 +115,7 @@ object UninstallGuardHelper {
         "running"
     )
 
-    private val RECENTS_ACTION_BUTTON_LABELS = setOf(
-        "dong",
+    private val RECENTS_CLEAR_ALL_LABELS = setOf(
         "xoa tat ca",
         "dong tat ca",
         "clear all",
@@ -127,7 +126,11 @@ object UninstallGuardHelper {
 
     private val HOME_WORKSPACE_MARKERS = setOf(
         "tim kiem",
-        "search"
+        "search",
+        "hinh nen",
+        "chu de",
+        "sap xep",
+        "cai dat man hinh"
     )
 
     private val APP_INFO_MARKERS = listOf(
@@ -450,19 +453,16 @@ object UninstallGuardHelper {
     }
 
     /**
-     * Khóa cứng ngay khi thẻ ColorOS Shield xuất hiện bên trong màn hình Đa nhiệm (Recents)
-     * — không cần chờ người dùng bấm menu `•••`.
-     * Vẫn an toàn với:
-     * - Màn hình chính (Home screen có icon ColorOS Shield, không có viewId/nút Đa nhiệm).
-     * - Màn hình Đa nhiệm khi KHÔNG có thẻ ColorOS Shield.
-     * - Menu nhấn giữ icon trên màn hình chính.
+     * Chặn menu `•••` Đa nhiệm, màn `Quản lý` chạy nền hoặc màn Đa nhiệm có nút `Xóa tất cả` /
+     * `Đóng tất cả` khi xuất hiện thẻ ColorOS Shield.
+     * TUYỆT ĐỐI KHÔNG dựa vào viewId `task`/`recents`/`overview` của Launcher (Quickstep luôn
+     * giữ sẵn các view ẩn này trong màn hình chính gây chặn nhầm toàn bộ Home screen!).
      */
     fun isRecentsScreenForSelf(
         packageName: String?,
         ownPackageName: String,
         appName: String,
-        windowTexts: Collection<String>,
-        hasRecentsViewIdHint: Boolean = false
+        windowTexts: Collection<String>
     ): Boolean {
         if (packageName !in LAUNCHER_PACKAGES || windowTexts.isEmpty()) return false
         val normalizedItems = windowTexts.map { normalize(it) }.filter { it.isNotBlank() }
@@ -472,15 +472,14 @@ object UninstallGuardHelper {
         if (HOME_LONG_PRESS_EXCLUSIONS.any { combined.contains(it) }) return false
 
         val itemSet = normalizedItems.toSet()
-        if (!hasRecentsViewIdHint && HOME_WORKSPACE_MARKERS.any { it in itemSet }) {
+        if (HOME_WORKSPACE_MARKERS.any { it in itemSet }) {
             return false
         }
-        if (hasRecentsViewIdHint) {
+        // Dấu hiệu rõ ràng của màn hình Đa nhiệm (không bao giờ xuất hiện trên Home screen)
+        if (RECENTS_CLEAR_ALL_LABELS.any { it in itemSet }) {
             return true
         }
-        if (RECENTS_ACTION_BUTTON_LABELS.any { it in itemSet }) {
-            return true
-        }
+        // Dấu hiệu menu `•••` Đa nhiệm hoặc màn `Quản lý` khóa nền của ColorOS
         val hasExclusiveMarker = RECENTS_MENU_EXCLUSIVE_MARKERS.any { it in itemSet }
         if (!hasExclusiveMarker) return false
         return RECENTS_MENU_ALL_MARKERS.count { it in itemSet } >= 2
@@ -488,14 +487,13 @@ object UninstallGuardHelper {
 
     /**
      * Luôn phát hiện hộp thoại Gỡ cài đặt / Buộc dừng / Tắt Trợ năng, trang Thông tin ứng dụng
-     * / Trợ năng và màn hình Đa nhiệm có mặt thẻ ColorOS Shield.
+     * / Trợ năng và menu `•••` / màn `Quản lý` / Đa nhiệm có thẻ ColorOS Shield.
      */
     fun detectSelfGuardAction(
         packageName: String?,
         ownPackageName: String,
         appName: String,
-        windowTexts: Collection<String>,
-        hasRecentsViewIdHint: Boolean = false
+        windowTexts: Collection<String>
     ): SelfGuardAction? {
         if (isUninstallPromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.UNINSTALL_CONFIRM
@@ -506,7 +504,7 @@ object UninstallGuardHelper {
         if (isAccessibilityDisablePromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM
         }
-        if (isRecentsScreenForSelf(packageName, ownPackageName, appName, windowTexts, hasRecentsViewIdHint)) {
+        if (isRecentsScreenForSelf(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.RECENTS_MENU_LOCK
         }
         if (isSelfAppInfoOrAccessibilityScreen(packageName, ownPackageName, appName, windowTexts)) {

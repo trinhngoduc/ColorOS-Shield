@@ -290,31 +290,19 @@ class UninstallGuardHelperTest {
     }
 
     @Test
-    fun selfGuard_locksRecentsImmediatelyWhenSelfCardAppearsAndAllowsHomeAndOtherApps() {
-        // Inside Recents with ColorOS Shield card visible (NO ••• menu open) -> LOCK IMMEDIATELY
+    fun selfGuard_locksRecentsMenuManageAndClearAllWithoutBlockingHomeOrOtherApps() {
+        // Explicit Recents Clear-All button with ColorOS Shield card visible -> LOCK
         assertEquals(
             UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.oplus.launcher",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = listOf("ColorOS Shield", "Đóng")
+                windowTexts = listOf("ColorOS Shield", "Xóa tất cả")
             )
         )
 
-        // Inside Recents detected via viewId/class hint even without button label -> LOCK IMMEDIATELY
-        assertEquals(
-            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
-            UninstallGuardHelper.detectSelfGuardAction(
-                packageName = "com.coloros.launcher",
-                ownPackageName = ownPkg,
-                appName = appName,
-                windowTexts = listOf("ColorOS Shield"),
-                hasRecentsViewIdHint = true
-            )
-        )
-
-        // Recents `•••` menu for ColorOS Shield -> also blocked
+        // Recents `•••` menu for ColorOS Shield -> LOCK
         assertEquals(
             UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
@@ -334,7 +322,7 @@ class UninstallGuardHelperTest {
             )
         )
 
-        // Recents "Quản lý" background app-lock screen showing ColorOS Shield -> also blocked
+        // Recents "Quản lý" background app-lock screen showing ColorOS Shield -> LOCK
         assertEquals(
             UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
@@ -345,18 +333,18 @@ class UninstallGuardHelperTest {
             )
         )
 
-        // Normal Home screen containing ColorOS Shield icon -> ALLOWED
+        // Normal Home screen containing ColorOS Shield icon -> ALLOWED (even without "Tìm kiếm")
         assertEquals(
             null,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.oplus.launcher",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = listOf("ColorOS Shield", "Tìm kiếm", "Zalo", "Chrome")
+                windowTexts = listOf("ColorOS Shield", "Zalo", "Chrome", "Facebook")
             )
         )
 
-        // Home screen even if a shortcut happens to be named "Đóng" alongside Search bar -> ALLOWED
+        // Home screen with Search bar or bare "Đóng" text -> ALLOWED
         assertEquals(
             null,
             UninstallGuardHelper.detectSelfGuardAction(
@@ -374,8 +362,7 @@ class UninstallGuardHelperTest {
                 packageName = "com.oplus.launcher",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = listOf("HCM-UTE", "Chrome", "Đóng"),
-                hasRecentsViewIdHint = true
+                windowTexts = listOf("HCM-UTE", "Chrome", "Xóa tất cả")
             )
         )
 
