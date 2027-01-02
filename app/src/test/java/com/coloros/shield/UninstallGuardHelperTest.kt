@@ -334,6 +334,17 @@ class UninstallGuardHelperTest {
             )
         )
 
+        // Recents "Quản lý" background app-lock screen showing ColorOS Shield -> also blocked
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("Quản lý", "ColorOS Shield", "Đã khóa", "Đang chạy")
+            )
+        )
+
         // Normal Home screen containing ColorOS Shield icon -> ALLOWED
         assertEquals(
             null,

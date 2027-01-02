@@ -106,7 +106,13 @@ object UninstallGuardHelper {
         "thong tin ung dung",
         "app info",
         "khoa",
-        "lock"
+        "lock",
+        "da khoa",
+        "chua khoa",
+        "locked",
+        "unlocked",
+        "dang chay",
+        "running"
     )
 
     private val RECENTS_ACTION_BUTTON_LABELS = setOf(

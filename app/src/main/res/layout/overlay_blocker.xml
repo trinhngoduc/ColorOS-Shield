@@ -58,9 +58,9 @@
                 android:layout_marginTop="6dp"
                 android:ellipsize="end"
                 android:gravity="center"
-                android:maxLines="1"
+                android:maxLines="2"
                 android:textColor="@color/overlay_text_primary"
-                android:textSize="22sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <!-- Tên nhóm gọn gàng, không bao giờ cắt chữ -->
@@ -252,7 +252,7 @@
                 android:layout_marginTop="8dp"
                 android:gravity="center"
                 android:lineSpacingExtra="2dp"
-                android:maxLines="3"
+                android:maxLines="6"
                 android:paddingHorizontal="4dp"
                 android:textColor="#D8E0F5"
                 android:textSize="13.5sp" />
