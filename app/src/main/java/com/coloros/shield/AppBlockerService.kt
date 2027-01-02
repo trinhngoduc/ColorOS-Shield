@@ -1204,10 +1204,15 @@ class AppBlockerService : AccessibilityService() {
         val appName = getString(R.string.app_name)
         var matchedAction: UninstallGuardHelper.SelfGuardAction? = null
         var matchedIsFloating = false
+        val eventClsLower = event.className?.toString().orEmpty().lowercase(java.util.Locale.ROOT)
+        val eventRecentsHint = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            FloatingWindowCloser.isRecentsPackage(eventPkg) &&
+            (eventClsLower.contains("recents") || eventClsLower.contains("overview") || eventClsLower.contains("task"))
         val (screenW, screenH) = getScreenSizePx()
         val winBounds = Rect()
         val textsByPkg = HashMap<String, MutableList<String>>(2)
         val floatingByPkg = HashMap<String, Boolean>(2)
+        val recentsHintByPkg = HashMap<String, Boolean>(2)
 
         val currentWindows = try {
             windows ?: emptyList()
@@ -1231,7 +1236,15 @@ class AppBlockerService : AccessibilityService() {
                 floatingByPkg[winPkg] = (floatingByPkg[winPkg] == true) || isFloatingWin
 
                 val collected = ArrayList<String>(24)
-                collectNodeTexts(rootNode, collected, maxNodes = 120, depth = 0, maxDepth = 12)
+                val recentsHintFlag = BooleanArray(1)
+                collectNodeTexts(
+                    node = rootNode,
+                    out = collected,
+                    maxNodes = 120,
+                    depth = 0,
+                    maxDepth = 12,
+                    outHasRecentsHint = recentsHintFlag
+                )
                 if (winPkg == eventPkg) {
                     event.text?.forEach { cs ->
                         val t = cs?.toString()?.trim()
@@ -1240,13 +1253,16 @@ class AppBlockerService : AccessibilityService() {
                     val desc = event.contentDescription?.toString()?.trim()
                     if (!desc.isNullOrEmpty()) collected.add(desc)
                 }
+                val hasRecentsHint = recentsHintFlag[0] || (winPkg == eventPkg && eventRecentsHint)
+                recentsHintByPkg[winPkg] = (recentsHintByPkg[winPkg] == true) || hasRecentsHint
                 textsByPkg.getOrPut(winPkg) { ArrayList(32) }.addAll(collected)
 
                 val detected = UninstallGuardHelper.detectSelfGuardAction(
                     packageName = winPkg,
                     ownPackageName = packageName,
                     appName = appName,
-                    windowTexts = collected
+                    windowTexts = collected,
+                    hasRecentsViewIdHint = hasRecentsHint
                 )
                 if (detected != null) {
                     matchedAction = detected
@@ -1261,14 +1277,15 @@ class AppBlockerService : AccessibilityService() {
         }
 
         // ColorOS thường tách hộp thoại "Buộc dừng / Gỡ cài đặt" thành cửa sổ riêng không lặp lại tên app:
-        // gộp toàn bộ text của các cửa sổ cùng gói Cài đặt/Installer để bắt trúng hộp thoại.
+        // gộp toàn bộ text của các cửa sổ cùng gói Cài đặt/Installer/Launcher để bắt trúng.
         if (matchedAction == null && textsByPkg.isNotEmpty()) {
             for ((winPkg, mergedTexts) in textsByPkg) {
                 val detected = UninstallGuardHelper.detectSelfGuardAction(
                     packageName = winPkg,
                     ownPackageName = packageName,
                     appName = appName,
-                    windowTexts = mergedTexts
+                    windowTexts = mergedTexts,
+                    hasRecentsViewIdHint = recentsHintByPkg[winPkg] == true
                 )
                 if (detected != null) {
                     matchedAction = detected
@@ -1290,7 +1307,8 @@ class AppBlockerService : AccessibilityService() {
                 packageName = eventPkg,
                 ownPackageName = packageName,
                 appName = appName,
-                windowTexts = eventTexts
+                windowTexts = eventTexts,
+                hasRecentsViewIdHint = eventRecentsHint || (eventPkg != null && recentsHintByPkg[eventPkg] == true)
             )
             if (matchedAction != null && eventPkg != null) {
                 matchedIsFloating = floatingByPkg[eventPkg] == true
@@ -1323,7 +1341,7 @@ class AppBlockerService : AccessibilityService() {
             UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK -> Triple(
                 R.string.self_block_title_recents_menu,
                 R.string.self_block_message_recents_menu,
-                "Chặn menu Đa nhiệm ColorOS Shield"
+                "Khóa Đa nhiệm có thẻ ColorOS Shield"
             )
         }
 
@@ -1395,9 +1413,25 @@ class AppBlockerService : AccessibilityService() {
         out: MutableList<String>,
         maxNodes: Int,
         depth: Int,
-        maxDepth: Int
+        maxDepth: Int,
+        outHasRecentsHint: BooleanArray? = null
     ) {
         if (node == null || out.size >= maxNodes || depth > maxDepth) return
+        if (outHasRecentsHint != null && !outHasRecentsHint[0]) {
+            val viewId = node.viewIdResourceName?.lowercase(java.util.Locale.ROOT)
+            if (viewId != null && (
+                    viewId.contains("task") ||
+                        viewId.contains("recents") ||
+                        viewId.contains("snapshot") ||
+                        viewId.contains("overview") ||
+                        viewId.contains("clear_all") ||
+                        viewId.contains("btn_clear") ||
+                        viewId.contains("clear_button")
+                    )
+            ) {
+                outHasRecentsHint[0] = true
+            }
+        }
         val text = node.text?.toString()?.trim()
         if (!text.isNullOrEmpty()) {
             out.add(text)
@@ -1413,7 +1447,7 @@ class AppBlockerService : AccessibilityService() {
             try {
                 child = node.getChild(i)
                 if (child != null) {
-                    collectNodeTexts(child, out, maxNodes, depth + 1, maxDepth)
+                    collectNodeTexts(child, out, maxNodes, depth + 1, maxDepth, outHasRecentsHint)
                 }
             } catch (_: Throwable) {
                 // Ignore detached child node.
@@ -1698,7 +1732,7 @@ class AppBlockerService : AccessibilityService() {
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
         private const val UNINSTALL_GUARD_CONTENT_THROTTLE_MS = 250L
-        private const val UNINSTALL_GUARD_LAUNCHER_CONTENT_THROTTLE_MS = 260L
+        private const val UNINSTALL_GUARD_LAUNCHER_CONTENT_THROTTLE_MS = 180L
         private const val UNINSTALL_GUARD_UI_COOLDOWN_MS = 1500L
 
         @Volatile

@@ -290,8 +290,31 @@ class UninstallGuardHelperTest {
     }
 
     @Test
-    fun selfGuard_blocksRecentsMenuOnlyForSelfAndIgnoresNormalRecentsAndOtherApps() {
-        // Exact ColorOS Recents `•••` popup menu for locked ColorOS Shield -> RECENTS_MENU_LOCK
+    fun selfGuard_locksRecentsImmediatelyWhenSelfCardAppearsAndAllowsHomeAndOtherApps() {
+        // Inside Recents with ColorOS Shield card visible (NO ••• menu open) -> LOCK IMMEDIATELY
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("ColorOS Shield", "Đóng")
+            )
+        )
+
+        // Inside Recents detected via viewId/class hint even without button label -> LOCK IMMEDIATELY
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.coloros.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("ColorOS Shield"),
+                hasRecentsViewIdHint = true
+            )
+        )
+
+        // Recents `•••` menu for ColorOS Shield -> also blocked
         assertEquals(
             UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
             UninstallGuardHelper.detectSelfGuardAction(
@@ -311,52 +334,37 @@ class UninstallGuardHelperTest {
             )
         )
 
-        // Unlocked ColorOS Shield Recents `•••` menu ("Khóa") -> also blocked
-        assertEquals(
-            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
-            UninstallGuardHelper.detectSelfGuardAction(
-                packageName = "com.coloros.launcher",
-                ownPackageName = ownPkg,
-                appName = appName,
-                windowTexts = listOf(
-                    "ColorOS Shield",
-                    "Cửa sổ nổi",
-                    "Chế độ chia",
-                    "Khóa",
-                    "Ẩn nội dung",
-                    "Thông tin ứng dụng",
-                    "Quản lý"
-                )
-            )
-        )
-
-        // Normal Recents view with ColorOS Shield card (menu NOT open) -> ALLOWED
+        // Normal Home screen containing ColorOS Shield icon -> ALLOWED
         assertEquals(
             null,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.oplus.launcher",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = listOf("ColorOS Shield", "Đóng")
+                windowTexts = listOf("ColorOS Shield", "Tìm kiếm", "Zalo", "Chrome")
             )
         )
 
-        // Recents `•••` menu for ANOTHER app -> ALLOWED
+        // Home screen even if a shortcut happens to be named "Đóng" alongside Search bar -> ALLOWED
         assertEquals(
             null,
             UninstallGuardHelper.detectSelfGuardAction(
                 packageName = "com.oplus.launcher",
                 ownPackageName = ownPkg,
                 appName = appName,
-                windowTexts = listOf(
-                    "HCM-UTE",
-                    "Cửa sổ nổi",
-                    "Chế độ chia",
-                    "Mở khóa",
-                    "Ẩn nội dung",
-                    "Thông tin ứng dụng",
-                    "Quản lý"
-                )
+                windowTexts = listOf("ColorOS Shield", "Đóng", "Tìm kiếm")
+            )
+        )
+
+        // Recents without ColorOS Shield (other apps only) -> ALLOWED
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("HCM-UTE", "Chrome", "Đóng"),
+                hasRecentsViewIdHint = true
             )
         )
 

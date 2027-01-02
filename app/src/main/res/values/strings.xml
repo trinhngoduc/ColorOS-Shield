@@ -521,8 +521,8 @@
     <string name="self_block_message_force_stop">Hộp thoại buộc dừng ColorOS Shield bị chặn mặc định.</string>
     <string name="self_block_title_accessibility">Trợ năng · ColorOS Shield</string>
     <string name="self_block_message_accessibility">Thao tác tắt dịch vụ Trợ năng của ColorOS Shield bị chặn mặc định.</string>
-    <string name="self_block_title_recents_menu">Menu Đa nhiệm · ColorOS Shield</string>
-    <string name="self_block_message_recents_menu">Menu tùy chọn Đa nhiệm của ColorOS Shield (Mở khóa, Thông tin ứng dụng, Quản lý) bị chặn mặc định để tránh bị ép ngủ hoặc buộc dừng. Các ứng dụng khác vẫn đa nhiệm bình thường.</string>
+    <string name="self_block_title_recents_menu">Đa nhiệm · ColorOS Shield</string>
+    <string name="self_block_message_recents_menu">Màn hình Đa nhiệm bị khóa ngay khi có thẻ ColorOS Shield để tránh bị Mở khóa, ép ngủ hoặc Buộc dừng. Khi app đã ẩn khỏi Đa nhiệm, bạn vẫn chuyển các ứng dụng khác bình thường.</string>
     <string name="uninstall_guard_toast_enabled">Đã bật chặn Thông tin ứng dụng &amp; hệ thống (mặc định).</string>
     <string name="uninstall_guard_toast_disabled">Đã tắt chặn Thông tin ứng dụng &amp; hệ thống.</string>
     <string name="uninstall_guard_friction_disable_title">Tắt chặn Thông tin ứng dụng?</string>
