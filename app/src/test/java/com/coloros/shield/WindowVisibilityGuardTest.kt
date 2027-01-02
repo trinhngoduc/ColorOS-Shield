@@ -403,7 +403,8 @@ class WindowVisibilityGuardTest {
                 hasNullRootFloatingWindow = true
             )
         )
-        // Google vẫn bắt buộc TYPE_WINDOW_STATE_CHANGED tươi kể cả khi có cửa sổ nổi root == null
+        // Google KHÔNG bao giờ dùng fallback khi đang có cửa sổ toàn màn hình khác hoặc cửa sổ nổi root == null
+        // (tránh lướt thông báo / popup hệ thống không có root làm nhận nhầm thành Google).
         assertFalse(
             WindowVisibilityGuard.shouldAllowFallbackForPackage(
                 fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
@@ -414,7 +415,7 @@ class WindowVisibilityGuardTest {
                 hasNullRootFloatingWindow = true
             )
         )
-        assertTrue(
+        assertFalse(
             WindowVisibilityGuard.shouldAllowFallbackForPackage(
                 fallbackPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
                 eventWasWindowState = true,
@@ -422,6 +423,83 @@ class WindowVisibilityGuardTest {
                 hasOtherVisibleFullScreenWindow = true,
                 hasActiveOrFocusedFullScreenWindow = true,
                 hasNullRootFloatingWindow = true
+            )
+        )
+    }
+
+    @Test
+    fun notificationShadeAndGoogleFloatingOverlay_doNotFalseTriggerWhileScrollingNotifications() {
+        // Kéo dở thanh thông báo ~35% màn hình -> đã nhận là đang lướt thông báo
+        assertTrue(
+            WindowVisibilityGuard.isSystemShadeCoveringScreen(
+                isSystemWindow = true,
+                packageName = "com.android.systemui",
+                left = 0, top = 0, right = w, bottom = 840,
+                screenWidth = w, screenHeight = h
+            )
+        )
+        // Phân biệt className thanh thông báo với cửa sổ nổi/bubble
+        assertTrue(
+            WindowVisibilityGuard.isSystemShadeClassName(
+                "com.android.systemui",
+                "com.android.systemui.shade.NotificationShadeWindowView"
+            )
+        )
+        assertFalse(
+            WindowVisibilityGuard.isSystemShadeClassName(
+                "com.android.systemui",
+                "com.oplus.flexiblewindow.FlexibleCaptionView"
+            )
+        )
+        assertTrue(WindowVisibilityGuard.isRecentShadeActivity(lastShadeEventAtMs = 1_000L, nowMs = 1_800L))
+        assertFalse(WindowVisibilityGuard.isRecentShadeActivity(lastShadeEventAtMs = 1_000L, nowMs = 3_000L))
+
+        // Widget / overlay Google không active khi đang lướt thông báo -> BỎ QUA
+        assertTrue(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleFloatingWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = true,
+                isActiveOrFocused = false,
+                lastWindowStatePackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                lastWindowStateAgeMs = 200L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveShade = true
+            )
+        )
+        // Overlay Google không active khi đang ở app khác và không có event Google tươi -> BỎ QUA
+        assertTrue(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleFloatingWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = true,
+                isActiveOrFocused = false,
+                lastWindowStatePackage = "com.android.launcher",
+                lastWindowStateAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveShade = false
+            )
+        )
+        // Google mở nổi thật và đang active/focus -> VẪN CHẶN
+        assertFalse(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleFloatingWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = true,
+                isActiveOrFocused = true,
+                lastWindowStatePackage = "com.android.launcher",
+                lastWindowStateAgeMs = 300L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveShade = false
+            )
+        )
+        // Google vừa được mở nổi trực tiếp (event tươi) khi không kéo thông báo -> VẪN CHẶN
+        assertFalse(
+            WindowVisibilityGuard.shouldSkipInactiveGoogleFloatingWindow(
+                observedPackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                isFloating = true,
+                isActiveOrFocused = false,
+                lastWindowStatePackage = SharedHostAppFilter.GOOGLE_HOST_PACKAGE,
+                lastWindowStateAgeMs = 250L,
+                hasOtherVisibleFullScreenWindow = true,
+                hasActiveShade = false
             )
         )
     }

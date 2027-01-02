@@ -28,9 +28,28 @@ object WindowVisibilityGuard {
         "com.vivo.camera"
     )
 
+    private val SYSTEM_SHADE_CLASS_MARKERS = listOf(
+        "notificationshade",
+        "notificationpanel",
+        "statusbar",
+        "quicksettings",
+        "qspanel",
+        "keyguard",
+        "controlcenter"
+    )
+
+    private val NON_SHADE_CLASS_MARKERS = listOf(
+        "flexible",
+        "zoom",
+        "bubble",
+        "floating",
+        "pip"
+    )
+
     const val FALLBACK_MAX_EVENT_AGE_MS = 2_500L
     const val GOOGLE_FALLBACK_MAX_EVENT_AGE_MS = 1_500L
     const val GOOGLE_INACTIVE_FRESH_EVENT_MS = 1_800L
+    const val SHADE_EVENT_GRACE_MS = 1_200L
 
     data class VisibleFullScreenWindow(
         val windowId: Int,
@@ -115,7 +134,24 @@ object WindowVisibilityGuard {
         val vw = clippedWidth(left, right, screenWidth)
         val vh = clippedHeight(top, bottom, screenHeight)
         // Bỏ qua thanh trạng thái mảnh (~4% cao), thanh điều hướng (~3%) và heads-up banner (~12%).
-        return vw >= screenWidth * 0.70f && vh >= screenHeight * 0.45f
+        // Hạ ngưỡng chiều cao xuống 30% để bắt cả lúc người dùng đang kéo/lướt dở thanh thông báo.
+        return vw >= screenWidth * 0.70f && vh >= screenHeight * 0.30f
+    }
+
+    fun isSystemShadeClassName(packageName: String?, className: String?): Boolean {
+        val pkgLower = packageName.orEmpty().lowercase(Locale.ROOT)
+        if (pkgLower.isBlank() || SYSTEM_OVERLAY_PACKAGE_MARKERS.none { pkgLower.contains(it) }) {
+            return false
+        }
+        val clsLower = className.orEmpty().lowercase(Locale.ROOT)
+        if (clsLower.isBlank() || NON_SHADE_CLASS_MARKERS.any { clsLower.contains(it) }) {
+            return false
+        }
+        return SYSTEM_SHADE_CLASS_MARKERS.any { clsLower.contains(it) }
+    }
+
+    fun isRecentShadeActivity(lastShadeEventAtMs: Long, nowMs: Long): Boolean {
+        return lastShadeEventAtMs > 0L && (nowMs - lastShadeEventAtMs) in 0L..SHADE_EVENT_GRACE_MS
     }
 
     /**
@@ -209,9 +245,33 @@ object WindowVisibilityGuard {
     }
 
     /**
+     * Chống báo nhầm khi Google giữ cửa sổ phụ/widget/overlay nhỏ hơn toàn màn hình (bị xem là floating)
+     * ở trạng thái KHÔNG active/focus lúc người dùng đang lướt thanh thông báo hoặc dùng app khác.
+     * Vẫn giữ nguyên chặn khi Google thực sự đang active/focus hoặc vừa có sự kiện mở trực tiếp từ Google.
+     */
+    fun shouldSkipInactiveGoogleFloatingWindow(
+        observedPackage: String?,
+        isFloating: Boolean,
+        isActiveOrFocused: Boolean,
+        lastWindowStatePackage: String?,
+        lastWindowStateAgeMs: Long,
+        hasOtherVisibleFullScreenWindow: Boolean,
+        hasActiveShade: Boolean
+    ): Boolean {
+        if (observedPackage != SharedHostAppFilter.GOOGLE_HOST_PACKAGE) return false
+        if (!isFloating || isActiveOrFocused) return false
+        if (hasActiveShade) return true
+        val freshDirectGoogleEvent =
+            lastWindowStatePackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                lastWindowStateAgeMs in 0L..GOOGLE_INACTIVE_FRESH_EVENT_MS
+        return hasOtherVisibleFullScreenWindow && !freshDirectGoogleEvent
+    }
+
+    /**
      * Chỉ dùng fallback `eventPackage` khi cửa sổ thực sự bị mất root/0 window VÀ sự kiện còn mới.
      * Tuyệt đối không dùng fallback nếu đang có cửa sổ toàn màn hình active/focus (kể cả root == null như Camera)
-     * và với Google thì bắt buộc phải là TYPE_WINDOW_STATE_CHANGED tươi để không bị event ngầm đánh lừa.
+     * và với Google thì KHÔNG bao giờ dùng `hasNullRootFloatingWindow` để ép fallback (tránh thông báo/popup
+     * hệ thống không có root làm nhận nhầm thành đang mở Google).
      */
     fun shouldAllowFallbackForPackage(
         fallbackPackage: String?,
@@ -223,10 +283,9 @@ object WindowVisibilityGuard {
     ): Boolean {
         if (fallbackPackage.isNullOrBlank()) return false
         if (fallbackPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
-            if (hasActiveOrFocusedFullScreenWindow && !hasNullRootFloatingWindow) return false
+            if (hasActiveOrFocusedFullScreenWindow || hasOtherVisibleFullScreenWindow) return false
             return eventWasWindowState &&
-                eventAgeMs in 0L..GOOGLE_FALLBACK_MAX_EVENT_AGE_MS &&
-                (!hasOtherVisibleFullScreenWindow || hasNullRootFloatingWindow)
+                eventAgeMs in 0L..GOOGLE_FALLBACK_MAX_EVENT_AGE_MS
         }
         // Khi thấy rõ một cửa sổ nổi đang hiển thị nhưng root == null (rất hay gặp trên ColorOS
         // lúc kéo/mở Flexible Window đè lên Launcher), Launcher toàn màn hình ở bên dưới KHÔNG che nó.

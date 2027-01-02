@@ -45,6 +45,9 @@ class AppBlockerService : AccessibilityService() {
     @Volatile
     private var lastEventWasWindowState: Boolean = false
 
+    @Volatile
+    private var lastShadeEventAtMs: Long = 0L
+
     private val sharedHostTracker = SharedHostAppFilter.SessionTracker()
 
     private var scanPending = false
@@ -406,10 +409,22 @@ class AppBlockerService : AccessibilityService() {
                 nowMs = nowMs,
                 isCompanionBlocked = { pkg -> prefs.findActiveGroupForPackage(pkg, nowMs) != null }
             )
-            if (!eventPkg.isNullOrBlank() &&
+            if (WindowVisibilityGuard.isSystemShadeClassName(eventPkg, eventCls)) {
+                lastShadeEventAtMs = nowMs
+                if (lastEventPackage == SharedHostAppFilter.GOOGLE_HOST_PACKAGE) {
+                    lastEventPackage = null
+                    lastEventWasWindowState = false
+                }
+            } else if (eventPkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                !SharedHostAppFilter.isMeaningfulComponentClass(eventCls)
+            ) {
+                // Bỏ qua sự kiện widget/popup/thông báo không phải Activity thật của Google
+                // để không làm nhiễm lastEventPackage và không kích hoạt quét chặn nhầm tức thì.
+            } else if (!eventPkg.isNullOrBlank() &&
                 eventPkg != "com.android.systemui" &&
                 eventPkg != "android"
             ) {
+                lastShadeEventAtMs = 0L
                 lastEventPackage = eventPkg
                 lastEventAtMs = nowMs
                 lastEventWasWindowState = true
@@ -683,6 +698,8 @@ class AppBlockerService : AccessibilityService() {
 
         val eventAgeMs = if (lastEventAtMs > 0L) (nowMs - lastEventAtMs).coerceAtLeast(0L) else Long.MAX_VALUE
         val hasAnyActiveFullScreenWindow = visibleFullScreenWindows.any { it.isActiveOrFocused }
+        val activeShadePresent = shadeWindows.any { it.isActiveOrFocused } ||
+            WindowVisibilityGuard.isRecentShadeActivity(lastShadeEventAtMs, nowMs)
 
         for (candidate in candidates) {
             if (WindowVisibilityGuard.isCoveredBySystemShade(
@@ -691,6 +708,12 @@ class AppBlockerService : AccessibilityService() {
                     candidateIsActiveOrFocused = candidate.isActiveOrFocused,
                     shadeWindows = shadeWindows
                 )
+            ) {
+                continue
+            }
+            if (candidate.observedPkg == SharedHostAppFilter.GOOGLE_HOST_PACKAGE &&
+                !candidate.isActiveOrFocused &&
+                activeShadePresent
             ) {
                 continue
             }
@@ -708,6 +731,18 @@ class AppBlockerService : AccessibilityService() {
             val hasOtherVisibleFullScreen = visibleFullScreenWindows.any {
                 it.windowId != candidate.windowId &&
                     (it.packageName == null || it.packageName != candidate.observedPkg)
+            }
+            if (WindowVisibilityGuard.shouldSkipInactiveGoogleFloatingWindow(
+                    observedPackage = candidate.observedPkg,
+                    isFloating = candidate.isFloating,
+                    isActiveOrFocused = candidate.isActiveOrFocused,
+                    lastWindowStatePackage = if (lastEventWasWindowState) lastEventPackage else null,
+                    lastWindowStateAgeMs = eventAgeMs,
+                    hasOtherVisibleFullScreenWindow = hasOtherVisibleFullScreen,
+                    hasActiveShade = activeShadePresent
+                )
+            ) {
+                continue
             }
             if (WindowVisibilityGuard.shouldSkipInactiveGoogleWindow(
                     observedPackage = candidate.observedPkg,
