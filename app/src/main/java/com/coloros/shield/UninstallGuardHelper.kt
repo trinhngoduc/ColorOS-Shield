@@ -78,6 +78,37 @@ object UninstallGuardHelper {
         "tien ich"
     )
 
+    private val HOME_LONG_PRESS_EXCLUSIONS = listOf(
+        "sua man hinh",
+        "edit home",
+        "widget",
+        "tien ich",
+        "them vao",
+        "add to",
+        "chia se",
+        "share"
+    )
+
+    private val RECENTS_MENU_EXCLUSIVE_MARKERS = setOf(
+        "cua so noi",
+        "floating window",
+        "che do chia",
+        "split screen",
+        "an noi dung",
+        "hide content",
+        "mo khoa",
+        "unlock",
+        "quan ly",
+        "manage"
+    )
+
+    private val RECENTS_MENU_ALL_MARKERS = RECENTS_MENU_EXCLUSIVE_MARKERS + setOf(
+        "thong tin ung dung",
+        "app info",
+        "khoa",
+        "lock"
+    )
+
     private val APP_INFO_MARKERS = listOf(
         "buoc dung",
         "force stop",
@@ -157,7 +188,8 @@ object UninstallGuardHelper {
         UNINSTALL_CONFIRM("uninstall"),
         FORCE_STOP_CONFIRM("force_stop"),
         ACCESSIBILITY_DISABLE_CONFIRM("accessibility"),
-        APP_INFO_LOCK("self_app_info")
+        APP_INFO_LOCK("self_app_info"),
+        RECENTS_MENU_LOCK("recents_menu")
     }
 
     data class AttemptEvaluation(
@@ -397,8 +429,40 @@ object UninstallGuardHelper {
     }
 
     /**
-     * Luôn phát hiện hộp thoại Gỡ cài đặt / Buộc dừng / Tắt Trợ năng và trang Thông tin ứng dụng
-     * / Trợ năng của riêng ColorOS Shield (mặc định cấm, không cần nhóm đang hoạt động hay Detox).
+     * Phát hiện menu `•••` trên màn hình Đa nhiệm (Recents) mở cho riêng ColorOS Shield
+     * (chứa Mở khóa / Cửa sổ nổi / Chế độ chia / Ẩn nội dung / Thông tin ứng dụng / Quản lý).
+     * Tuyệt đối KHÔNG chặn:
+     * - Màn hình Đa nhiệm bình thường khi chỉ có thẻ ColorOS Shield để chuyển app.
+     * - Menu `•••` của các ứng dụng khác.
+     * - Menu nhấn giữ icon trên màn hình chính.
+     */
+    fun isRecentsMenuForSelf(
+        packageName: String?,
+        ownPackageName: String,
+        appName: String,
+        windowTexts: Collection<String>
+    ): Boolean {
+        if (packageName !in LAUNCHER_PACKAGES || windowTexts.isEmpty()) return false
+        val normalizedItems = windowTexts.map { normalize(it) }.filter { it.isNotBlank() }
+        if (normalizedItems.isEmpty()) return false
+        val combined = normalizedItems.joinToString(" | ")
+        if (!mentionsSelf(combined, ownPackageName, appName)) return false
+        if (HOME_LONG_PRESS_EXCLUSIONS.any { combined.contains(it) }) return false
+
+        val itemSet = normalizedItems.toSet()
+        val hasExclusiveMarker = RECENTS_MENU_EXCLUSIVE_MARKERS.any { marker ->
+            marker in itemSet
+        }
+        if (!hasExclusiveMarker) return false
+        val totalMarkers = RECENTS_MENU_ALL_MARKERS.count { marker ->
+            marker in itemSet
+        }
+        return totalMarkers >= 2
+    }
+
+    /**
+     * Luôn phát hiện hộp thoại Gỡ cài đặt / Buộc dừng / Tắt Trợ năng, trang Thông tin ứng dụng
+     * / Trợ năng và menu `•••` Đa nhiệm của riêng ColorOS Shield.
      */
     fun detectSelfGuardAction(
         packageName: String?,
@@ -414,6 +478,9 @@ object UninstallGuardHelper {
         }
         if (isAccessibilityDisablePromptForSelf(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.ACCESSIBILITY_DISABLE_CONFIRM
+        }
+        if (isRecentsMenuForSelf(packageName, ownPackageName, appName, windowTexts)) {
+            return SelfGuardAction.RECENTS_MENU_LOCK
         }
         if (isSelfAppInfoOrAccessibilityScreen(packageName, ownPackageName, appName, windowTexts)) {
             return SelfGuardAction.APP_INFO_LOCK

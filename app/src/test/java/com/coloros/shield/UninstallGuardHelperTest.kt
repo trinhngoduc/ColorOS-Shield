@@ -290,6 +290,89 @@ class UninstallGuardHelperTest {
     }
 
     @Test
+    fun selfGuard_blocksRecentsMenuOnlyForSelfAndIgnoresNormalRecentsAndOtherApps() {
+        // Exact ColorOS Recents `•••` popup menu for locked ColorOS Shield -> RECENTS_MENU_LOCK
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "ColorOS Shield",
+                    "Cửa sổ nổi",
+                    "Chế độ chia",
+                    "Mở khóa",
+                    "Ẩn nội dung",
+                    "Thông tin ứng dụng",
+                    "Quản lý",
+                    "Đóng"
+                )
+            )
+        )
+
+        // Unlocked ColorOS Shield Recents `•••` menu ("Khóa") -> also blocked
+        assertEquals(
+            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.coloros.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "ColorOS Shield",
+                    "Cửa sổ nổi",
+                    "Chế độ chia",
+                    "Khóa",
+                    "Ẩn nội dung",
+                    "Thông tin ứng dụng",
+                    "Quản lý"
+                )
+            )
+        )
+
+        // Normal Recents view with ColorOS Shield card (menu NOT open) -> ALLOWED
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("ColorOS Shield", "Đóng")
+            )
+        )
+
+        // Recents `•••` menu for ANOTHER app -> ALLOWED
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf(
+                    "HCM-UTE",
+                    "Cửa sổ nổi",
+                    "Chế độ chia",
+                    "Mở khóa",
+                    "Ẩn nội dung",
+                    "Thông tin ứng dụng",
+                    "Quản lý"
+                )
+            )
+        )
+
+        // Home screen long-press menu -> ALLOWED
+        assertEquals(
+            null,
+            UninstallGuardHelper.detectSelfGuardAction(
+                packageName = "com.oplus.launcher",
+                ownPackageName = ownPkg,
+                appName = appName,
+                windowTexts = listOf("ColorOS Shield", "Thông tin ứng dụng", "Gỡ cài đặt", "Chia sẻ", "Sửa màn hình")
+            )
+        )
+    }
+
+    @Test
     fun formatRemainingVietnamese_formatsMinutesAndSeconds() {
         assertEquals("14 phút 30 giây", UninstallGuardHelper.formatRemainingVietnamese((14 * 60 + 30) * 1000L))
         assertEquals("5 phút", UninstallGuardHelper.formatRemainingVietnamese(5 * 60 * 1000L))

@@ -1320,6 +1320,11 @@ class AppBlockerService : AccessibilityService() {
                 R.string.self_block_message_app_info,
                 "Chặn Thông tin ứng dụng ColorOS Shield"
             )
+            UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK -> Triple(
+                R.string.self_block_title_recents_menu,
+                R.string.self_block_message_recents_menu,
+                "Chặn menu Đa nhiệm ColorOS Shield"
+            )
         }
 
         val shouldLog = nowMs - lastUninstallGuardUiMs >= UNINSTALL_GUARD_UI_COOLDOWN_MS
@@ -1337,6 +1342,7 @@ class AppBlockerService : AccessibilityService() {
         // BẮT BUỘC bọc bằng TYPE_ACCESSIBILITY_OVERLAY trước (đặc biệt khi Thông tin ứng dụng / hộp thoại
         // Buộc dừng mở ở cửa sổ nổi ColorOS): không bị HIDE_OVERLAY_WINDOWS ẩn và nằm ĐÈ LÊN cửa sổ nổi.
         // BlockerActivity chỉ chạy phía sau cửa sổ nổi nên không thể che được.
+        val isFloatingTarget = matchedIsFloating && action != UninstallGuardHelper.SelfGuardAction.RECENTS_MENU_LOCK
         val selfLaunchData = OverlayLaunchData(
             packageName = packageName,
             appLabel = getString(titleRes),
@@ -1353,7 +1359,7 @@ class AppBlockerService : AccessibilityService() {
             isPreviewMode = false,
             groupName = "",
             showDailyQuota = false,
-            floatingWindowNote = if (matchedIsFloating) {
+            floatingWindowNote = if (isFloatingTarget) {
                 getString(R.string.overlay_floating_close_manual_note)
             } else {
                 ""
@@ -1361,12 +1367,12 @@ class AppBlockerService : AccessibilityService() {
         )
         val shown = overlayBlocker.show(selfLaunchData)
         if (shown) {
-            lastOverlayWasFloating = matchedIsFloating
+            lastOverlayWasFloating = isFloatingTarget
             overlayDismissUsesBack = false
             cancelPendingScan()
             cancelFloatingOpenProbe()
             mainHandler.removeCallbacks(floatingSecondRecheckRunnable)
-            if (!matchedIsFloating) {
+            if (!isFloatingTarget) {
                 performGlobalAction(GLOBAL_ACTION_HOME)
             }
             return true
@@ -1692,7 +1698,7 @@ class AppBlockerService : AccessibilityService() {
         private const val CONTENT_TOAST_COOLDOWN_MS = 2200L
         private const val WEB_STUCK_WINDOW_MS = 1600L
         private const val UNINSTALL_GUARD_CONTENT_THROTTLE_MS = 250L
-        private const val UNINSTALL_GUARD_LAUNCHER_CONTENT_THROTTLE_MS = 650L
+        private const val UNINSTALL_GUARD_LAUNCHER_CONTENT_THROTTLE_MS = 260L
         private const val UNINSTALL_GUARD_UI_COOLDOWN_MS = 1500L
 
         @Volatile
